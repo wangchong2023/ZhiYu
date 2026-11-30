@@ -81,14 +81,14 @@ final class VaultStorageSecurityService {
      */
 
     /// 认证WithBiometrics
-    /// - Returns: 是否成功
+    /// - Returns: 是否成功；无法评估认证策略时必须拒绝，禁止默认放行
     func authenticateWithBiometrics() async -> Bool {
         let context = LAContext()
         self.activeContext = context // 保持引用
         
         guard provider.canEvaluatePolicy(context: context) else {
             self.activeContext = nil
-            return true
+            return false
         }
 
         let result = await provider.evaluatePolicy(context: context, reason: L10n.Common.Security.unlockReason)

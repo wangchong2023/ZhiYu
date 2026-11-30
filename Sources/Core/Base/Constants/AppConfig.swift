@@ -194,10 +194,69 @@ enum AppConfig {
     /// DeepSeek 官方默认的大模型 API Base URL
     static var deepseekDefaultURL: String { llmProviderURL(for: CoreConstants.LLMProvider.deepseek) }
     
-    static var backendBaseURL: String { getNetwork(.backendBaseURL) }
+    static var backendBaseURL: String {
+        let value = getNetwork(.backendBaseURL)
+#if DEBUG // debug_exempt: 本地调试构建才允许读取开发后端地址
+        return value
+#else
+        // 生产构建拒绝私网/环回/本地开发地址，避免误连开发机（fail-closed）
+        return isProductionBackend(value) ? value : ""
+#endif
+    }
     
-    /// 是否信任自签名证书（本地开发/联调用，生产 AppConfig.json 必须为 false）
-    static var allowSelfSignedCert: Bool { getSecurityBool(.allowSelfSignedCert, default: false) }
+    /// 是否信任自签名证书（本地开发/联调用，生产构建强制关闭）
+    static var allowSelfSignedCert: Bool {
+#if DEBUG // debug_exempt: 自签名证书信任仅限本地调试构建
+        return getSecurityBool(.allowSelfSignedCert, default: false)
+#else
+        return false
+#endif
+    }
+
+    /// 生产后端地址校验：必须为 HTTPS 且主机非私网/环回/本地域名
+    private static func isProductionBackend(_ value: String) -> Bool {
+        guard let components = URLComponents(string: value),
+              components.scheme == PrivateHost.secureScheme,
+              let host = components.host else {
+            return false
+        }
+        return !isPrivateHost(host)
+    }
+
+    /// 判断主机是否属于私网/环回/本地域名段
+    private static func isPrivateHost(_ host: String) -> Bool {
+        let lower = host.lowercased()
+        if lower == PrivateHost.localhost || lower.hasSuffix(PrivateHost.mDNS) {
+            return true
+        }
+        if lower.hasPrefix(PrivateHost.loopbackPrefix)
+            || lower.hasPrefix(PrivateHost.classA10)
+            || lower.hasPrefix(PrivateHost.classC192) {
+            return true
+        }
+        let parts = lower.split(separator: ".").compactMap { Int($0) }
+        if parts.count >= PrivateHost.minIPv4Octets,
+           parts[PrivateHost.classBFirstOctetIndex] == PrivateHost.classBFirstOctet {
+            return (PrivateHost.classBStartSecondOctet...PrivateHost.classBEndSecondOctet)
+                .contains(parts[PrivateHost.classBSecondOctetIndex])
+        }
+        return false
+    }
+
+    private enum PrivateHost {
+        static let secureScheme = "https"
+        static let localhost = "localhost"
+        static let mDNS = ".local"
+        static let loopbackPrefix = "127."
+        static let classA10 = "10."
+        static let classC192 = "192.168."
+        static let classBFirstOctet = 172
+        static let classBFirstOctetIndex = 0
+        static let classBSecondOctetIndex = 1
+        static let classBStartSecondOctet = 16
+        static let classBEndSecondOctet = 31
+        static let minIPv4Octets = 2
+    }
     
     /// GitHub OAuth Client ID（从 AppConfig.json 读取，为空时 GitHub 登录不可用）
     static var gitHubOAuthClientId: String { getNetwork(.gitHubOAuthClientId) }

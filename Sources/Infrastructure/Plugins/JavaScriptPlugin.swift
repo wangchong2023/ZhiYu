@@ -34,6 +34,10 @@ final class JavaScriptPlugin: InterceptionPlugin {
             // 语法错误会在 evaluateScript 之后立即触发
             Logger.shared.error("[JSPlugin: \(manifest.id)] Init syntax check failed: \(exception?.toString() ?? "unknown")")
         }
+        if let tempContext = tempContext {
+            // 语法校验同样必须受限，防止顶层死循环在加载阶段卡死主线程
+            PluginSandboxGateway.configureWatchdog(for: tempContext)
+        }
         tempContext?.evaluateScript(script)
         if let exc = tempContext?.exception {
             Logger.shared.error("[JSPlugin: \(manifest.id)] Rejected: \(exc.toString() ?? "nil")")
@@ -193,7 +197,9 @@ final class JavaScriptPlugin: InterceptionPlugin {
                     do {
                         let allowed = self.manifest.allowedDomains ?? []
                         let request = try PluginSandboxGateway.auditFetch(url: url, options: options, allowedDomains: allowed, permissions: self.manifest.permissions)
-                        let (data, _) = try await URLSession.shared.data(for: request)
+                        let session = PluginSandboxGateway.makeSecureSession(allowedDomains: allowed)
+                        defer { session.finishTasksAndInvalidate() }
+                        let (data, _) = try await session.data(for: request)
                         let responseString = String(data: data, encoding: .utf8) ?? ""
                         try? self.executeInContext { ctx in
                             JSGarbageCollect(ctx.jsGlobalContextRef)

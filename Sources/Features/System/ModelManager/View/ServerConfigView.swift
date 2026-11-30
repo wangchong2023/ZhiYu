@@ -142,7 +142,20 @@ public struct ServerConfigView: View {
 
     private static let storageKey = "com.zhiyu.serverConfigs"
 
+    private enum CredentialStore {
+        static let keyPrefix = "com.zhiyu.serverConfig.credential."
+    }
+
+    private func credentialKey(for id: UUID) -> String {
+        CredentialStore.keyPrefix + id.uuidString
+    }
+
     private func saveServers() {
+        // 密钥单独写入 Keychain，UserDefaults 仅保存不含密钥的配置
+        for server in servers {
+            guard let apiKey = server.apiKey, !apiKey.isEmpty else { continue }
+            try? KeychainService.shared.store(key: credentialKey(for: server.id), value: apiKey)
+        }
         guard let data = try? JSONEncoder().encode(servers) else { return }
         keyStore?.set(data, forKey: Self.storageKey)
     }
@@ -166,7 +179,26 @@ public struct ServerConfigView: View {
             ]
             return
         }
-        servers = saved
+
+        servers = saved.map { server in
+            guard server.apiKey == nil else { return server }
+            let storedKey = (try? KeychainService.shared.retrieve(key: credentialKey(for: server.id))) ?? nil
+            return MockServerConfig(
+                id: server.id,
+                name: server.name,
+                baseURL: server.baseURL,
+                apiKey: storedKey,
+                isDefault: server.isDefault,
+                lastTestedAt: server.lastTestedAt,
+                latencyMs: server.latencyMs,
+                isHealthy: server.isHealthy
+            )
+        }
+
+        // 旧版配置残留明文 apiKey：迁移至 Keychain 并以无密钥结构覆盖
+        if saved.contains(where: { $0.apiKey != nil }) {
+            saveServers()
+        }
     }
 
     private func testConnection(for server: MockServerConfig) {
@@ -198,6 +230,7 @@ public struct ServerConfigView: View {
     }
 
     private func deleteServer(_ server: MockServerConfig) {
+        try? KeychainService.shared.delete(key: credentialKey(for: server.id))
         servers.removeAll { $0.id == server.id }
         saveServers()
     }
@@ -353,11 +386,34 @@ public struct MockServerConfig: Codable, Identifiable {
     public let id: UUID
     public let name: String
     public let baseURL: String
+    /// 运行时密钥，禁止参与 Codable 持久化，统一由 Keychain 按服务器 ID 存取
     public let apiKey: String?
     public var isDefault: Bool
     public let lastTestedAt: Date?
     public let latencyMs: Int?
     public let isHealthy: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, baseURL, isDefault, lastTestedAt, latencyMs, isHealthy
+    }
+
+    private enum LegacyCodingKeys: String, CodingKey {
+        case apiKey
+    }
+
+    /// 解码时兼容旧版明文 apiKey，供一次性迁移至 Keychain 使用
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        baseURL = try container.decode(String.self, forKey: .baseURL)
+        isDefault = try container.decode(Bool.self, forKey: .isDefault)
+        lastTestedAt = try container.decodeIfPresent(Date.self, forKey: .lastTestedAt)
+        latencyMs = try container.decodeIfPresent(Int.self, forKey: .latencyMs)
+        isHealthy = try container.decode(Bool.self, forKey: .isHealthy)
+        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+        apiKey = try legacy.decodeIfPresent(String.self, forKey: .apiKey)
+    }
 
     public init(
         id: UUID,

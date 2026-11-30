@@ -45,9 +45,18 @@ extension VaultService {
                 }
                 loadedVaults = cleanedVaults
 
-                // 串行删除冗余的脏笔记本数据，避免遍历中启动未结构化 Task 导致竞态
+                // 串行删除冗余的脏笔记本数据：同步物理擦除专属库目录，避免仅删元数据留下不可达页面
                 for vaultID in vaultsToDelete {
-                    try? await vaultRepository.deleteVault(id: vaultID)
+                    do {
+                        let dbURL = getVaultDatabaseURL(for: vaultID)
+                        let folderURL = dbURL.deletingLastPathComponent()
+                        if FileManager.default.fileExists(atPath: folderURL.path) {
+                            try FileManager.default.removeItem(at: folderURL)
+                        }
+                        try await vaultRepository.deleteVault(id: vaultID)
+                    } catch {
+                        Logger.shared.error(" [VaultService] 冗余笔记本清理失败，保留元数据避免孤儿数据：\(vaultID.uuidString)", error: error)
+                    }
                 }
 
                 // 2. 通过 englishName（locale-independent）确保 2 个内置笔记本始终存在，

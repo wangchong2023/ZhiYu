@@ -39,20 +39,13 @@ public final class AppSyncOrchestrator: CloudSyncOrchestrator {
             return (localPages, localLogs)
         }
         
-        // 2. 拉取云端（容错：云端不存在则视为本地主权）
+        // 2. 拉取云端：仅当云端确无数据（nil）时才视为本地主权；拉取失败必须报错，严禁用本地覆盖云端
         let remote: CloudSnapshot
         do {
             remote = try await provider.pull()
         } catch {
-            do {
-                try await provider.push(pages: localPages, logs: localLogs)
-            } catch let pushError {
-                self.syncStatus = .error(pushError.localizedDescription)
-                throw pushError
-            }
-            self.syncStatus = .synced
-            self.lastSyncDate = Date()
-            return (localPages, localLogs)
+            self.syncStatus = .error(error.localizedDescription)
+            throw error
         }
         
         // 3. 冲突比对与合并

@@ -244,11 +244,20 @@ final class VaultDataIsolationTests: XCTestCase {
         XCTAssertEqual(initialPages.count, 1, "注入前应该有 1 个旧页面")
         XCTAssertEqual(initialPages.first?.title, oldPageTitle, "旧页面的标题应当一致")
         
-        // 2. InitialNotebookGenerator 写入 DB → KnowledgeStore.refresh() 同步 → 验证完整链路
+        // 2. 非空库应拒绝生成，避免误删用户既有数据
+        let refusedCount = try await InitialNotebookGenerator.generate(in: store)
+        XCTAssertEqual(refusedCount, 0, "非空库不应生成演示数据")
+        let preservedPages = try await store.fetchAllPages()
+        XCTAssertEqual(preservedPages.count, 1, "拒绝生成时旧页面必须保留")
+
+        // 3. 清空库后 InitialNotebookGenerator 写入 DB → KnowledgeStore.refresh() → 验证完整链路
+        for page in try await store.fetchAllPages() {
+            await store.anyDeletePage(page)
+        }
         let generatedCount = try await InitialNotebookGenerator.generate(in: store)
         let expectedCount = InitialNotebookGenerator.pkmPageCount
         XCTAssertEqual(generatedCount, expectedCount,
-                       "应生成 \(expectedCount) 个演示页面")
+                       "空库应生成 \(expectedCount) 个演示页面")
 
         // 3. 模拟上层 AppStore.generateDemoData() 的 refresh 行为
         let ks = KnowledgeStore()

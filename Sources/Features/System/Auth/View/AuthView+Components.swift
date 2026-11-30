@@ -140,6 +140,11 @@ extension AuthView {
     // MARK: - 逻辑
 
     func handleAuth() {
+        guard CarrierAuthStrategy.isAvailable else {
+            toastManager.show(type: .error, message: L10n.Auth.carrierSDKNotInitialized)
+            HapticFeedback.shared.trigger(.error)
+            return
+        }
         performLogin(using: CarrierAuthStrategy())
     }
 

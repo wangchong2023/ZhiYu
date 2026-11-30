@@ -43,14 +43,14 @@ final class VaultStorageSupplementTests: XCTestCase {
         XCTAssertFalse(service.biometricsAvailable)
     }
 
-    /// VaultStorageSecurityService authenticateWithBiometrics 硬件不支持时返回 true（避免死锁）
-    func testVaultStorageSecurityServiceHardwareNotSupportedAuthReturnsTrue() async {
+    /// VaultStorageSecurityService authenticateWithBiometrics 硬件不支持时 fail-closed
+    func testVaultStorageSecurityServiceHardwareNotSupportedAuthReturnsFalse() async {
         ServiceContainer.shared.resetForTesting()
         let noOp = NoOpBiometricAuthProvider()
         ServiceContainer.shared.register(noOp as any BiometricAuthProviderProtocol, for: (any BiometricAuthProviderProtocol).self)
         let service = VaultStorageSecurityService()
         let result = await service.authenticateWithBiometrics()
-        XCTAssertTrue(result, "硬件不支持时应返回 true 以免逻辑死锁")
+        XCTAssertFalse(result, "硬件不支持时必须 fail-closed，禁止绕过认证")
     }
 
     /// VaultStorageSecurityService unlock 失败时保持锁定

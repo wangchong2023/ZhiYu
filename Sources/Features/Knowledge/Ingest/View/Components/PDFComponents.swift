@@ -197,9 +197,15 @@ struct PDFIngestSheet: View {
                     previewText = ""
                     return
                 }
-                let start = max(0, pageStart - 1)
-                let end = min(pdfDoc.pageCount, pageEnd)
-                let text = await ingestStore.extractPDFText(from: url, pageRange: start..<end)
+                guard let range = PDFPageRangeCalculator.calculateSafeRange(
+                    pageStart: pageStart,
+                    pageEnd: pageEnd,
+                    pageCount: pdfDoc.pageCount
+                ) else {
+                    previewText = ""
+                    return
+                }
+                let text = await ingestStore.extractPDFText(from: url, pageRange: range)
                 previewText = String(text.prefix(PDFConstants.previewTextLength))
                 #else
                 previewText = ""
@@ -225,9 +231,16 @@ struct PDFIngestSheet: View {
         case .pageRange:
             #if canImport(PDFKit)
             if let pdfDoc = pdfDocument, let url = pdfDoc.documentURL {
-                let start = max(0, pageStart - 1)
-                let end = min(pdfDoc.pageCount, pageEnd)
-                content = await ingestStore.extractPDFText(from: url, pageRange: start..<end)
+                if let range = PDFPageRangeCalculator.calculateSafeRange(
+                    pageStart: pageStart,
+                    pageEnd: pageEnd,
+                    pageCount: pdfDoc.pageCount
+                ) {
+                    content = await ingestStore.extractPDFText(from: url, pageRange: range)
+                } else {
+                    // 非法页码范围回退全文，避免构造非法 Range 崩溃
+                    content = await ingestStore.extractPDFText(from: url)
+                }
             }
             #endif
         case .highlights:

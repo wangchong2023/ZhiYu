@@ -122,18 +122,8 @@ struct OverseasLoginCardView: View {
             return
         }
         
-        HapticFeedback.shared.trigger(.selection)
-        isLoading = true
-        
-        Task {
-            let simulatedLoginDelayNs: UInt64 = 1_200_000_000
-            try? await Task.sleep(nanoseconds: simulatedLoginDelayNs)
-            
-            await MainActor.run {
-                isLoading = false
-                HapticFeedback.shared.trigger(.success)
-                authService.continueAsGuest()
-            }
-        }
+        // Passkey 尚未接入真实公钥凭证流程：明确报错，严禁静默降级为游客登录
+        HapticFeedback.shared.trigger(.error)
+        toastManager.show(type: .error, message: L10n.Auth.authFailed)
     }
 }

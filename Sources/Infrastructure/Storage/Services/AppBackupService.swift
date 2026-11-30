@@ -103,6 +103,11 @@ final class BackupService: ObservableObject {
     var backupDirectory: URL {
         let dir = baseDirectory.appendingPathComponent(BackupFileConstants.directoryName, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // 备份目录不进入 iCloud 系统备份，避免加密前的历史明文残留被同步
+        var excluded = dir
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? excluded.setResourceValues(values)
         return dir
     }
 
@@ -176,7 +181,12 @@ final class BackupService: ObservableObject {
         let fileName = "\(StorageConstants.Backup.prefix)\(DateFormatterFactory.shared.string(from: timestamp, format: BackupFileConstants.fileNameDateFormat)).\(SystemConstants.FileExtension.json)"
 
         do {
-            let data = try encoder.encode(pages)
+            let encoded = try encoder.encode(pages)
+            guard let plaintext = String(bytes: encoded, encoding: .utf8) else {
+                throw CocoaError(.fileWriteInapplicableStringEncoding)
+            }
+            let ciphertext = try SecurityManager.shared.encrypt(plaintext)
+            let data = Data(ciphertext.utf8)
             let url = backupDirectory.appendingPathComponent(fileName)
             try data.write(to: url, options: .atomicWrite)
 
@@ -226,7 +236,15 @@ final class BackupService: ObservableObject {
 
         do {
             let data = try Data(contentsOf: url)
-            let pages = try decoder.decode([KnowledgePage].self, from: data)
+            let pages: [KnowledgePage]
+            if let ciphertext = String(data: data, encoding: .utf8),
+               let plaintext = try? SecurityManager.shared.decrypt(ciphertext),
+               let plaintextData = plaintext.data(using: .utf8) {
+                pages = try decoder.decode([KnowledgePage].self, from: plaintextData)
+            } else {
+                // 兼容旧版未加密备份
+                pages = try decoder.decode([KnowledgePage].self, from: data)
+            }
             logBackupOperation(
                 action: .ingest,
                 target: entry.fileName,

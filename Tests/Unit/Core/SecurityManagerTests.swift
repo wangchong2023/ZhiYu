@@ -92,9 +92,9 @@ final class SecurityManagerTests: XCTestCase {
 
     // MARK: - 密钥管理测试
     
-    func testDatabasePassphrasePersistence() {
-        let passphrase1 = securityManager.getDatabasePassphrase()
-        let passphrase2 = securityManager.getDatabasePassphrase()
+    func testDatabasePassphrasePersistence() throws {
+        let passphrase1 = try securityManager.getDatabasePassphrase()
+        let passphrase2 = try securityManager.getDatabasePassphrase()
         
         XCTAssertFalse(passphrase1.isEmpty)
         XCTAssertEqual(passphrase1, passphrase2, "密钥一旦生成并存储于 Keychain，后续获取应保持一致")
@@ -102,32 +102,38 @@ final class SecurityManagerTests: XCTestCase {
 
     // MARK: - 缺陷 #237 回归：Keychain 锁屏异常禁止覆写主密钥 & 恒定时间比对
 
-    func testResolveKeyMaterial_keychainError_neverOverwritesAndDoesNotCache() {
+    func testResolveKeyMaterial_keychainError_neverOverwritesAndThrows() throws {
         var storeCallCount = 0
         var isLocked = true
         let persistedKey = "real-db-passphrase-from-keychain"
 
-        let lockedResult = SecurityManager.resolveKeyMaterial(
-            forKey: "db_passphrase",
-            errorMessage: "test_error",
-            retrieve: { _ in
-                if isLocked {
-                    throw KeychainError.retrieveFailed(errSecInteractionNotAllowed)
-                }
-                return persistedKey
-            },
-            store: { _, _ in
-                storeCallCount += 1
-            },
-            generator: { "ephemeral-temp-key" }
-        )
+        XCTAssertThrowsError(
+            try SecurityManager.resolveKeyMaterial(
+                forKey: "db_passphrase",
+                errorMessage: "test_error",
+                retrieve: { _ in
+                    if isLocked {
+                        throw KeychainError.retrieveFailed(errSecInteractionNotAllowed)
+                    }
+                    return persistedKey
+                },
+                store: { _, _ in
+                    storeCallCount += 1
+                },
+                generator: { "ephemeral-temp-key" }
+            )
+        ) { error in
+            guard case KeychainError.retrieveFailed(let status) = error else {
+                return XCTFail("应透传 Keychain 访问错误，实际：\(error)")
+            }
+            XCTAssertEqual(status, errSecInteractionNotAllowed)
+        }
 
         XCTAssertEqual(storeCallCount, 0, "Keychain 读取抛错（如锁屏）时严禁调用 store 覆写历史密钥")
-        XCTAssertFalse(lockedResult.shouldCache, "锁屏回退密钥严禁写入内存缓存")
 
         // 模拟设备解锁后再次读取，应直接恢复真实密钥并允许缓存
         isLocked = false
-        let unlockedResult = SecurityManager.resolveKeyMaterial(
+        let unlockedResult = try SecurityManager.resolveKeyMaterial(
             forKey: "db_passphrase",
             errorMessage: "test_error",
             retrieve: { _ in persistedKey },
@@ -140,10 +146,10 @@ final class SecurityManagerTests: XCTestCase {
         XCTAssertEqual(storeCallCount, 0)
     }
 
-    func testResolveKeyMaterial_missingKey_generatesPersistsAndHandlesStoreFailure() {
+    func testResolveKeyMaterial_missingKey_generatesPersistsAndThrowsOnStoreFailure() throws {
         var storedPairs: [String: String] = [:]
 
-        let created = SecurityManager.resolveKeyMaterial(
+        let created = try SecurityManager.resolveKeyMaterial(
             forKey: "new_key",
             errorMessage: "test_error",
             retrieve: { _ in nil },
@@ -154,15 +160,19 @@ final class SecurityManagerTests: XCTestCase {
         XCTAssertTrue(created.shouldCache)
         XCTAssertEqual(storedPairs["new_key"], "generated-secret")
 
-        let failedStore = SecurityManager.resolveKeyMaterial(
-            forKey: "new_key",
-            errorMessage: "test_error",
-            retrieve: { _ in nil },
-            store: { _, _ in throw KeychainError.storeFailed(errSecIO) },
-            generator: { "unpersisted-secret" }
-        )
-        XCTAssertEqual(failedStore.value, "unpersisted-secret")
-        XCTAssertFalse(failedStore.shouldCache, "Keychain 持久化失败时不应标记为可缓存")
+        XCTAssertThrowsError(
+            try SecurityManager.resolveKeyMaterial(
+                forKey: "new_key",
+                errorMessage: "test_error",
+                retrieve: { _ in nil },
+                store: { _, _ in throw KeychainError.storeFailed(errSecIO) },
+                generator: { "unpersisted-secret" }
+            )
+        ) { error in
+            guard case KeychainError.storeFailed = error else {
+                return XCTFail("应透传 Keychain 持久化错误，实际：\(error)")
+            }
+        }
     }
 
     func testConstantTimeEquals_distinguishesEqualSingleBitDiffAndLengthMismatch() {

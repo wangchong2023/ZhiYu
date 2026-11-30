@@ -70,15 +70,7 @@ struct PluginSandboxGateway {
         }
 
         // 域名白名单审计（VULN-002 修复：使用精确后缀匹配，杜绝子串绕过）
-        let normalizedHost = host.lowercased()
-        let isAllowed = allowedDomains.contains { domain in
-            let normalizedDomain = domain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            // 拒绝空字符串白名单（空字符串会匹配任意 host）
-            guard !normalizedDomain.isEmpty else { return false }
-            // 精确匹配或合法子域后缀匹配（".domain" 确保是子域，而非前缀欺骗）
-            return normalizedHost == normalizedDomain || normalizedHost.hasSuffix("." + normalizedDomain)
-        }
-        guard isAllowed else {
+        guard isHostAllowed(host, allowedDomains: allowedDomains) else {
             throw PluginSandboxError.dlpFetchBlocked(host)
         }
 
@@ -113,6 +105,30 @@ struct PluginSandboxGateway {
         return request
     }
     
+    /// 精确域名白名单匹配：允许完全相同或合法子域，拒绝空串与前缀欺骗
+    static func isHostAllowed(_ host: String, allowedDomains: [String]) -> Bool {
+        let normalizedHost = host.lowercased()
+        return allowedDomains.contains { domain in
+            let normalizedDomain = domain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            // 拒绝空字符串白名单（空字符串会匹配任意 host）
+            guard !normalizedDomain.isEmpty else { return false }
+            // 精确匹配或合法子域后缀匹配（".domain" 确保是子域，而非前缀欺骗）
+            return normalizedHost == normalizedDomain || normalizedHost.hasSuffix("." + normalizedDomain)
+        }
+    }
+
+    /// 构建带逐跳重定向审计的插件网络会话，防止重定向绕过域名白名单与 SSRF 防护
+    static func makeSecureSession(
+        allowedDomains: [String],
+        configuration: URLSessionConfiguration = .default
+    ) -> URLSession {
+        URLSession(
+            configuration: configuration,
+            delegate: PluginRedirectGuardDelegate(allowedDomains: allowedDomains),
+            delegateQueue: nil
+        )
+    }
+
     // MARK: - 持久化数据审计
     
     /// 审计并限制插件通过 saveData 持久化在宿主 App 内部的键值对大小
@@ -146,4 +162,32 @@ struct PluginSandboxGateway {
         }, nil)
     }
 #endif
+}
+
+/// 插件网络重定向守卫：每跳重新校验协议、SSRF 与域名白名单
+private final class PluginRedirectGuardDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    private let allowedDomains: [String]
+
+    init(allowedDomains: [String]) {
+        self.allowedDomains = allowedDomains
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        guard let url = request.url,
+              let scheme = url.scheme?.lowercased(),
+              PluginConstants.NetworkSecurity.allowedSchemes.contains(scheme),
+              let host = url.host,
+              SSRFGuard.isSafeURL(url),
+              PluginSandboxGateway.isHostAllowed(host, allowedDomains: allowedDomains) else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
+    }
 }

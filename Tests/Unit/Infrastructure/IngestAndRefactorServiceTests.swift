@@ -414,7 +414,8 @@ final class DocumentExtractionXlsxDocxTests: XCTestCase {
         let data = Data(xml.utf8)
         let parser = ExcelProcessor(xmlData: data)
         XCTAssertTrue(parser.parse())
-        XCTAssertEqual(parser.values, ["[0]", "[1]"], "共享字符串索引应被提取，数字类型应被跳过")
+        // 契约（缺陷 #193 回归）：共享字符串索引与数值单元格均应被提取
+        XCTAssertEqual(parser.values, ["[0]", "[1]", "42"], "共享字符串索引与数值均应被提取")
     }
 
     /// 验证 DocxProcessor 正确提取 w:t 元素中的文本
@@ -494,7 +495,7 @@ final class DocumentExtractionXlsxDocxTests: XCTestCase {
         }
     }
 
-    /// 验证 XlsxProcessorProxy 对缺少 sharedStrings.xml 的 ZIP 返回空或抛出错误
+    /// 验证 XlsxProcessorProxy 对缺少 sharedStrings.xml 的 ZIP 仍能提取数值单元格
     func testXlsxProcessorProxyHandlesZipWithoutSharedStrings() async throws {
         let tempDir = FileManager.default.temporaryDirectory
         let tempFile = tempDir.appendingPathComponent("test_\(UUID().uuidString).xlsx")
@@ -515,13 +516,9 @@ final class DocumentExtractionXlsxDocxTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempFile) }
 
         let processor = XlsxProcessorProxy()
-        do {
-            let text = try await processor.extractText(from: tempFile)
-            // 数字单元格不通过共享字符串池，allText 为空，应抛出 extractionFailed
-            XCTFail("无共享字符串且只有数字时应抛出 extractionFailed，实际返回：\(text)")
-        } catch {
-            // 通过：应抛出 extractionFailed
-        }
+        // 契约（缺陷 #193 回归）：数值单元格无需共享字符串池也应被提取
+        let text = try await processor.extractText(from: tempFile)
+        XCTAssertEqual(text, "42", "无共享字符串时数值单元格仍应被提取")
     }
 
     // MARK: - 辅助方法

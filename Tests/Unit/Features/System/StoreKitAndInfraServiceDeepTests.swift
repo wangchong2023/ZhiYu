@@ -307,7 +307,7 @@ final class StoreKitAndInfraServiceDeepTests: XCTestCase {
         XCTAssertEqual(decoded.id, original.id)
         XCTAssertEqual(decoded.name, original.name)
         XCTAssertEqual(decoded.baseURL, original.baseURL)
-        XCTAssertEqual(decoded.apiKey, original.apiKey)
+        XCTAssertNil(decoded.apiKey, "API Key 不应编码进 Codable 明文")
         XCTAssertEqual(decoded.isDefault, original.isDefault)
         XCTAssertEqual(decoded.latencyMs, original.latencyMs)
         XCTAssertEqual(decoded.isHealthy, original.isHealthy)

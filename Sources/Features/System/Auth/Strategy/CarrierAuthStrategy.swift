@@ -49,6 +49,9 @@ public final class CarrierAuthStrategy: AuthStrategy {
 
     private static var isInitialized = false
 
+    /// 运营商登录是否可用：未完成实体 SDK 初始化前入口必须禁用
+    public static var isAvailable: Bool { isInitialized }
+
     /// 重置 SDK 初始化状态（供测试隔离使用）
     /// - Note: internal 可见性，仅测试通过 @testable 调用；生产代码不依赖此方法。
     static func resetInitializedState() {
@@ -110,6 +113,8 @@ public final class CarrierAuthStrategy: AuthStrategy {
 @MainActor
 public final class CarrierAuthStrategy: AuthStrategy {
     public var identityType: String { "carrier" }
+    /// watchOS 不支持运营商登录
+    public static var isAvailable: Bool { false }
     public init() {}
     /// 获取运营商凭证（watchOS 不支持，直接抛错）
     public func acquireCredentials() async throws -> AuthCredential {

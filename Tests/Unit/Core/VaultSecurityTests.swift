@@ -129,13 +129,13 @@ final class VaultSecurityTests: XCTestCase {
 
     // MARK: - 生物识别交互
 
-    func testAuthenticateWithBiometricsReturnsTrueIfNoProvider() async {
+    func testAuthenticateWithBiometricsReturnsFalseIfNoProvider() async {
         // 配置一个不支持生物识别的 Provider
         mockProvider.isAvailable = false
         ServiceContainer.shared.register(mockProvider, for: BiometricAuthProviderProtocol.self)
         
         let result = await vault.authenticateWithBiometrics()
-        XCTAssertTrue(result, "在无硬件或未配置策略时，应返回 true 以免死锁")
+        XCTAssertFalse(result, "无可用生物识别时必须 fail-closed，禁止绕过认证")
     }
     
     func testAuthenticateWithBiometricsSuccess() async {

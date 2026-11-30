@@ -116,34 +116,33 @@ final class AppSyncOrchestratorTests: XCTestCase {
         }
     }
     
-    /// 测试云端没有快照数据时（例如首次同步，pull 抛出异常），系统自愈自动执行全量 Push 并重置 lastSyncDate
-    func testPerformSyncWhenCloudIsEmpty() async throws {
+    /// 测试云端拉取失败时，严禁用本地数据覆盖云端，必须抛错并置 error 状态
+    func testPerformSyncWhenCloudPullFails_doesNotPushAndReportsError() async throws {
         // Arrange
-        var pushCalled = false
-        nonisolated(unsafe) var pushedPages: [KnowledgePage] = []
-        nonisolated(unsafe) var pushedLogs: [LogEntry] = []
-        
+        nonisolated(unsafe) var pushCalled = false
         provider.pullHandler = {
-            // 模拟云端为空抛出错误
+            // 模拟云端拉取失败（如网络/权限异常）
             throw NSError(domain: "iCloud", code: 404, userInfo: nil)
         }
-        provider.pushHandler = { pages, logs in
+        provider.pushHandler = { _, _ in
             pushCalled = true
-            pushedPages = pages
-            pushedLogs = logs
         }
-        
-        // Act
-        let (pages, logs) = try await orchestrator.performSync(localPages: localPages, localLogs: localLogs)
-        
-        // Assert
-        XCTAssertTrue(pushCalled, "当云端为空时，应自动执行 push操作")
-        XCTAssertEqual(pushedPages, localPages, "推送的数据应为本地的主权数据集")
-        assertLogEntriesEqual(pushedLogs, localLogs)
-        XCTAssertEqual(pages, localPages)
-        assertLogEntriesEqual(logs, localLogs)
-        XCTAssertEqual(orchestrator.syncStatus, .synced, "同步状态应处于已同步 synced")
-        XCTAssertNotNil(orchestrator.lastSyncDate, "拉取失败后，自愈推送应刷新最后同步时间")
+        let previousSyncDate = orchestrator.lastSyncDate
+
+        // Act & Assert
+        do {
+            _ = try await orchestrator.performSync(localPages: localPages, localLogs: localLogs)
+            XCTFail("拉取失败应向上抛出错误")
+        } catch {
+            XCTAssertEqual((error as NSError).code, 404, "应透传原始拉取错误")
+        }
+
+        XCTAssertFalse(pushCalled, "拉取失败时严禁用本地数据覆盖云端")
+        if case .error = orchestrator.syncStatus {
+        } else {
+            XCTFail("同步状态应处于 error，实际为 \(orchestrator.syncStatus)")
+        }
+        XCTAssertEqual(orchestrator.lastSyncDate, previousSyncDate, "拉取失败不应刷新最后同步时间")
     }
     
     /// 测试当云端数据未更新（上一次同步后云端无修改），则跳过冲突解决，维持本地不变

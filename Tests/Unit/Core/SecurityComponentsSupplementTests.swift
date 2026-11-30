@@ -144,10 +144,10 @@ final class SecurityComponentsSupplementTests: XCTestCase {
     }
 
     /// getDatabasePassphrase 多次调用应返回缓存值（一致性）
-    func testSecurityManager_GetDatabasePassphrase_CacheConsistency() {
+    func testSecurityManager_GetDatabasePassphrase_CacheConsistency() throws {
         let manager = SecurityManager.shared
-        let p1 = manager.getDatabasePassphrase()
-        let p2 = manager.getDatabasePassphrase()
+        let p1 = try manager.getDatabasePassphrase()
+        let p2 = try manager.getDatabasePassphrase()
         XCTAssertEqual(p1, p2, "多次调用应返回缓存的同一密钥")
         XCTAssertFalse(p1.isEmpty, "密钥不应为空")
     }

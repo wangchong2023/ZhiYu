@@ -149,6 +149,32 @@ final class AppEnvironment {
         #endif
     }
     
+    private enum DatabaseCompanionSuffix {
+        static let primary = ""
+        static let wal = "-wal"
+        static let shm = "-shm"
+        static let journal = "-journal"
+    }
+
+    /// 主库与 WAL/SHM/journal 必须整体搬迁，避免遗漏已提交但未 checkpoint 的事务
+    private func migrateDatabaseFiles(from source: URL, to destination: URL, fileManager: FileManager) throws {
+        let suffixes = [
+            DatabaseCompanionSuffix.primary,
+            DatabaseCompanionSuffix.wal,
+            DatabaseCompanionSuffix.shm,
+            DatabaseCompanionSuffix.journal
+        ]
+        for suffix in suffixes {
+            let sourceFile = URL(fileURLWithPath: source.path + suffix)
+            let destinationFile = URL(fileURLWithPath: destination.path + suffix)
+            guard fileManager.fileExists(atPath: sourceFile.path),
+                  !fileManager.fileExists(atPath: destinationFile.path) else {
+                continue
+            }
+            try fileManager.moveItem(at: sourceFile, to: destinationFile)
+        }
+    }
+
     /// 准备底层物理存储与数据库热迁移
     private func prepareDatabase() {
         do {
@@ -180,13 +206,13 @@ final class AppEnvironment {
             // 数据无缝热迁移（如果旧库存在且新库不存在）
             if fileManager.fileExists(atPath: oldDbURL.path) && !fileManager.fileExists(atPath: dbURL.path) {
                 Logger.shared.info("[AppEnvironment] Performing database App Group hot migration...")
-                try fileManager.moveItem(at: oldDbURL, to: dbURL)
+                try migrateDatabaseFiles(from: oldDbURL, to: dbURL, fileManager: fileManager)
 
                 // 迁移关联文件 (如 global.sqlite3)
                 let oldGlobal = appSupport.appendingPathComponent(AppConstants.Storage.globalDatabaseName)
                 let newGlobal = baseGlobalURL.appendingPathComponent(AppConstants.Storage.globalDatabaseName)
                 if fileManager.fileExists(atPath: oldGlobal.path) && !fileManager.fileExists(atPath: newGlobal.path) {
-                    try? fileManager.moveItem(at: oldGlobal, to: newGlobal)
+                    try migrateDatabaseFiles(from: oldGlobal, to: newGlobal, fileManager: fileManager)
                 }
             }
             

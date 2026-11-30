@@ -114,14 +114,14 @@ final class ImageExtractorTests: XCTestCase {
 
     // MARK: - 解析去重
 
-    func testDuplicateURLsAllParsed() {
+    func testDuplicateURLsDeduplicated() {
         let html = """
         <img src="https://example.com/same.jpg" />
         <img src="https://example.com/same.jpg" />
         """
         let urls = extractor.parseImageURLs(from: html, baseURL: nil)
-        // parseImageURLs 返回所有找到的 URL（去重在 extractImagesFromHTML 中）
-        XCTAssertEqual(urls.count, 2)
+        // parseImageURLs 内部按首次出现顺序去重
+        XCTAssertEqual(urls.count, 1)
     }
 
     // MARK: - Markdown 无图片
