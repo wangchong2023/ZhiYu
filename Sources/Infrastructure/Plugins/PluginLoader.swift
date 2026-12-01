@@ -126,14 +126,9 @@ final class PluginLoader {
 
     // MARK: - 插件自动发现机制
 
-    /// 获取 Documents 目录 URL（失败返回 nil）
-    private func documentsURL() -> URL? {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-    }
-
-    /// 获取 Documents/Plugins 目录 URL（失败返回 nil）
+    /// 获取应用私有 Plugins 目录 URL（自动创建并迁移旧 Documents/Plugins）
     private func pluginsDirectoryURL() -> URL? {
-        documentsURL()?.appendingPathComponent("Plugins")
+        ApplicationStorageLocation.dataDirectory(named: StorageConstants.Subdirectory.plugins)
     }
 
     /// 从本地沙盒目录扫描并加载外部脚本插件 (规范化加载机制)
@@ -217,7 +212,7 @@ final class PluginLoader {
 
     // MARK: - 持久化资源
 
-    /// 从解压目录复制 icon.png + README 到 Documents/Plugins/{id}_*
+    /// 从解压目录复制 icon.png + README 到 Application Support/Plugins/{id}_*
     internal func persistPluginAssets(manifest: PluginManifest, extractedDir: URL) {
         guard isFileNameSafe(manifest.id) else {
             Logger.shared.warning("[PluginRegistry] \(manifest.id): 插件 ID 含非法路径字符，已拒绝持久化资源")
@@ -284,11 +279,11 @@ final class PluginLoader {
         guard isFileNameSafe(pluginID) else { return nil }
         let lang = Locale.current.language.languageCode?.identifier ?? "en"
         let fileManager = FileManager.default
-        guard let documentsURL = documentsURL() else { return nil }
+        guard let pluginsDirectory = pluginsDirectoryURL() else { return nil }
 
         // 尝试用户语言 → en fallback
         for locale in [lang, "en"] {
-            let url = documentsURL.appendingPathComponent("Plugins/\(pluginID)_\(locale).md")
+            let url = pluginsDirectory.appendingPathComponent("\(pluginID)_\(locale).md")
             if fileManager.fileExists(atPath: url.path) {
                 return try? String(contentsOf: url, encoding: .utf8)
             }

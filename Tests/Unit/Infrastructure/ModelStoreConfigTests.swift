@@ -519,7 +519,7 @@ final class ModelStoreConfigTests: XCTestCase {
         // 重新 load，使管理器持有 mock 后的 manifests
         await manager.reload()
         
-        let documentDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let documentDirectory = ModelStorageLocations.directory()
         let fileURL = documentDirectory.appendingPathComponent("\(modelId).bin")
         
         // 1. 物理写入一个 0 字节的虚假/损坏残留文件
@@ -570,7 +570,7 @@ final class ModelStoreConfigTests: XCTestCase {
         // 重新 load，使管理器持有 mock 后的 manifests
         await manager.reload()
         
-        let documentDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let documentDirectory = ModelStorageLocations.directory()
         let fileURL = documentDirectory.appendingPathComponent("\(modelId).bin")
         
         // 1. 物理写入一个 100 字节的不匹配大小文件

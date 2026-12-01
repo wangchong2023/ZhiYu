@@ -170,7 +170,10 @@ final class MobileActionExecutorTests: XCTestCase {
         )
         XCTAssertEqual(ggufManifest.quantizationBadge, FeatureConstants.ModelSpecConstants.quantInt4Q4KM)
         XCTAssertEqual(ggufManifest.runtimeEngineBadge, FeatureConstants.ModelSpecConstants.engineGGUF)
-        XCTAssertEqual(ggufManifest.localSandboxRelativePath, "Documents/qwen-2.5-0.5b.bin")
+        XCTAssertEqual(
+            ggufManifest.localSandboxRelativePath,
+            FeatureConstants.ModelSpecConstants.sandboxApplicationSupportPrefix + "qwen-2.5-0.5b.bin"
+        )
 
         // 3. 验证推理加速器与上下文窗口显存估算
         XCTAssertEqual(InferenceAccelerator.allCases.count, 4)

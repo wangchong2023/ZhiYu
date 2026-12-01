@@ -32,10 +32,8 @@ final class LocalAnalyticsService: AnalyticsServiceProtocol {
         if let customURL = logURL {
             self.logURL = customURL
         } else {
-            // 文档目录获取失败时降级到临时目录，避免启动崩溃（分析日志非关键路径）
-            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-                ?? FileManager.default.temporaryDirectory
-            self.logURL = docs.appendingPathComponent(AnalyticsConstants.logFileName)
+            // 分析日志属于应用内部数据，统一收纳在 Application Support，避免污染用户文档目录
+            self.logURL = ApplicationStorageLocation.dataFile(named: AnalyticsConstants.logFileName)
         }
     }
 

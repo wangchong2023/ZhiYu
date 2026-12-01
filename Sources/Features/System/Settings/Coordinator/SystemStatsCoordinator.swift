@@ -233,21 +233,20 @@ final class SystemStatsCoordinator {
     private func fetchVaultStorageSizes() async {
         var items: [VaultStorageItem] = []
         let fileManager = FileManager.default
-        if let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
-            let vaultsDir = appSupport.appendingPathComponent(AppConstants.Storage.vaultsDirectoryName)
-            for vault in VaultService.shared.vaults {
-                let vaultDir = vaultsDir.appendingPathComponent(vault.id.uuidString)
-                var totalVaultSize: Int64 = 0
-                if let enumerator = fileManager.enumerator(at: vaultDir, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) {
-                    while let fileURL = enumerator.nextObject() as? URL {
-                        if let resourceValues = try? fileURL.resourceValues(forKeys: [.fileSizeKey]),
-                           let fileSize = resourceValues.fileSize {
-                            totalVaultSize += Int64(fileSize)
-                        }
+        let appSupport = ApplicationStorageLocation.applicationSupport
+        let vaultsDir = appSupport.appendingPathComponent(AppConstants.Storage.vaultsDirectoryName)
+        for vault in VaultService.shared.vaults {
+            let vaultDir = vaultsDir.appendingPathComponent(vault.id.uuidString)
+            var totalVaultSize: Int64 = 0
+            if let enumerator = fileManager.enumerator(at: vaultDir, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) {
+                while let fileURL = enumerator.nextObject() as? URL {
+                    if let resourceValues = try? fileURL.resourceValues(forKeys: [.fileSizeKey]),
+                       let fileSize = resourceValues.fileSize {
+                        totalVaultSize += Int64(fileSize)
                     }
                 }
-                items.append(VaultStorageItem(id: vault.id, name: vault.name, icon: vault.icon ?? "", size: totalVaultSize))
             }
+            items.append(VaultStorageItem(id: vault.id, name: vault.name, icon: vault.icon ?? "", size: totalVaultSize))
         }
         self.vaultStorageItems = items.sorted { $0.size > $1.size }
     }

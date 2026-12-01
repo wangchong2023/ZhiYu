@@ -95,14 +95,14 @@ final class BackupService: ObservableObject {
     /// default备份Directory
     /// - Returns: 链接
     static func defaultBackupDirectory() -> URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        return docs.appendingPathComponent(BackupFileConstants.directoryName, isDirectory: true)
+        ApplicationStorageLocation.dataDirectory(named: BackupFileConstants.directoryName)
     }
 
     var backupDirectory: URL {
-        let dir = baseDirectory.appendingPathComponent(BackupFileConstants.directoryName, isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = ApplicationStorageLocation.dataDirectory(
+            named: BackupFileConstants.directoryName,
+            root: baseDirectory
+        )
         // 备份目录不进入 iCloud 系统备份，避免加密前的历史明文残留被同步
         var excluded = dir
         var values = URLResourceValues()
@@ -137,9 +137,7 @@ final class BackupService: ObservableObject {
 
     // MARK: - Init
     init(baseDirectory: URL? = nil) {
-        self.baseDirectory = baseDirectory
-            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
+        self.baseDirectory = baseDirectory ?? ApplicationStorageLocation.applicationSupport
         loadBackupEntries()
         checkForCrashRecovery()
     }

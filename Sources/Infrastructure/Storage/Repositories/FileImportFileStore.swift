@@ -46,11 +46,11 @@ struct FileImportFileStore: ImportFileStore, Sendable {
             try? fm.createDirectory(at: vaultsDir, withIntermediateDirectories: true)
             return vaultsDir
         } else {
-            // fallback 兜底路径: Documents/import_records/
-            let docDir = fm.urls(for: .documentDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
-            let fallbackDir = docDir.appendingPathComponent("import_records", isDirectory: true)
-            try? fm.createDirectory(at: fallbackDir, withIntermediateDirectories: true)
-            return fallbackDir
+            // fallback 兜底路径: Application Support/import_records/
+            return ApplicationStorageLocation.dataDirectory(
+                named: StorageConstants.Subdirectory.importRecords,
+                fileManager: fm
+            )
         }
     }
 

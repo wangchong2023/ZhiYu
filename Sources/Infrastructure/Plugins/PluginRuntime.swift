@@ -349,8 +349,9 @@ final class PluginRuntime {
             return
         }
         let fileManager = FileManager.default
-        guard let pluginsDir = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Plugins").standardizedFileURL else { return }
+        let pluginsDir = ApplicationStorageLocation
+            .dataDirectory(named: StorageConstants.Subdirectory.plugins, fileManager: fileManager)
+            .standardizedFileURL
 
         // 匹配策略：严格位于 Plugins 目录内的 pluginID.zyplugin / pluginID.js
         let patterns = [

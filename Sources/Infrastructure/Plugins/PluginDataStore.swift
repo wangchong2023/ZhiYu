@@ -25,12 +25,9 @@ final class PluginDataStore: Sendable {
     internal func dataURL(for pluginID: String) -> URL? {
         guard PluginMarketService.isSafePluginID(pluginID) else { return nil }
         let fileManager = FileManager.default
-        guard let appSupportURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
-        let directoryURL = appSupportURL.appendingPathComponent(DataStoreConstants.directoryName).standardizedFileURL
-
-        if !fileManager.fileExists(atPath: directoryURL.path) {
-            try? fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true, attributes: nil)
-        }
+        let directoryURL = ApplicationStorageLocation
+            .dataDirectory(named: DataStoreConstants.directoryName, fileManager: fileManager)
+            .standardizedFileURL
 
         let candidate = directoryURL.appendingPathComponent("\(pluginID)\(SystemConstants.Character.dot)\(DataStoreConstants.fileExtension)").standardizedFileURL
         guard candidate.deletingLastPathComponent().path == directoryURL.path else {

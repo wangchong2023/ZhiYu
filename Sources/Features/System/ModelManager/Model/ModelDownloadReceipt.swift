@@ -53,15 +53,16 @@ public final class ModelReceiptStore: Sendable {
         createReceiptsDirectoryIfNeeded()
     }
 
-    /// 沙盒 Documents/ModelReceipts 专有目录
+    /// 应用私有目录 Application Support/ModelReceipts，避免暴露在用户可见文档目录
     private var receiptsDirectory: URL {
-        let doc = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        return doc.appendingPathComponent("ModelReceipts", isDirectory: true)
+        ApplicationStorageLocation.dataDirectory(
+            named: FeatureConstants.ModelSpecConstants.modelReceiptsDirectoryName
+        )
     }
 
     private func createReceiptsDirectoryIfNeeded() {
-        try? FileManager.default.createDirectory(at: receiptsDirectory, withIntermediateDirectories: true)
+        // dataDirectory 负责创建目录并迁移旧 Documents/ModelReceipts 历史凭据
+        _ = receiptsDirectory
     }
 
     /// 校验 modelId 并解析严格落在 ModelReceipts 目录内的安全路径，阻断 `../` 路径穿越读/写/删

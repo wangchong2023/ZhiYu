@@ -80,12 +80,9 @@ final class PluginLoaderSecurityTests: XCTestCase {
         loader.persistPluginAssets(manifest: maliciousManifest, extractedDir: extractedDir)
 
         XCTAssertNil(loader.iconURL(for: pluginID), "含 ../ 的 iconFile 不得被持久化到插件目录")
-        let docsPlugins = fm.urls(for: .documentDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Plugins")
-        if let docsPlugins {
-            let escapedReadme = docsPlugins.appendingPathComponent("\(pluginID)_en.md")
-            XCTAssertFalse(fm.fileExists(atPath: escapedReadme.path), "含 ../ 的 README 不得被复制")
-        }
+        let pluginsDirectory = ApplicationStorageLocation.dataDirectory(named: StorageConstants.Subdirectory.plugins, fileManager: fm)
+        let escapedReadme = pluginsDirectory.appendingPathComponent("\(pluginID)_en.md")
+        XCTAssertFalse(fm.fileExists(atPath: escapedReadme.path), "含 ../ 的 README 不得被复制")
     }
 }
 #endif

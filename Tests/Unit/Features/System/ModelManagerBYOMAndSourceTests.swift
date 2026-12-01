@@ -90,7 +90,7 @@ final class ModelManagerBYOMAndSourceTests: XCTestCase {
     // MARK: - 2. BYOM 空文件与损坏文件强拦截（防脏副本残留与错误 .completed）
 
     func testImportCustomModelRejectsEmptyAndCorruptedFilesWithoutLeavingOrphans() throws {
-        let docDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let docDir = ModelStorageLocations.directory()
 
         // 2a. 0 字节空文件
         let emptyName = "EmptyBad_\(UUID().uuidString)"
@@ -298,7 +298,7 @@ final class ModelManagerBYOMAndSourceTests: XCTestCase {
 
     func testImportCustomModelSamePathInDocumentsDoesNotDestroySourceFile() throws {
         let fm = FileManager.default
-        let docDir = fm.urls(for: .documentDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
+        let docDir = ModelStorageLocations.directory(fileManager: fm)
         let modelId = "custom-samepath-\(UUID().uuidString.lowercased())"
         let inPlaceURL = docDir.appendingPathComponent("\(modelId).gguf")
 

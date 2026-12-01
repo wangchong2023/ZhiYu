@@ -206,6 +206,11 @@ run_check "全局平台宏分布与预算审计" \
     "python3 Tools/ios/audit-platform-macro-distribution.py" \
     || exit 1
 
+# 1.20 系统存储目录直写审计（阻断——持久数据必须走 Application Support 统一门面）
+run_check "系统存储目录直写审计" \
+    "python3 Tools/ios/check-code-storage-directory.py" \
+    || exit 1
+
 # quick 模式在此结束
 if [ "$MODE" = "quick" ]; then
     summary && echo -e "${GREEN}${BOLD}✅ 快速门禁通过！${NC}" && exit 0

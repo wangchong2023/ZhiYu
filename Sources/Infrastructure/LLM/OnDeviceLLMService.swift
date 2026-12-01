@@ -75,11 +75,9 @@ public final class OnDeviceLLMService: OnDeviceLLMServiceProtocol {
     /// 键值存储抽象（DI 注入，替代 UserDefaults.standard 直接访问）
     @ObservationIgnored @Dependency(\.keyStore) private var keyStore: (any KeyStoreProtocol)?
 
-    /// 用户沙盒 Documents/MLModels 目录 URL，回退至临时目录
+    /// 应用私有 Application Support/Models 目录 URL
     var mlModelsDirectory: URL {
-        let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        return docsDir.appendingPathComponent("MLModels")
+        ModelStorageLocations.directory()
     }
 
     // MARK: - 常量参数定义
@@ -124,7 +122,7 @@ public final class OnDeviceLLMService: OnDeviceLLMServiceProtocol {
     }
 
     // MARK: - 模型发现与动态加载
-    /// 扫描内置 Bundle 资源及应用沙盒 Documents/MLModels 文件夹中的所有可用本地模型。
+    /// 扫描内置 Bundle 资源及 Application Support/Models 文件夹中的所有可用本地模型。
     public func discoverModels() {
         var models: [OnDeviceModel] = []
 
@@ -139,8 +137,8 @@ public final class OnDeviceLLMService: OnDeviceLLMServiceProtocol {
             ))
         }
 
-        // 2. 扫描沙盒 Documents 目录中用户自主下载或导入的模型目录
-        let docDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? mlModelsDirectory
+        // 2. 扫描应用私有模型目录中用户自主下载或导入的模型
+        let docDir = mlModelsDirectory
 
         if let enumerator = FileManager.default.enumerator(at: docDir, includingPropertiesForKeys: [.fileSizeKey]) {
             for case let fileURL as URL in enumerator {

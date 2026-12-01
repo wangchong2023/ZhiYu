@@ -34,7 +34,7 @@ final class ModelLabRealFeaturesTests: XCTestCase {
             description: "On-device local model for testing",
             defaultParameters: InferenceParameters()
         )
-        let docDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let docDir = ModelStorageLocations.directory()
         let fileURL = docDir.appendingPathComponent("\(mockManifest.modelId).bin")
         let ggufHeader = Data([0x47, 0x47, 0x55, 0x46]) // GGUF 魔数
         var dummy = ggufHeader
@@ -45,7 +45,7 @@ final class ModelLabRealFeaturesTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        let docDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let docDir = ModelStorageLocations.directory()
         let fileURL = docDir.appendingPathComponent("\(mockManifest.modelId).bin")
         try? FileManager.default.removeItem(at: fileURL)
         GlobalModelManager.shared.clearModelCache(for: mockManifest.modelId)

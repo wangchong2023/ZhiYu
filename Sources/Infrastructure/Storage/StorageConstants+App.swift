@@ -176,5 +176,7 @@ extension UFPStorage.StorageConstants {
         static let models = "Models"
         /// 插件文件子目录
         static let plugins = "Plugins"
+        /// 导入记录与录音等用户素材子目录
+        static let importRecords = "import_records"
     }
 }

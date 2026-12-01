@@ -145,13 +145,12 @@ final class OnDeviceLLMDeepTests: XCTestCase {
                        "importModel 不应产生双扩展名 .mlmodel.mlmodelc")
     }
 
-    func testDocumentsDirectory_whenMissing_fallsBackToTemporaryDirectory() {
-        let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
+    func testModelStorageDirectoryResolvesUnderApplicationSupport() {
+        let modelsDirectory = ModelStorageLocations.directory()
 
-        XCTAssertNotNil(docsDir)
-        XCTAssertTrue(docsDir.path.contains("Documents") || docsDir.path.contains("tmp"),
-                      "兜底目录应为 Documents 或临时目录")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: modelsDirectory.path))
+        XCTAssertFalse(modelsDirectory.path.contains("/Documents/"),
+                       "模型目录不得落在用户可见 Documents 目录")
     }
 
     func testLoadModel_whenNotFound_resetsIsGeneratingOnThrow() async {

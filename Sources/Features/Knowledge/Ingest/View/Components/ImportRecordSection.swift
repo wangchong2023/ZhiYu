@@ -14,6 +14,11 @@ import QuickLook
 import Dependencies
 import UFPDesignSystem
 
+/// 预览用临时产物目录名（系统可随时清理，不落用户可见文档目录）
+private enum PreviewArtifactConstants {
+    static let directoryName = "PreviewArtifacts"
+}
+
 /// 校验是否是纯文本文件后缀（消除 ImportRecordSection 与 ImportPreviewHandler 的重复定义）
 private func isTextFile(path: String) -> Bool {
     let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
@@ -160,9 +165,11 @@ struct ImportRecordSection: View {
         }
 
         if isPDF {
-            let docURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+            let previewDirectory = ApplicationStorageLocation.temporaryDirectory(
+                named: PreviewArtifactConstants.directoryName
+            )
             let pdfFileName = (record.filePath as NSString?)?.lastPathComponent ?? "\(record.id).pdf"
-            let targetPath = docURL.appendingPathComponent(pdfFileName).path
+            let targetPath = previewDirectory.appendingPathComponent(pdfFileName).path
             
             if let pdfURL = DemoPDFBuilder.ensurePDFExists(at: targetPath, title: record.title, content: record.rawText ?? record.title) {
                 quickLookURL = pdfURL
@@ -217,9 +224,11 @@ struct ImportRecordSection: View {
                 }
                 
                 #if canImport(UIKit)
-                let docURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+                let previewDirectory = ApplicationStorageLocation.temporaryDirectory(
+                    named: PreviewArtifactConstants.directoryName
+                )
                 let imgPath = (record.filePath as NSString?)?.lastPathComponent ?? "\(record.id).png"
-                let targetPath = docURL.appendingPathComponent(imgPath).path
+                let targetPath = previewDirectory.appendingPathComponent(imgPath).path
                 
                 if let uiImg = DemoImageBuilder.ensureImageExists(at: targetPath, title: record.title) {
                     ZoomableOCRImageView(image: uiImg)
@@ -419,13 +428,17 @@ struct ImportPreviewHandler {
             return path
         }
         
-        // B. 路径自愈：尝试结合当前 App 沙盒 Documents 目录寻找文件
-        let docURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        // B. 路径自愈：依次在应用私有目录与旧版 Documents 目录中查找同名文件
         let fileName = (path as NSString).lastPathComponent
-        let resolvedURL = docURL.appendingPathComponent(fileName)
-        
-        if FileManager.default.fileExists(atPath: resolvedURL.path) {
-            return resolvedURL.path
+        let candidateRoots = [
+            ApplicationStorageLocation.applicationSupport,
+            ApplicationStorageLocation.legacyDocumentsRoot
+        ]
+        for root in candidateRoots {
+            let resolvedURL = root.appendingPathComponent(fileName)
+            if FileManager.default.fileExists(atPath: resolvedURL.path) {
+                return resolvedURL.path
+            }
         }
         
         return nil

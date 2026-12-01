@@ -88,7 +88,7 @@ final class OnDeviceAndLabStreamingTests: XCTestCase {
 
     func testDiscoverModelsFindsLiteRTLMAndMeasuresNonZeroFileSize() throws {
         let fm = FileManager.default
-        let docDir = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let docDir = ModelStorageLocations.directory(fileManager: fm)
         let fileName = "unit_test_gemma_\(UUID().uuidString.prefix(8)).litertlm"
         let modelURL = docDir.appendingPathComponent(fileName)
         let payload = Data(repeating: 0x42, count: 40_960)
@@ -99,7 +99,7 @@ final class OnDeviceAndLabStreamingTests: XCTestCase {
         service.discoverModels()
 
         let discovered = service.availableModels.first { $0.url?.lastPathComponent == fileName }
-        XCTAssertNotNil(discovered, "discoverModels 必须发现 Documents 中的 .litertlm 模型文件")
+        XCTAssertNotNil(discovered, "discoverModels 必须发现 Application Support/Models 中的 .litertlm 模型文件")
         XCTAssertEqual(discovered?.size, Int64(payload.count), "单文件模型体积不应误报为 0 字节")
     }
 

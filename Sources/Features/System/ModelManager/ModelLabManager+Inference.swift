@@ -132,16 +132,15 @@ extension ModelLabManager {
             return true
         }
         let fm = FileManager.default
-        if let docURL = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
-            let candidates = [
-                docURL.appendingPathComponent("\(modelId).\(LiteRTStreamingTags.liteRTExtension)"),
-                docURL.appendingPathComponent("\(modelId).\(LiteRTStreamingTags.taskExtension)"),
-                docURL.appendingPathComponent("\(modelId).bin"),
-                docURL.appendingPathComponent("MLModels/\(modelId).mlmodelc")
-            ]
-            if candidates.contains(where: { fm.fileExists(atPath: $0.path) }) {
-                return true
-            }
+        let modelsDirectory = ModelStorageLocations.directory(fileManager: fm)
+        let candidates = [
+            modelsDirectory.appendingPathComponent("\(modelId).\(LiteRTStreamingTags.liteRTExtension)"),
+            modelsDirectory.appendingPathComponent("\(modelId).\(LiteRTStreamingTags.taskExtension)"),
+            modelsDirectory.appendingPathComponent("\(modelId).bin"),
+            modelsDirectory.appendingPathComponent("\(modelId).mlmodelc")
+        ]
+        if candidates.contains(where: { fm.fileExists(atPath: $0.path) }) {
+            return true
         }
         return false
     }

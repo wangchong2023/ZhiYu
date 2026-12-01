@@ -99,9 +99,8 @@ public actor StreamingDownloadManager {
             sessionFactory: Self.defaultSessionFactory,
             resumeDataDirectory: Self.defaultResumeDirectory,
             destinationURL: { taskID in
-                let documentDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-                    ?? FileManager.default.temporaryDirectory
-                return documentDirectory.appendingPathComponent("\(taskID).bin")
+                FileManager.default.temporaryDirectory
+                    .appendingPathComponent("\(taskID).bin")
             }
         )
     }

@@ -95,8 +95,7 @@ final class PluginLoaderSupplementTests: XCTestCase {
         // 不应崩溃
         loader.scanAndLoadLocalPlugins()
 
-        guard let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { fatalError() }
-        let pluginsDir = documentsURL.appendingPathComponent("Plugins")
+        let pluginsDir = ApplicationStorageLocation.dataDirectory(named: StorageConstants.Subdirectory.plugins)
         XCTAssertTrue(FileManager.default.fileExists(atPath: pluginsDir.path), "Plugins 目录应被创建")
     }
 
@@ -135,8 +134,7 @@ final class PluginLoaderSupplementTests: XCTestCase {
 
     func testIconURLReturnsURLWhenIconExists() throws {
         let loader = PluginLoader()
-        guard let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { fatalError() }
-        let pluginsDir = documentsURL.appendingPathComponent("Plugins")
+        let pluginsDir = ApplicationStorageLocation.dataDirectory(named: StorageConstants.Subdirectory.plugins)
         try FileManager.default.createDirectory(at: pluginsDir, withIntermediateDirectories: true)
 
         let pluginID = "test_icon_plugin_\(UUID().uuidString)"
@@ -154,8 +152,7 @@ final class PluginLoaderSupplementTests: XCTestCase {
 
     func testLocalizedReadmeReturnsContentWhenFileExists() throws {
         let loader = PluginLoader()
-        guard let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { fatalError() }
-        let pluginsDir = documentsURL.appendingPathComponent("Plugins")
+        let pluginsDir = ApplicationStorageLocation.dataDirectory(named: StorageConstants.Subdirectory.plugins)
         try FileManager.default.createDirectory(at: pluginsDir, withIntermediateDirectories: true)
 
         let pluginID = "test_readme_plugin_\(UUID().uuidString)"

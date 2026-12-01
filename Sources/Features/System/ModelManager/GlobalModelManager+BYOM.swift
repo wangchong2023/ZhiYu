@@ -166,7 +166,7 @@ extension GlobalModelManager {
     /// 规范化自定义模型标识并暂存/校验物理权重文件（同路径原地导入时跳过删拷以保护源文件）
     private func stageAndValidateBYOMFile(from sourceURL: URL) throws -> StagedBYOMFile {
         let fm = FileManager.default
-        let docDir = fm.urls(for: .documentDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
+        let docDir = ModelStorageLocations.directory(fileManager: fm)
         let baseName = sourceURL.deletingPathExtension().lastPathComponent
         let normalizedBaseName = BYOMConstants.unsafeIdCharacters.reduce(baseName.lowercased()) { partial, token in
             partial.replacingOccurrences(of: token, with: BYOMConstants.idReplacementHyphen)

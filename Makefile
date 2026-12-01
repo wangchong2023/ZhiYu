@@ -109,6 +109,7 @@ audit:
 	"$$VENV_PY" Tools/ios/check-arch-dependency-registry.py && \
 	"$$VENV_PY" Tools/ios/check-arch-opensource-internal-deps.py && \
 	"$$VENV_PY" Tools/ios/check-code-absolute-paths.py && \
+	"$$VENV_PY" Tools/ios/check-code-storage-directory.py && \
 	"$$VENV_PY" Tools/ios/check-code-snapshot-environment.py --strict && \
 	"$$VENV_PY" Tools/ios/audit-dependency-key-test-value.py && \
 	"$$VENV_PY" Tools/ios/audit-debug-in-sources.py --strict && \

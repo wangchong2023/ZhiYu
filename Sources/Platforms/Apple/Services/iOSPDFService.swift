@@ -28,12 +28,9 @@ final class iOSPDFService: PDFServiceProtocol {
     }
 
     init() {
-        let baseDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        documentsDirectory = baseDir.appendingPathComponent(PlatformConstants.PDFSecurity.pdfDirectoryName, isDirectory: true)
-
-        // Create directory if needed
-        try? FileManager.default.createDirectory(at: documentsDirectory, withIntermediateDirectories: true)
+        documentsDirectory = ApplicationStorageLocation.dataDirectory(
+            named: PlatformConstants.PDFSecurity.pdfDirectoryName
+        )
     }
 
     // MARK: - File Management

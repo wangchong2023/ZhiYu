@@ -222,9 +222,8 @@ final class LoggerTests: XCTestCase {
     
     override func tearDown() async throws {
         // 清理测试在沙盒目录产生的物理文件
-        if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-            _ = try? FileManager.default.removeItem(at: docs.appendingPathComponent("zhiyu_logs.json"))
-        }
+        let logsURL = ApplicationStorageLocation.dataFile(named: AppConstants.Storage.logsFileName)
+        _ = try? FileManager.default.removeItem(at: logsURL)
         logService = nil
         try await super.tearDown()
     }

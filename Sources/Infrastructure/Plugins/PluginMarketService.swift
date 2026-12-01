@@ -303,7 +303,6 @@ final class PluginMarketService: ObservableObject {
     }
 
     private enum MarketFileConstants {
-        static let pluginsDirectoryName = "Plugins"
         static let indexJSFileName = "index.js"
         static let iconPNGFileName = "icon.png"
         static let readmeMDFileName = "README.md"
@@ -367,11 +366,10 @@ final class PluginMarketService: ObservableObject {
 
     /// 为指定插件解析严格落在 Plugins 根目录内的物理沙盒目标文件夹
     private func safeDestinationFolderURL(for pluginID: String, fileManager: FileManager) -> URL? {
-        guard Self.isSafePluginID(pluginID),
-              let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        let pluginsDirectory = documentsURL.appendingPathComponent(MarketFileConstants.pluginsDirectoryName).standardizedFileURL
+        guard Self.isSafePluginID(pluginID) else { return nil }
+        let pluginsDirectory = ApplicationStorageLocation
+            .dataDirectory(named: StorageConstants.Subdirectory.plugins, fileManager: fileManager)
+            .standardizedFileURL
         let destinationFolderURL = pluginsDirectory.appendingPathComponent(pluginID).standardizedFileURL
         guard destinationFolderURL.deletingLastPathComponent().path == pluginsDirectory.path else {
             return nil

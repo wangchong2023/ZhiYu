@@ -17,6 +17,11 @@ import UFPCore
 /// 动态提示词解析引擎，使用 Actor 隔离保证并发安全
 public actor PromptTemplateEngine: PromptTemplateEngineCapabilities {
 
+    /// 提示词缓存目录常量
+    private enum PromptCacheConstants {
+        static let directoryName = "AgentPrompts"
+    }
+
     /// 模板插值与路径清洗常量
     private enum TemplateSyntax {
         /// 单次扫描占位符正则：`{{key}}`（防二次模板注入与字典遍历非确定性）
@@ -45,13 +50,10 @@ public actor PromptTemplateEngine: PromptTemplateEngineCapabilities {
     public init(session: URLSession = .shared) {
         self.session = session
         
-        // 初始化沙盒缓存目录
-        let paths = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)
-        let cachesDirectory = paths.first ?? FileManager.default.temporaryDirectory
-        self.cacheDirectoryURL = cachesDirectory.appendingPathComponent("AgentPrompts", isDirectory: true)
-        
-        // 确保缓存目录存在
-        try? FileManager.default.createDirectory(at: self.cacheDirectoryURL, withIntermediateDirectories: true)
+        // 初始化应用缓存目录（Caches 下，系统可随时回收）
+        self.cacheDirectoryURL = ApplicationStorageLocation.cacheDirectory(
+            named: PromptCacheConstants.directoryName
+        )
     }
     
     // MARK: - PromptTemplateEngineCapabilities

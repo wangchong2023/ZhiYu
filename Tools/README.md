@@ -69,6 +69,7 @@ Tools/
 | 脚本 | 功能说明 |
 |------|------|
 | `ios-check-code-absolute-paths.py` | 阻断代码、配置及脚本中出现的硬编码绝对路径 |
+| `ios-check-code-storage-directory.py` | 阻断绕过 `ApplicationStorageLocation` 直写 Documents/Application Support/Caches 的路径 |
 | `scripts-audit-quality-scripts.py` | 校验 Tools/ 脚本圈复杂度 (<=10)、Docstring 函数头及规范性 |
 |------|------|
 | `scripts-check-dev-root-hygiene.py` | 拦截临时文件及根目录非标结构，维护工作区整洁 |

@@ -20,8 +20,8 @@ final class ModelDownloadLifecycleTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         ServiceContainer.shared.register(RemoteConfigService.shared as any RemoteConfigCapabilities, for: (any RemoteConfigCapabilities).self)
-        let docDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        testFileURL = docDir.appendingPathComponent("\(testModelId).bin")
+        testFileURL = ModelStorageLocations.directory()
+            .appendingPathComponent("\(testModelId).bin")
     }
 
     override func tearDown() async throws {

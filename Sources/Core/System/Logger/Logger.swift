@@ -154,14 +154,11 @@ public actor Logger: LoggerProtocol {
     private var cancellables = Set<AnyCancellable>()
     private let customDirectory: URL?
     
-    private var documentsDirectory: URL {
-        customDirectory
-            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-    }
-    
     internal var logsFileURL: URL {
-        documentsDirectory.appendingPathComponent(AppConstants.Storage.logsFileName)
+        if let customDirectory {
+            return customDirectory.appendingPathComponent(AppConstants.Storage.logsFileName)
+        }
+        return ApplicationStorageLocation.dataFile(named: AppConstants.Storage.logsFileName)
     }
     
     private static let maxLogEntries = 500

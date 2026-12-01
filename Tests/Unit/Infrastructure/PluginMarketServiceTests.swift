@@ -345,11 +345,7 @@ final class PluginMarketServiceTests: XCTestCase {
     func testDownloadPluginSuccess() async throws {
         // 创建临时沙盒 Plugins 目录路径
         let fileManager = FileManager.default
-        guard let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            XCTFail("无法定位本地 Documents 目录")
-            return
-        }
-        let pluginsDir = documentsURL.appendingPathComponent("Plugins")
+        let pluginsDir = ApplicationStorageLocation.dataDirectory(named: StorageConstants.Subdirectory.plugins)
         let destFolder = pluginsDir.appendingPathComponent("com.test.plugin.success")
         
         // 预先清理可能残留的文件，保证测试隔离性
@@ -433,11 +429,7 @@ final class PluginMarketServiceTests: XCTestCase {
     /// 安装之后逻辑层是否能够通过自适应后缀匹配识别到已安装状态，并且卸载时能完美卸载。
     func testDownloadPluginWithIDMismatchSuccess() async throws {
         let fileManager = FileManager.default
-        guard let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            XCTFail("无法定位本地 Documents 目录")
-            return
-        }
-        let pluginsDir = documentsURL.appendingPathComponent("Plugins")
+        let pluginsDir = ApplicationStorageLocation.dataDirectory(named: StorageConstants.Subdirectory.plugins)
         
         // 简短的市场插件 ID 
         let marketID = "toc-generator"

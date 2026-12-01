@@ -20,7 +20,7 @@ import UFPCore
 /// 保持 `ModelDownloadCapabilities` 契约不变，内部组合 UFPStorage 通用下载器 `StreamingDownloadManager`：
 /// - 通用下载核心（URLSession 生命周期/断点续传/SHA256 流式校验/速率采样/状态流）委托给通用下载器
 /// - 领域状态 `DownloadState` 与通用状态 `StreamingDownloadState` 在入口桥接
-/// - 业务路径（Documents/{modelId}.bin）与本地化错误消息保留在本层
+/// - 业务路径（Application Support/Models/{modelId}.bin）与本地化错误消息保留在本层
 public actor ModelDownloadManager: ModelDownloadCapabilities {
 
     /// SHA256 缓冲区大小常量
@@ -79,8 +79,10 @@ public actor ModelDownloadManager: ModelDownloadCapabilities {
 
     private static func makeStreamingManager(configuration: URLSessionConfiguration) -> StreamingDownloadManager {
         let fm = FileManager.default
-        let cachesDir = fm.urls(for: .cachesDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
-        let resumeDirectory = cachesDir.appendingPathComponent(PathConstants.resumeDirectoryName, isDirectory: true)
+        let resumeDirectory = ApplicationStorageLocation.cacheDirectory(
+            named: PathConstants.resumeDirectoryName,
+            fileManager: fm
+        )
         return StreamingDownloadManager(
             configuration: configuration,
             resumeDataDirectory: {
@@ -88,15 +90,14 @@ public actor ModelDownloadManager: ModelDownloadCapabilities {
                 return resumeDirectory
             },
             destinationURL: { modelId in
-                let documentDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-                    ?? FileManager.default.temporaryDirectory
-                return documentDirectory.appendingPathComponent(Self.sanitizedDestinationFileName(for: modelId))
+                ModelStorageLocations.directory()
+                    .appendingPathComponent(Self.sanitizedDestinationFileName(for: modelId))
             }
         )
     }
 
     /// 生产环境初始化器（仅 `shared` 单例使用）。
-    /// 注入业务路径：Documents/{modelId}.bin、Caches 下业务断点续传子目录。
+    /// 注入业务路径：Application Support/Models/{modelId}.bin、Caches 下业务断点续传子目录。
     private init() {
         let config = URLSessionConfiguration.background(withIdentifier: PathConstants.backgroundSessionId)
         config.isDiscretionary = false

@@ -340,7 +340,9 @@ extension FeatureConstants {
         static let sourceModelScope: String = "ModelScope"
         static let sourceHuggingFace: String = "HuggingFace"
         static let secondsPerMinute: Int = 60
-        static let sandboxDocumentsPrefix: String = "Documents/"
+        static let sandboxApplicationSupportPrefix: String = "Application Support/Models/"
+        static let modelStorageDirectoryName: String = "Models"
+        static let modelReceiptsDirectoryName: String = "ModelReceipts"
         static let modelBinExtension: String = ".bin"
         static let ggufFormatName: String = "gguf"
         static let coremlFormatName: String = "coreml"

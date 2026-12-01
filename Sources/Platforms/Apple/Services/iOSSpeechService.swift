@@ -62,9 +62,10 @@ final class iOSSpeechService: NSObject, SpeechServiceProtocol {
 
     func startAudioRecorder() {
         let fm = FileManager.default
-        let docDir = fm.urls(for: .documentDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
-        let recordsDir = docDir.appendingPathComponent("import_records", isDirectory: true)
-        try? fm.createDirectory(at: recordsDir, withIntermediateDirectories: true)
+        let recordsDir = ApplicationStorageLocation.dataDirectory(
+            named: StorageConstants.Subdirectory.importRecords,
+            fileManager: fm
+        )
         let ts = DateFormatterFactory.shared.string(from: Date(), format: "yyyyMMdd_HHmmss")
         let fileName = "voice_\(ts).m4a"
         let fileURL = recordsDir.appendingPathComponent(fileName)
