@@ -18,10 +18,11 @@ extension ApplicationStorageLocation {
     /// 仅用于迁移历史数据，新代码禁止再向该目录写入业务数据。
     /// 当上层注入隔离存储根（单元测试 / UI 测试）时收敛到注入根，避免触碰真实用户文档。
     static var legacyDocumentsRoot: URL {
+        // inject_exempt: 可选应用级存储位置，未配置时回退到系统文档目录供一次性迁移
         if let injected = ServiceContainer.shared.resolveOptional(ApplicationStorageLocation.self) {
             return injected.root
         }
-        // inject_exempt: 唯一允许读取 .documentDirectory 的入口，供历史数据迁移使用
+        // 唯一允许读取 .documentDirectory 的入口，新代码禁止再向该目录写入业务数据
         return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
     }
