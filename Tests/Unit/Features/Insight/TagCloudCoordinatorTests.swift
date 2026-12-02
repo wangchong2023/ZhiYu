@@ -11,7 +11,7 @@
 
 import XCTest
 import UFPCore
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class TagCloudCoordinatorTests: XCTestCase {
@@ -201,5 +201,27 @@ final class TagCloudCoordinatorTests: XCTestCase {
         XCTAssertTrue(coordinator.selectedTagsForBulk.isEmpty, "批量删除池应在操作完成后清空")
         XCTAssertEqual(coordinator.tags.count, 1, "应该只剩下一个未被选中的 Tag2")
         XCTAssertEqual(coordinator.tags[0].tag, "Tag2", "保留的标签应为 Tag2")
+    }
+
+    // MARK: - 缺陷 #301 回归：批量删除同步清理 selectedTag、纯空白搜索不清空全量与批量重命名同步
+
+    /// 验证批量删除包含当前 selectedTag 时立即置空 selectedTag，且纯空白搜索词不清空全量标签
+    func testBulkDelete_clearsSelectedTagAndWhitespaceSearchReturnsAllTags() async {
+        _ = await store.createPage(title: "P1", pageType: .concept, tags: ["Swift", "Rust"])
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        await coordinator.fetchData()
+
+        coordinator.searchText = "   \n\t  "
+        XCTAssertEqual(coordinator.filteredTags.count, 2, "纯空白搜索词不得将全量标签过滤为空")
+
+        coordinator.selectedTag = "Swift"
+        coordinator.toggleSelection("Swift")
+        coordinator.performBulkDelete()
+
+        XCTAssertNil(coordinator.selectedTag, "批量删除包含当前选中标签时必须同步复位 selectedTag")
+        XCTAssertTrue(coordinator.selectedTagsForBulk.isEmpty, "批量删除应同步清空待删集合防止连击重复删除")
+
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        XCTAssertFalse(coordinator.tags.contains { $0.tag == "Swift" })
     }
 }

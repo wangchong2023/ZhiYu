@@ -12,7 +12,7 @@
 #if !os(watchOS)
 import XCTest
 import PDFKit
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class IOSPDFServiceTests: XCTestCase {
@@ -46,8 +46,7 @@ final class IOSPDFServiceTests: XCTestCase {
 
     /// 删除持久化的 PDF 元数据文件，确保每个用例环境干净
     private func removePDFMetadataFile() throws {
-        let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let appPDFsDir = docsDir.appendingPathComponent(TestConstants.appPDFsDirName)
+        let appPDFsDir = ApplicationStorageLocation.dataDirectory(named: TestConstants.appPDFsDirName)
         let metadataURL = appPDFsDir.appendingPathComponent(TestConstants.pdfMetadataFileName)
         if FileManager.default.fileExists(atPath: metadataURL.path) {
             try FileManager.default.removeItem(at: metadataURL)

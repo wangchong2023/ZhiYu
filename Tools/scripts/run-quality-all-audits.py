@@ -19,8 +19,12 @@ PROJECT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."
 
 # 全量门禁审计步骤定义 (名称, 执行命令行)
 GATEKEEPER_AUDIT_STEPS = [
+    ("生产测试耦合隔离审计", ["python3", "Tools/ios/check-code-test-coupling.py", "--strict"]),
+    ("DEBUG 分支纯净化审计", ["python3", "Tools/ios/audit-debug-in-sources.py", "--strict"]),
     ("SwiftLint 静态规范审计", ["bash", "Tools/ios/assert-code-swiftlint.sh"]),
     ("Domain Purity 领域层纯净化审计", ["python3", "Tools/ios/audit-arch-domain-purity.py"]),
+    ("业务层平台宏隔离审计", ["python3", "Tools/ios/check-code-platform-macros.py"]),
+    ("全局平台宏分布与预算审计", ["python3", "Tools/ios/audit-platform-macro-distribution.py"]),
     ("L10n 本地化合规审计", ["python3", "Tools/ios/check-code-localization.py"]),
     ("Prompt 治理与安全合规审计", ["python3", "Tools/ios/check-code-prompt-governance.py"]),
     ("存储层常量提取审计", ["python3", "Tools/ios/check-code-storage-constants.py"]),
@@ -41,6 +45,9 @@ GATEKEEPER_AUDIT_STEPS = [
     ("设计令牌数量预算审计", ["python3", "Tools/ios/audit-design-token-budget.py"]),
     ("文件大小 SRP 审计", ["python3", "Tools/ios/audit-code-file-size.py"]),
     ("强制解包安全审计", ["python3", "Tools/ios/audit-code-force-unwrap.py"]),
+    ("三平台隔离与桌面弹窗规范审计", ["python3", "Tools/ios/audit-cross-platform-isolation.py"]),
+    ("Swift 6 并发逃生舱水位线审计", ["python3", "Tools/ios/audit-concurrency-escapes.py"]),
+    ("跨包同名类型冲突与白名单健康审计", ["python3", "Tools/ios/audit-cross-package-symbol-collisions.py"]),
 ]
 
 

@@ -65,6 +65,7 @@ struct LintViewContent: View {
                     Text(L10n.Lint.title).tag(0)
                     Text(L10n.Lint.aiSuggestions).tag(1)
                 }
+                .labelsHidden()
                 .segmentedPickerStyleIfAvailable()
                 .padding(.horizontal, DesignTokens.Spacing.huge)
                 .padding(.vertical, DesignTokens.Spacing.tiny)
@@ -87,7 +88,7 @@ struct LintViewContent: View {
                 .frame(maxHeight: .infinity)
             }
         }
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .appToolbarBackgroundHidden()
         .appSubPageToolbar(title: selectedTab == 0 ? L10n.Lint.title : L10n.Lint.aiSuggestions) {
             Button(action: {
                 HapticFeedback.shared.trigger(.selection)
@@ -119,7 +120,8 @@ struct LintViewContent: View {
         isRunning = true
         Task {
             // 模拟扫描耗时，增加视觉反馈
-            try? await Task.sleep(nanoseconds: 800_000_000)
+            let lintFeedbackDelayNs: UInt64 = 800_000_000
+            try? await Task.sleep(nanoseconds: lintFeedbackDelayNs)
             await aiStore.runLint()
             await MainActor.run {
                 isRunning = false
@@ -130,7 +132,7 @@ struct LintViewContent: View {
     }
 
     private func runAIScan() {
-        guard aiStore.isLLMEnabled else {
+        guard aiStore.isLLMReady else {
             HapticFeedback.shared.trigger(.error)
             toastManager.show(type: .error, message: L10n.Lint.aiDisabledHint)
             return

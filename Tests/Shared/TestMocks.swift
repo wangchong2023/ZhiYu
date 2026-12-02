@@ -10,6 +10,7 @@
 //
 import Foundation
 import UFPCore
+import ZhiYuDomain
 import XCTest
 import Combine
 import UFPStorage
@@ -18,7 +19,7 @@ import LocalAuthentication
 #if os(watchOS)
 @testable import ZhiYuWatch
 #else
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 #endif
 
 // MARK: - Mock Logger
@@ -54,6 +55,12 @@ final class MockLLMService: LLMService, @unchecked Sendable {
     override var isEnabled: Bool { get { _isEnabled } set { _isEnabled = newValue     }
 }
     private var _isEnabled = true
+    private var testAPIKey = "mock_key"
+    override var apiKey: String {
+        get { testAPIKey }
+        set { testAPIKey = newValue }
+    }
+    override var isReady: Bool { isEnabled && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     
     var generateHandler: (@Sendable (String, String) async throws -> String)?
     var chatStreamHandler: (@Sendable (String, [ChatMessageDTO], [any KnowledgePageRepresentable]) -> AsyncThrowingStream<String, Error>)?
@@ -371,7 +378,7 @@ extension XCTestCase {
         // 2. Storage Services (L1)
         guard let dbQueue = try? DatabaseQueue() else { fatalError("TestMocks: 无法创建测试数据库") }
         // 绑定外部测试数据库写入器，并同步跑完所有 Schema 架构迁移以建立完整的物理表、虚拟表与触发器
-        do { try DatabaseManager.shared.setupForTesting(with: dbQueue) } catch { fatalError("TestMocks: 迁移失败 \(error)") }
+        do { try DatabaseManager.shared.setupInMemory(with: dbQueue) } catch { fatalError("TestMocks: 迁移失败 \(error)") }
         // 注册 DatabaseManager 到 DI 容器，供 IngestService 等 L2 服务在摄入/清理时追踪活跃事务计数 (@DIP)
         ServiceContainer.shared.register(DatabaseManager.shared, for: DatabaseManager.self)
         

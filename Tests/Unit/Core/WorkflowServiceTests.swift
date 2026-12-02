@@ -10,7 +10,7 @@ import XCTest
 import UFPCore
 import Dependencies
 import UFPDesignSystem
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class WorkflowServiceTests: XCTestCase {
@@ -219,6 +219,59 @@ final class WorkflowServiceTests: XCTestCase {
             toastManager.currentToast,
             "失败时应显示错误 Toast"
         )
+    }
+
+    // MARK: - 任务解析边界与取消回归 (#317)
+
+    /// 分隔线、加粗标题、日期行和已完成任务不应被误识别为待办事项
+    func testExtractActionItems_excludesDividersBoldHeadingsDatesAndCompletedTasks() {
+        let markdown = """
+        ---
+        ***
+        **加粗标题**
+        2026.12.01 会议纪要
+        * [x] 已完成星号任务
+        - [X] 已完成短横线任务
+        - [ ] 未完成短横线任务
+        * [ ] 未完成星号任务
+        - 普通无序列表项
+        * 星号无序列表项
+        1. **加粗**有序列表项
+        """
+
+        let items = WorkflowService.extractActionItems(from: markdown)
+
+        XCTAssertEqual(
+            items,
+            [
+                "未完成短横线任务",
+                "未完成星号任务",
+                "普通无序列表项",
+                "星号无序列表项",
+                "加粗有序列表项"
+            ]
+        )
+    }
+
+    /// 协作取消时应抛出 CancellationError 且不调用 createReminder，也不展示错误 Toast
+    func testSyncToReminders_cancelledTaskThrowsCancellationWithoutErrorToast() async {
+        let workflowService = service
+        let task = Task { @MainActor in
+            try await workflowService?.syncToReminders(text: "- [ ] 任务一", title: "取消测试")
+        }
+        task.cancel()
+
+        do {
+            try await task.value
+            XCTFail("已取消的任务应抛出 CancellationError")
+        } catch is CancellationError {
+            // 预期抛出 CancellationError
+        } catch {
+            XCTFail("不应将取消包装为其他错误: \(error)")
+        }
+
+        XCTAssertEqual(mockReminderService.createReminderCallCount, 0, "取消后不应创建提醒事项")
+        XCTAssertNil(toastManager.currentToast, "取消时应静默关闭 Toast 而非展示错误提示")
     }
 
     // MARK: - 单例一致性

@@ -10,6 +10,7 @@
 //
 
 import Foundation
+import ZhiYuDomain
 import UFPCore
 
 extension AuthService {
@@ -21,8 +22,7 @@ extension AuthService {
     /// - Parameter userId: 后端返回的 Int64 用户 ID
     /// - Returns: 规范化后的 UUID（失败时回退随机 UUID）
     private static func normalizedUUID(from userId: Int64) -> UUID {
-        let uuidString = String(format: "00000000-0000-0000-0000-%012x", userId)
-        return UUID(uuidString: uuidString) ?? UUID()
+        User.deterministicUUID(from: userId)
     }
 
     // MARK: - 自动登录恢复
@@ -30,8 +30,9 @@ extension AuthService {
     /// 自动静默登录验证，利用 Keychain 本地缓存的 token 进行登录态恢复
     /// - Returns: 是否登录恢复成功
     public func tryAutoLogin() async -> Bool {
-        // 1. 尝试从安全区 Keychain 提取现存的 Token
-        guard (try? KeychainService.shared.retrieve(key: AppConstants.Network.jwtTokenKey)) != nil else {
+        // 1. 尝试从安全区 Keychain 提取现存的非空白 Token，防止空串/空白凭据误触发鉴权请求
+        guard let token = try? KeychainService.shared.retrieve(key: AppConstants.Network.jwtTokenKey),
+              !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return false
         }
 
@@ -46,7 +47,7 @@ extension AuthService {
 
     // MARK: - 登录成功处理
 
-    /// 登录成功后统一处理：存储 Token → 拉取用户资料 → 更新本地状态
+    /// 登录成功后统一处理：校验并存储非空白 Token → 拉取用户资料 → 更新本地状态
     /// - Parameters:
     ///   - response: 后端返回的登录响应（含 JWT）
     ///   - identity: 用户标识
@@ -55,10 +56,16 @@ extension AuthService {
     internal func handleSuccessfulLogin(response: LoginResponse, identity: String) async -> Bool {
         // identity 参数保留供后续扩展（如多账号绑定日志），当前登录流程暂不直接使用
         _ = identity
+        let trimmedAccessToken = response.accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedAccessToken.isEmpty else {
+            Logger.shared.error("[AuthService] Rejected blank accessToken in handleSuccessfulLogin")
+            return false
+        }
         do {
             // 写入本地安全区
-            try KeychainService.shared.store(key: AppConstants.Network.jwtTokenKey, value: response.accessToken)
-            if let refresh = response.refreshToken {
+            try KeychainService.shared.store(key: AppConstants.Network.jwtTokenKey, value: trimmedAccessToken)
+            if let refresh = response.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !refresh.isEmpty {
                 try KeychainService.shared.store(key: AppConstants.Network.refreshTokenKey, value: refresh)
             }
         } catch {
@@ -120,57 +127,88 @@ extension AuthService {
             method: AppConstants.Network.methodGET,
             requiresAuth: true
         )
+        let snapshot = await fetchSubscriptionSnapshot()
+        guard let user = AuthSession.shared.currentUser else { return }
+        applyProfile(profile, snapshot: snapshot, to: user)
+    }
 
-        var currentPlanKey: String? = PlanKey.free
-        var parsedQuotas: PlanQuotasVo?
-        var parsedFeatures: [String] = []
+    /// 订阅快照：区分「请求成功」与「请求失败」，失败时不得覆盖已知权益
+    private struct SubscriptionSnapshot {
+        let succeeded: Bool
+        let planKey: String
+        let quotas: PlanQuotasVo?
+        let features: [String]
+    }
 
+    private func fetchSubscriptionSnapshot() async -> SubscriptionSnapshot {
         do {
             let sub: RefreshSubscriptionResponse = try await NetworkClient.shared.request(
                 path: APIPaths.subscriptionsMePath,
                 method: AppConstants.Network.methodGET,
                 requiresAuth: true
             )
-            currentPlanKey = sub.planKey ?? PlanKey.free
-
+            var quotas: PlanQuotasVo?
             if let quotasStr = sub.quotasJson {
-                let data = Data(quotasStr.utf8)
-                parsedQuotas = try? JSONDecoder().decode(PlanQuotasVo.self, from: data)
+                quotas = try? JSONDecoder().decode(PlanQuotasVo.self, from: Data(quotasStr.utf8))
             }
-
-            if let featuresStr = sub.featuresJson {
-                let data = Data(featuresStr.utf8)
-                if let decodedFeatures = try? JSONDecoder().decode([String].self, from: data) {
-                    parsedFeatures = decodedFeatures
-                }
+            var features: [String] = []
+            if let featuresStr = sub.featuresJson,
+               let decoded = try? JSONDecoder().decode([String].self, from: Data(featuresStr.utf8)) {
+                features = decoded
             }
+            return SubscriptionSnapshot(
+                succeeded: true,
+                planKey: sub.planKey ?? PlanKey.free,
+                quotas: quotas,
+                features: features
+            )
         } catch {
-            Logger.shared.warning("[AuthService] 获取当前订阅信息失败，将使用默认配置: \(error)")
+            Logger.shared.warning("[AuthService] 获取当前订阅信息失败，保留既有权益: \(error)")
+            return SubscriptionSnapshot(succeeded: false, planKey: PlanKey.free, quotas: nil, features: [])
         }
+    }
 
-        // 3. 合并更新本地 User 对象
-        if let user = AuthSession.shared.currentUser {
-            // 如果后端未返回或解析失败，默认给与 Free 的限制以策安全
-            let quotasToUse = parsedQuotas ?? PlanQuotasVo.createFreeDefault
+    private func applyProfile(_ profile: RefreshProfileResponse, snapshot: SubscriptionSnapshot, to user: User) {
+        let trimmedNick = profile.nick.trimmingCharacters(in: .whitespacesAndNewlines)
+        let refreshedName = trimmedNick.isEmpty ? user.name : trimmedNick
+        let refreshedEmail = profile.email.flatMap { $0.isEmpty ? nil : $0 } ?? user.email
+        let refreshedPhone = profile.mobile.flatMap { $0.isEmpty ? nil : $0 } ?? user.phone
+        let refreshedAvatarURL = profile.avatar.flatMap { $0.isEmpty ? nil : URL(string: $0) } ?? user.avatarURL
 
-            // 将生效配额同步至 FeatureGateManager，驱动全局能力门禁与离线配额缓存
+        if snapshot.succeeded {
+            // 订阅成功：按后端返回更新套餐与配额；缺失配额时按 Free 兜底
+            let quotasToUse = snapshot.quotas ?? PlanQuotasVo.createFreeDefault
             FeatureGateManager.shared.updateActiveQuotas(quotasToUse)
-
-            let updated = User(
+            AuthSession.shared.update(user: User(
                 id: user.id,
-                name: profile.nick,
-                email: profile.email.flatMap { $0.isEmpty ? nil : $0 } ?? user.email,
-                phone: profile.mobile.flatMap { $0.isEmpty ? nil : $0 } ?? user.phone,
-                avatarURL: profile.avatar.flatMap { $0.isEmpty ? nil : URL(string: $0) } ?? user.avatarURL,
-                planKey: currentPlanKey,
+                name: refreshedName,
+                email: refreshedEmail,
+                phone: refreshedPhone,
+                avatarURL: refreshedAvatarURL,
+                planKey: snapshot.planKey,
                 maxVaults: quotasToUse.maxVaultsCount,
                 maxPages: quotasToUse.maxKnowledgePages,
-                maxPlugins: PlanTier.from(planKey: currentPlanKey).defaultQuotas.maxPlugins,
-                features: parsedFeatures,
+                maxPlugins: PlanTier.from(planKey: snapshot.planKey).defaultQuotas.maxPlugins,
+                features: snapshot.features,
                 gender: user.gender,
                 birthday: user.birthday
-            )
-            AuthSession.shared.update(user: updated)
+            ))
+        } else {
+            // 订阅失败：仅刷新基础资料，保留既有套餐/配额/能力，避免瞬时故障导致 Pro 降级
+            AuthSession.shared.update(user: User(
+                id: user.id,
+                name: refreshedName,
+                email: refreshedEmail,
+                phone: refreshedPhone,
+                avatarURL: refreshedAvatarURL,
+                planKey: user.planKey,
+                maxVaults: user.maxVaults,
+                maxPages: user.maxPages,
+                maxPlugins: user.maxPlugins,
+                features: user.features,
+                gender: user.gender,
+                birthday: user.birthday
+            ))
         }
     }
 }

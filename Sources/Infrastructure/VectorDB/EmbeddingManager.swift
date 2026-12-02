@@ -9,6 +9,7 @@
 //  核心职责：实现基于 Apple NLEmbedding 的向量化与相似度检索业务。
 //
 import Foundation
+import ZhiYuDomain
 import NaturalLanguage
 import UFPCore
 
@@ -28,6 +29,14 @@ public actor EmbeddingManager: EmbeddingProvider {
     private var chunkVectorCache: [String: [Float]] = [:]
     /// 内存缓存：分块元数据
     private var chunkMetadata: [String: PageChunk] = [:]
+    /// 缓存代次计数器（每次 clearCache 递增，防止切库前挂起的旧异步加载/索引回写污染新 Vault 缓存）
+    private var cacheGeneration: UInt64 = 0
+
+    /// 跨进程绝对确定性 FNV-1a 64-bit 哈希常量（替代进程级随机种子的 Swift.Hasher）
+    private enum DeterministicHashConstants {
+        static let fnvOffsetBasis: UInt64 = 14_695_981_039_346_656_037
+        static let fnvPrime: UInt64 = 1_099_511_628_211
+    }
 
     /// 向量检索默认参数常量
     public enum SearchDefaults {
@@ -49,31 +58,48 @@ public actor EmbeddingManager: EmbeddingProvider {
     public init(repository: any VectorRepository) {
         self.repository = repository
         self.embeddingModel = NLEmbedding.sentenceEmbedding(for: .simplifiedChinese)
-        
+
         Task {
             await loadInitialCache()
+        }
+        startVaultIsolationObservers()
+    }
+
+    /// 订阅 Vault 切换与底层数据库热切换通知，保证多笔记本向量缓存严格物理隔离，杜绝跨 Vault 数据泄露
+    private nonisolated func startVaultIsolationObservers() {
+        Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: .vaultWillSwitch) {
+                guard let self else { break }
+                await self.clearCache()
+            }
+        }
+        Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: .databaseDidSwitch) {
+                guard let self else { break }
+                await self.clearCacheAndReload()
+            }
         }
     }
 
     // MARK: - 核心同步逻辑
 
-    /// 异步加载初始缓存
+    /// 异步加载初始缓存（带代次守卫，防止 Vault 切换后旧库查询结果回写污染新库缓存）
     public func loadInitialCache() async {
+        let capturedGeneration = cacheGeneration
         do {
             let embeddings = try await repository.fetchAllEmbeddings()
+            guard cacheGeneration == capturedGeneration else { return }
             for emb in embeddings {
                 vectorCache[emb.key] = emb.value
             }
             
             // 加载所有已入库的分块元数据（分块级向量在冷启动时不预加载）
             let chunks = try await repository.fetchAllChunksWithEmbeddings()
+            guard cacheGeneration == capturedGeneration else { return }
             for chunk in chunks {
                 chunkMetadata[chunk.id] = chunk
-                // 如果分块包含序列化的嵌入数据，反序列化到缓存
-                if let data = chunk.embedding {
-                    let vector = data.withUnsafeBytes { buffer in
-                        [Float](buffer.bindMemory(to: Float.self))
-                    }
+                // 如果分块包含序列化的嵌入数据，安全反序列化到缓存（防止非对齐/截断/NaN 字节污染）
+                if let data = chunk.embedding, let vector = Self.decodeFloatVector(from: data) {
                     chunkVectorCache[chunk.id] = vector
                 }
             }
@@ -82,30 +108,54 @@ public actor EmbeddingManager: EmbeddingProvider {
         }
     }
 
-    /// 同步所有待更新的页面向量 (@RR-01)
+    /// 同步所有待更新的页面向量（带代次守卫与取消校验，防止切库期间旧库向量写入新库）
     public func syncEmbeddings(pages: [KnowledgePage]) async {
+        let capturedGeneration = cacheGeneration
         for page in pages where vectorCache[page.id] == nil {
-                await updateEmbedding(for: page)
+            guard !Task.isCancelled, cacheGeneration == capturedGeneration else { break }
+            await updateEmbedding(for: page, expectedGeneration: capturedGeneration)
         }
     }
 
     /// 当单个页面更新时触发向量重算
     public func updateEmbedding(for page: KnowledgePage) async {
+        await updateEmbedding(for: page, expectedGeneration: cacheGeneration)
+    }
+
+    private func updateEmbedding(for page: KnowledgePage, expectedGeneration: UInt64) async {
+        guard !Task.isCancelled, cacheGeneration == expectedGeneration else { return }
         let vector = getVector(for: page.title + "\n" + page.content)
+        guard !Task.isCancelled, cacheGeneration == expectedGeneration else { return }
         vectorCache[page.id] = vector
-        
+
         // 物理入库
         try? await repository.saveEmbedding(id: page.id, vector: vector, modelName: modelName)
     }
 
-    /// 批量索引页面分块（支持异步向量化与持久化）
+    /// 批量索引页面分块（先清理同页旧分块缓存防止幽灵命中，空分块同步清库，挂起恢复校验代次防跨库污染）
     public func indexChunks(pageID: UUID, chunks: [PageChunk]) async {
-        guard !chunks.isEmpty else { return }
-        
+        let capturedGeneration = cacheGeneration
+
+        // 清理该页面在内存中的历史旧分块，避免缩减分块数量后残留幽灵分块
+        let staleChunkIDs = chunkMetadata.compactMap { entry in
+            entry.value.pageID == pageID ? entry.key : nil
+        }
+        for staleID in staleChunkIDs {
+            chunkVectorCache.removeValue(forKey: staleID)
+            chunkMetadata.removeValue(forKey: staleID)
+        }
+
+        guard !chunks.isEmpty else {
+            guard !Task.isCancelled, cacheGeneration == capturedGeneration else { return }
+            try? await repository.saveChunks([], for: pageID)
+            return
+        }
+
         // 1. 生成向量
         let contents = chunks.map { $0.content }
         let vectors = await vectorizeChunks(chunks: contents)
-        
+        guard !Task.isCancelled, cacheGeneration == capturedGeneration else { return }
+
         // 2. 物理入库：将向量转换为 Data 并赋值给分块实体，之后进行持久化保存
         var updatedChunks = chunks
         for index in 0..<updatedChunks.count {
@@ -113,12 +163,12 @@ public actor EmbeddingManager: EmbeddingProvider {
             // 将 [Float] 向量序列化为二进制 Data 存入 embedding
             let data = vector.withUnsafeBufferPointer { Data(buffer: $0) }
             updatedChunks[index].embedding = data
-            
+
             let chunkID = updatedChunks[index].id
             chunkVectorCache[chunkID] = vector
             chunkMetadata[chunkID] = updatedChunks[index]
         }
-        
+
         try? await repository.saveChunks(updatedChunks, for: pageID)
     }
 
@@ -136,11 +186,14 @@ public actor EmbeddingManager: EmbeddingProvider {
     ///   - topK: 最多召回的候选数量。
     /// - Returns: 匹配命中的页面 UUID 标识和相似度得分列表。
     public func search(query: String, topK: Int = SearchDefaults.defaultTopK) async -> [(id: UUID, score: Float)] {
+        guard topK > 0, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
         let queryVector = getVector(for: query)
+        var fallbackQueryVector: [Float]?
         var results: [(id: UUID, score: Float)] = []
         
         for (id, vector) in vectorCache {
-            let score = EmbeddingManager.cosineSimilarity(queryVector, vector)
+            let effectiveQuery = resolveQueryVector(primary: queryVector, fallbackCache: &fallbackQueryVector, query: query, targetDimension: vector.count)
+            let score = EmbeddingManager.cosineSimilarity(effectiveQuery, vector)
             if score > SearchConstants.semanticThresholdShort {
                 results.append((id, score))
             }
@@ -183,11 +236,14 @@ public actor EmbeddingManager: EmbeddingProvider {
         topK: Int,
         threshold: Float
     ) -> [(chunk: PageChunk, score: Float)] {
+        guard topK > 0, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
         let queryVector = getVector(for: query)
+        var fallbackQueryVector: [Float]?
         var results: [(chunk: PageChunk, score: Float)] = []
 
         for (idString, vector) in chunkVectorCache {
-            let score = EmbeddingManager.cosineSimilarity(queryVector, vector)
+            let effectiveQuery = resolveQueryVector(primary: queryVector, fallbackCache: &fallbackQueryVector, query: query, targetDimension: vector.count)
+            let score = EmbeddingManager.cosineSimilarity(effectiveQuery, vector)
             if score > threshold, let metadata = chunkMetadata[idString] {
                 results.append((metadata, score))
             }
@@ -196,33 +252,74 @@ public actor EmbeddingManager: EmbeddingProvider {
         return results.sorted { $0.score > $1.score }.prefix(topK).map { $0 }
     }
 
-    /// 物理清空内存向量缓存并重载
-    public func clearCacheAndReload() async {
+    /// 当历史落盘向量为 512 维 Fallback 向量而当前 NLEmbedding 为 640 维时，懒加载同维 Fallback 查询向量，避免维度失配导致检索归零
+    private func resolveQueryVector(
+        primary: [Float],
+        fallbackCache: inout [Float]?,
+        query: String,
+        targetDimension: Int
+    ) -> [Float] {
+        guard primary.count != targetDimension, targetDimension == SearchDefaults.vectorDimension else {
+            return primary
+        }
+        if let cached = fallbackCache {
+            return cached
+        }
+        let generated = Self.deterministicFallbackVector(for: query)
+        fallbackCache = generated
+        return generated
+    }
+
+    /// 物理清空内存向量缓存（供 Vault 切换/退出时立即隔离旧笔记本数据，并递增代次阻断旧异步回写）
+    public func clearCache() {
+        cacheGeneration &+= 1
         vectorCache.removeAll()
         chunkVectorCache.removeAll()
         chunkMetadata.removeAll()
+    }
+
+    /// 物理清空内存向量缓存并重载
+    public func clearCacheAndReload() async {
+        clearCache()
         await loadInitialCache()
     }
 
     // MARK: - 内部数学工具
+
+    /// 跨进程确定性 Fallback 向量生成（使用 FNV-1a 64-bit 哈希，彻底消除 Swift.Hasher 随机种子跨重启失效）
+    internal static func deterministicFallbackVector(for text: String) -> [Float] {
+        var seed = DeterministicHashConstants.fnvOffsetBasis
+        for byte in text.utf8 {
+            seed ^= UInt64(byte)
+            seed = seed &* DeterministicHashConstants.fnvPrime
+        }
+        let modulus = UInt64(SearchDefaults.deterministicModulus)
+        var deterministicVector = [Float](repeating: 0, count: SearchDefaults.vectorDimension)
+        for index in 0..<SearchDefaults.vectorDimension {
+            let mixed = (seed ^ UInt64(index)) &* DeterministicHashConstants.fnvPrime
+            deterministicVector[index] = Float(mixed % modulus) / SearchDefaults.deterministicModulus
+        }
+        return deterministicVector
+    }
 
     /// 获取文本对应的向量表示。
     private func getVector(for text: String) -> [Float] {
         if let model = embeddingModel, let vector = model.vector(for: text) {
             return vector.map { Float($0) }
         }
-        
-        // Fallback: 确定性随机向量 (保障测试确定性)
-        var hasher = Hasher()
-        hasher.combine(text)
-        let seed = hasher.finalize()
-        var deterministicVector = [Float](repeating: 0, count: SearchDefaults.vectorDimension)
-        for i in 0..<SearchDefaults.vectorDimension {
-            // UInt64(bitPattern:) 零成本转换，消除 abs(Int.min) 溢出风险
-            let mixed = UInt64(bitPattern: Int64(truncatingIfNeeded: seed ^ i))
-            deterministicVector[i] = Float(mixed % UInt64(SearchDefaults.deterministicModulus)) / SearchDefaults.deterministicModulus
+        return Self.deterministicFallbackVector(for: text)
+    }
+
+    /// 安全反序列化二进制向量，避免非对齐/截断字节触发崩溃，并拦截含 NaN/Infinity 的损坏向量
+    internal static func decodeFloatVector(from data: Data) -> [Float]? {
+        let stride = MemoryLayout<Float>.stride
+        guard !data.isEmpty, data.count % stride == 0 else { return nil }
+        var vector = [Float](repeating: 0, count: data.count / stride)
+        _ = vector.withUnsafeMutableBytes { destination in
+            data.copyBytes(to: destination)
         }
-        return deterministicVector
+        guard vector.allSatisfy(\.isFinite) else { return nil }
+        return vector
     }
 
     /// 计算两个向量的余弦相似度

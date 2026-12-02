@@ -10,7 +10,7 @@
 //
 import SwiftUI
 import Dependencies
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 // MARK: - 快照测试公共配置
 
@@ -59,7 +59,7 @@ extension View {
             .environment(Router.shared)
             .environment(VaultService.shared)
             .environment(AuthService.shared)
-            .environment(AppEnvironment.shared)
+            .environment(TestAppEnvironment.shared)
             .environment(SettingsStore())
             .environment(knowledgeStore ?? KnowledgeStore())
             .environment(IngestStore())
@@ -105,9 +105,8 @@ final class SnapshotHelper {
             return false
         }
 
-        // 1. 获取参考快照路径
-        // swiftlint:disable:next force_unwrapping
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        // 1. 获取参考快照路径（写入临时目录，避免污染用户文档目录）
+        let docs = FileManager.default.temporaryDirectory
         let refURL = docs.appendingPathComponent("snapshots/\(name).ref")
         
         // 2. 如果不存在参考快照，则记录当前快照为参考（录制模式）

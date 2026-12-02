@@ -14,7 +14,7 @@ help:
 	@echo "智宇 (ZhiYu) 快捷构建与自动化命令列表："
 	@echo "  make gen               - 运行 bootstrap 初始化环境并重新生成 ZhiYu.xcodeproj"
 	@echo "  make ios               - 构建 iOS Scheme"
-	@echo "  make mac               - 构建 macOS Catalyst Scheme"
+	@echo "  make mac               - 构建 macOS 原生 Scheme"
 	@echo "  make watch             - 构建 watchOS Scheme"
 	@echo "  make test              - 运行主 App 全量测试（单元 + UI，实时进度监控 + 超时保护）"
 	@echo "  make test-unit         - 仅运行单元测试（排除 UI 测试，约 3 分钟）"
@@ -48,7 +48,7 @@ ios: gen
 	@xcodebuild build -project ZhiYu.xcodeproj -scheme ZhiYu -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 
 mac: gen
-	@echo "💻 正在构建 macOS Catalyst Targets..."
+	@echo "💻 正在构建 macOS 原生 Targets..."
 	@xcodebuild build -project ZhiYu.xcodeproj -scheme ZhiYuMac -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 
 watch: gen
@@ -59,6 +59,8 @@ watch: gen
 TIMEOUT ?= 600
 
 # 测试类过滤，可通过 make test-ui TEST_CLASS=ZhiYuMonkeyTests 仅运行指定测试类
+SWIFT_TEST_FLAGS ?=
+
 TEST_CLASS ?=
 
 # 动态查找可用 iOS 模拟器（优先最新 runtime 下的 iPhone 17 Pro，回退到任意最新 iPhone）
@@ -66,18 +68,21 @@ SIM_NAME := $(shell bash -c 'source Tools/CI/ci-common-shared.sh && find_simulat
 
 test: gen
 	@echo "🧪 运行主 App 全量测试（单元 + UI，实时进度监控 + 超时保护 $(TIMEOUT)s）..."
+	@xcrun simctl shutdown "$(SIM_NAME)" 2>/dev/null || true
 	@mkdir -p build && grep -rc "^[[:space:]]*func test" Tests/ --include="*.swift" 2>/dev/null | awk -F: "{sum += \$$2} END {print sum}" > build/.test_count
-	@xcodebuild test -project ZhiYu.xcodeproj -scheme ZhiYu -destination 'platform=iOS Simulator,name=$(SIM_NAME)' -enableCodeCoverage YES -derivedDataPath build/DerivedData-ios -test-timeouts-enabled YES -maximum-test-execution-time-allowance $(TIMEOUT) $(if $(TEST_CLASS),-only-testing:ZhiYuTests/$(TEST_CLASS) -only-testing:ZhiYuUITests/$(TEST_CLASS),) CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | Tools/CI/run-test-progress.sh; exit $${PIPESTATUS[0]}
+	@xcodebuild test -project ZhiYu.xcodeproj -scheme ZhiYu -destination 'platform=iOS Simulator,name=$(SIM_NAME)' -derivedDataPath build/DerivedData-ios -test-timeouts-enabled YES -maximum-test-execution-time-allowance $(TIMEOUT) $(if $(TEST_CLASS),-only-testing:ZhiYuTests/$(TEST_CLASS) -only-testing:ZhiYuUITests/$(TEST_CLASS),) CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | Tools/CI/run-test-progress.sh; exit $${PIPESTATUS[0]}
 
 test-unit: gen
 	@echo "🧪 仅运行单元测试$(if $(TEST_CLASS), [$(TEST_CLASS)],)（超时保护 $(TIMEOUT)s）..."
+	@xcrun simctl shutdown "$(SIM_NAME)" 2>/dev/null || true
 	@mkdir -p build && grep -rc "^[[:space:]]*func test" Tests/ --include="*.swift" 2>/dev/null | awk -F: "{sum += \$$2} END {print sum}" > build/.test_count
-	@xcodebuild test -project ZhiYu.xcodeproj -scheme ZhiYu -destination 'platform=iOS Simulator,name=$(SIM_NAME)' $(if $(TEST_CLASS),-only-testing:ZhiYuTests/$(TEST_CLASS),-only-testing:ZhiYuTests) -enableCodeCoverage YES -derivedDataPath build/DerivedData-ios -disableAutomaticPackageResolution -test-timeouts-enabled YES -maximum-test-execution-time-allowance $(TIMEOUT) CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | Tools/CI/run-test-progress.sh; exit $${PIPESTATUS[0]}
+	@xcodebuild test -project ZhiYu.xcodeproj -scheme ZhiYuUnitTests -destination 'platform=iOS Simulator,name=$(SIM_NAME)' $(if $(TEST_CLASS),-only-testing:ZhiYuTests/$(TEST_CLASS),-only-testing:ZhiYuTests) -derivedDataPath build/DerivedData-ios -disableAutomaticPackageResolution -test-timeouts-enabled YES -maximum-test-execution-time-allowance $(TIMEOUT) CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | Tools/CI/run-test-progress.sh; exit $${PIPESTATUS[0]}
 
 test-ui: gen
 	@echo "🧪 仅运行 UI 测试$(if $(TEST_CLASS), [$(TEST_CLASS)],)（超时保护 $(TIMEOUT)s）..."
+	@xcrun simctl shutdown "$(SIM_NAME)" 2>/dev/null || true
 	@mkdir -p build && grep -rc "^[[:space:]]*func test" Tests/ --include="*.swift" 2>/dev/null | awk -F: "{sum += \$$2} END {print sum}" > build/.test_count
-	@xcodebuild test -project ZhiYu.xcodeproj -scheme ZhiYu -destination 'platform=iOS Simulator,name=$(SIM_NAME)' $(if $(TEST_CLASS),-only-testing:ZhiYuUITests/$(TEST_CLASS),-only-testing:ZhiYuUITests) -derivedDataPath build/DerivedData-ios -disableAutomaticPackageResolution -test-timeouts-enabled YES -maximum-test-execution-time-allowance $(TIMEOUT) CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | Tools/CI/run-test-progress.sh; exit $${PIPESTATUS[0]}
+	@xcodebuild test -project ZhiYu.xcodeproj -scheme ZhiYuUITests -destination 'platform=iOS Simulator,name=$(SIM_NAME)' $(if $(TEST_CLASS),-only-testing:ZhiYuUITests/$(TEST_CLASS),-only-testing:ZhiYuUITests) -derivedDataPath build/DerivedData-ios -disableAutomaticPackageResolution -test-timeouts-enabled YES -maximum-test-execution-time-allowance $(TIMEOUT) CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | Tools/CI/run-test-progress.sh; exit $${PIPESTATUS[0]}
 
 test-spm:
 	@if [ -z "$(PKG)" ]; then \
@@ -85,13 +90,13 @@ test-spm:
 		exit 1; \
 	fi
 	@echo "⚡️ 正在极速单测 Packages/$(PKG) ..."
-	@swift test --package-path Packages/$(PKG)
+	@swift test $(SWIFT_TEST_FLAGS) --package-path Packages/$(PKG)
 
 test-spm-all:
 	@echo "⚡️ 运行全量 SPM 本地包极速单测套件..."
 	@for pkg in UFPCore UFPStorage UFPDesignSystem ZhiYuDomain ZhiYuAICore ZhiYuFeatures; do \
 		echo "🧪 正在测试 Packages/$$pkg ..."; \
-		swift test --package-path Packages/$$pkg || exit 1; \
+		swift test $(SWIFT_TEST_FLAGS) --package-path Packages/$$pkg || exit 1; \
 	done
 	@echo "✅ 所有 SPM 本地包单测全部通过！"
 
@@ -104,11 +109,15 @@ audit:
 	"$$VENV_PY" Tools/ios/check-arch-dependency-registry.py && \
 	"$$VENV_PY" Tools/ios/check-arch-opensource-internal-deps.py && \
 	"$$VENV_PY" Tools/ios/check-code-absolute-paths.py && \
+	"$$VENV_PY" Tools/ios/check-code-storage-directory.py && \
 	"$$VENV_PY" Tools/ios/check-code-snapshot-environment.py --strict && \
 	"$$VENV_PY" Tools/ios/audit-dependency-key-test-value.py && \
+	"$$VENV_PY" Tools/ios/audit-debug-in-sources.py --strict && \
+	("$$VENV_PY" Tools/ios/check-code-test-coupling.py --strict || (echo "❌ 存在测试耦合反模式（生产代码内嵌测试分支/Mock 类型），请运行 '$$VENV_PY Tools/ios/check-code-test-coupling.py --strict' 查看详情并修复" && exit 1)) && \
 	("$$VENV_PY" Tools/ios/audit-test-naming-chinese.py || (echo "❌ 测试函数存在中文命名，请运行 '$$VENV_PY Tools/ios/audit-test-naming-chinese.py' 查看详情并重命名为英文" && exit 1)) && \
 	echo "📊 运行测试结构度量..." && \
-	("$$VENV_PY" Tools/CI/audit-test-structure.py --verbose || (echo "❌ 测试结构度量不达标，请运行 '$$VENV_PY Tools/CI/audit-test-structure.py --json' 查看详情" && exit 1))
+	("$$VENV_PY" Tools/CI/audit-test-structure.py --verbose || (echo "❌ 测试结构度量不达标，请运行 '$$VENV_PY Tools/CI/audit-test-structure.py --json' 查看详情" && exit 1)) && \
+	("$$VENV_PY" Tools/ios/audit-platform-macro-distribution.py || (echo "❌ 存在平台宏散落点，请运行 '$$VENV_PY Tools/ios/audit-platform-macro-distribution.py --list-scanned' 查看详情并收敛到跨平台抽象" && exit 1))
 
 lint:
 	@swiftlint --strict

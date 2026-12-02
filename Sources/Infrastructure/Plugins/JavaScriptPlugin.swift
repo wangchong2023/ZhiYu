@@ -8,7 +8,7 @@
 //  系统层级：[L1] 基础设施层
 //  核心职责：插件系统：JavaScript 沙箱、市场服务、插件注册与生命周期。
 //
-#if canImport(JavaScriptCore) && !os(watchOS)
+#if canImport(JavaScriptCore)
 
 import Foundation
 import JavaScriptCore
@@ -33,6 +33,10 @@ final class JavaScriptPlugin: InterceptionPlugin {
         tempContext?.exceptionHandler = { _, exception in
             // 语法错误会在 evaluateScript 之后立即触发
             Logger.shared.error("[JSPlugin: \(manifest.id)] Init syntax check failed: \(exception?.toString() ?? "unknown")")
+        }
+        if let tempContext = tempContext {
+            // 语法校验同样必须受限，防止顶层死循环在加载阶段卡死主线程
+            PluginSandboxGateway.configureWatchdog(for: tempContext)
         }
         tempContext?.evaluateScript(script)
         if let exc = tempContext?.exception {
@@ -193,7 +197,12 @@ final class JavaScriptPlugin: InterceptionPlugin {
                     do {
                         let allowed = self.manifest.allowedDomains ?? []
                         let request = try PluginSandboxGateway.auditFetch(url: url, options: options, allowedDomains: allowed, permissions: self.manifest.permissions)
-                        let (data, _) = try await URLSession.shared.data(for: request)
+                        let session = PluginSandboxGateway.makeSecureSession(allowedDomains: allowed)
+                        defer { session.finishTasksAndInvalidate() }
+                        let (data, _) = try await session.data(for: request)
+                        guard data.count <= self.maxResponseSize else {
+                            throw PluginSandboxError.payloadTooLarge
+                        }
                         let responseString = String(data: data, encoding: .utf8) ?? ""
                         try? self.executeInContext { ctx in
                             JSGarbageCollect(ctx.jsGlobalContextRef)
@@ -281,9 +290,14 @@ final class JavaScriptPlugin: InterceptionPlugin {
                 }
             }
             
-            let resultString = result?.toString() ?? content
-            // 安全防护：统一大小检查，preProcess 与 postProcess 保持一致
-            if resultString.count > maxResponseSize {
+            // JS 函数返回 undefined 或 null 时保持原文档不变，防止将用户内容覆写为 "undefined"/"null"
+            guard let result, !result.isUndefined, !result.isNull else {
+                return content
+            }
+
+            let resultString = result.toString() ?? content
+            // 安全防护：按 UTF-8 字节数执行大小检查，避免多字节字符绕过 maxResponseSizeBytes 上限
+            if resultString.utf8.count > maxResponseSize {
                 throw PluginSandboxError.payloadTooLarge
             }
             return resultString

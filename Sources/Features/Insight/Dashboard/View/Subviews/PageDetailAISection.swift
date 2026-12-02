@@ -16,10 +16,18 @@ import UFPDesignSystem
 /// 页面详情 AI 结果展示区
 struct PageDetailAISection: View {
     @Environment(AIWorkflowStore.self) var aiStore
-    @Environment(AppStore.self) var store
     @Environment(Router.self) var router
     let page: KnowledgePage
     let onLinkTap: (String) -> Void
+    var onMerge: ((String) async throws -> Void)?
+    @Dependency(\.toastService) private var toastManager
+    @State private var isMerging = false
+
+    init(page: KnowledgePage, onLinkTap: @escaping (String) -> Void, onMerge: ((String) async throws -> Void)? = nil) {
+        self.page = page
+        self.onLinkTap = onLinkTap
+        self.onMerge = onMerge
+    }
     
     var body: some View {
         if aiStore.isProcessingPageAI || aiStore.activePageAIResult != nil {
@@ -36,20 +44,24 @@ struct PageDetailAISection: View {
                         if let result = aiStore.activePageAIResult {
                             Button(action: {
                                 Task {
-                                    var updatedPage = page
-                                    // 追加 Markdown 分隔线和一键总结标题
-                                    updatedPage.content = page.content + "\n\n---\n### " + L10n.Common.appendToBody + "\n" + result
-                                    // 保存修改，物理库和内存同步，并自动增量生成 Embedding 向量
-                                    await store.updatePage(updatedPage, forceDeepScan: false)
-                                    HapticFeedback.shared.trigger(.success)
-                                    // 成功合入后清空结果区，使用户专注于新正文
-                                    aiStore.activePageAIResult = nil
+                                    guard let onMerge, !isMerging else { return }
+                                    isMerging = true
+                                    defer { isMerging = false }
+                                    do {
+                                        try await onMerge(result)
+                                        HapticFeedback.shared.trigger(.success)
+                                        aiStore.activePageAIResult = nil
+                                    } catch {
+                                        HapticFeedback.shared.trigger(.error)
+                                        toastManager.show(type: .error, message: error.localizedDescription)
+                                    }
                                 }
                             }) {
                                 Label(L10n.Common.appendToBody, systemImage: DesignTokens.Icons.squareAndArrowDown)
                                     .font(.caption)
                                     .foregroundStyle(.appAccent)
                             }
+                            .disabled(isMerging || onMerge == nil)
                             .padding(.trailing, DesignTokens.Spacing.small)
                         }
 

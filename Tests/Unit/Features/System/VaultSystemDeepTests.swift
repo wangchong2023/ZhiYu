@@ -10,7 +10,7 @@ import SwiftUI
 import UFPCore
 import XCTest
 
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class VaultSystemDeepTests: XCTestCase {
@@ -58,14 +58,14 @@ final class VaultSystemDeepTests: XCTestCase {
         XCTAssertTrue(service.isLocked)
 
         let unlocked = await service.unlock()
-        XCTAssertTrue(unlocked)
-        XCTAssertFalse(service.isLocked)
+        XCTAssertFalse(unlocked, "无可用生物识别时 unlock 必须 fail-closed")
+        XCTAssertTrue(service.isLocked, "认证失败后应保持锁定")
     }
 
     func testAuthenticateWithBiometrics() async throws {
         let service = VaultStorageSecurityService()
         let result = await service.authenticateWithBiometrics()
-        XCTAssertTrue(result)
+        XCTAssertFalse(result, "无可用生物识别时必须 fail-closed")
     }
 
 }

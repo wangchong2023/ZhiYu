@@ -12,6 +12,11 @@
 import Foundation
 import UFPStorage
 
+private enum SchemaMigrationConstants {
+    /// 反馈条目默认评分（3 分中立值）
+    static let defaultFeedbackRating = 3
+}
+
 extension DatabaseManager {
 
     // MARK: - 迁移辅助方法 (Migration Helpers)
@@ -141,10 +146,11 @@ extension DatabaseManager {
                 t.column(RAGEvaluation.Columns.createdAt.name, .datetime).notNull().defaults(to: Date())
             }
 
-            // 6. 自动化物理审计时间戳更新触发器
+            // 6. 自动化物理审计时间戳更新触发器（WHEN NEW.updated_at = OLD.updated_at 防止递归写放大与覆盖显式同步时间戳）
             try db.execute(sql: """
                 CREATE TRIGGER trigger_update_pages_timestamp
                 AFTER UPDATE ON \(KnowledgePage.databaseTableName)
+                WHEN NEW.\(KnowledgePage.Columns.updatedAt.rawValue) = OLD.\(KnowledgePage.Columns.updatedAt.rawValue)
                 BEGIN
                     UPDATE \(KnowledgePage.databaseTableName) SET \(KnowledgePage.Columns.updatedAt.rawValue) = CURRENT_TIMESTAMP WHERE \(KnowledgePage.Columns.id.rawValue) = OLD.\(KnowledgePage.Columns.id.rawValue);
                 END;
@@ -293,7 +299,7 @@ extension DatabaseManager {
                 t.column(FeedbackEntry.CodingKeys.id.name, .text).primaryKey()
                 t.column(FeedbackEntry.CodingKeys.title.name, .text).notNull()
                 t.column(FeedbackEntry.CodingKeys.category.name, .text).notNull().indexed()
-                t.column(FeedbackEntry.CodingKeys.rating.name, .integer).notNull().defaults(to: 3)
+                t.column(FeedbackEntry.CodingKeys.rating.name, .integer).notNull().defaults(to: SchemaMigrationConstants.defaultFeedbackRating)
                 t.column(FeedbackEntry.CodingKeys.content.name, .text).notNull()
                 t.column(FeedbackEntry.CodingKeys.appVersion.name, .text)
                 t.column(FeedbackEntry.CodingKeys.osVersion.name, .text)

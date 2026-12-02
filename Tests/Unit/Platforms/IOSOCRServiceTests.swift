@@ -12,7 +12,7 @@
 #if canImport(Vision)
 import XCTest
 import UIKit
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class IOSOCRServiceTests: XCTestCase {
@@ -93,6 +93,34 @@ final class IOSOCRServiceTests: XCTestCase {
             XCTAssertNotEqual(ocrError, .invalidImage, "有效图像不应抛出 invalidImage")
         } catch {
             XCTAssertFalse(error.localizedDescription.isEmpty, "Vision 识别其他错误描述非空：\(error)")
+        }
+    }
+
+    // MARK: - 缺陷 #303 回归：OCR 取消显式传播
+
+    /// 在已取消的 Task 中调用 recognizeText 必须立即抛出 CancellationError 而不启动耗时 Vision 识别
+    func testRecognizeText_whenTaskCancelled_throwsCancellationError() async {
+        let service = iOSOCRService()
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: TestConstants.imageSize,
+                                                            height: TestConstants.imageSize))
+        let image = renderer.image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(origin: .zero,
+                            size: CGSize(width: TestConstants.imageSize, height: TestConstants.imageSize)))
+        }
+
+        let task = Task {
+            try await service.recognizeText(from: image)
+        }
+        task.cancel()
+
+        do {
+            _ = try await task.value
+            XCTFail("已取消的 OCR 任务必须抛出 CancellationError")
+        } catch is CancellationError {
+            // 预期行为
+        } catch {
+            XCTFail("应抛出 CancellationError，实际抛出: \(error)")
         }
     }
 }

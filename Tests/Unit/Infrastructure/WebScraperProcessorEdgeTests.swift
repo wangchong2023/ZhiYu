@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class WebScraperProcessorEdgeTests: XCTestCase {
 
@@ -105,7 +105,7 @@ final class WebScraperProcessorEdgeTests: XCTestCase {
     // MARK: - MockScraperHandler 路由
 
     func testMockHandler_paywallTestURL_returnsMockContent() async throws {
-        let processor = WebScraperProcessor()
+        let processor = WebScraperProcessor(chainHead: MockScraperHandler(next: nil))
         do {
             let result = try await processor.fetchMarkdown(from: "paywall-test.com")
             XCTAssertTrue(result.markdown.contains("mock premium content"))
@@ -117,8 +117,8 @@ final class WebScraperProcessorEdgeTests: XCTestCase {
     }
 
     func testMockHandler_invalidHostDomain_returnsMockRecovery() async throws {
-        let processor = WebScraperProcessor()
-        let result = try await processor.fetchMarkdown(from: ProcessorConstants.WebScraper.invalidHostTestDomain)
+        let processor = WebScraperProcessor(chainHead: MockScraperHandler(next: nil))
+        let result = try await processor.fetchMarkdown(from: WebScraperMockConstants.invalidHostTestDomain)
         XCTAssertTrue(result.markdown.contains("recovered content"))
         XCTAssertEqual(result.title, "Recovered Article Title")
     }
@@ -126,7 +126,7 @@ final class WebScraperProcessorEdgeTests: XCTestCase {
     // MARK: - URL 标准化
 
     func testFetchMarkdown_addsHttpsPrefix() async {
-        let processor = WebScraperProcessor()
+        let processor = WebScraperProcessor(chainHead: MockScraperHandler(next: nil))
         // paywall-test 是 Mock 节点，会拦截，验证 https:// 已被添加
         do {
             _ = try await processor.fetchMarkdown(from: "paywall-test.com")
@@ -139,7 +139,7 @@ final class WebScraperProcessorEdgeTests: XCTestCase {
     }
 
     func testFetchMarkdown_alreadyHasHttpPrefix_notDoubled() async {
-        let processor = WebScraperProcessor()
+        let processor = WebScraperProcessor(chainHead: MockScraperHandler(next: nil))
         do {
             _ = try await processor.fetchMarkdown(from: "http://paywall-test.com")
         } catch {
@@ -227,5 +227,86 @@ final class WebScraperProcessorEdgeTests: XCTestCase {
         } catch {
             XCTFail("应为 chainExhausted，实际: \(error)")
         }
+    }
+
+    // MARK: - 缺陷 #118 回归：非 HTTP 危险协议与空白 URL 拦截
+
+    func testFetchMarkdown_rejectsNonHTTPSchemesAndBlankInput() async {
+        let processor = WebScraperProcessor(chainHead: MockScraperHandler(next: nil))
+        let blockedInputs = ["   ", "file:///etc/passwd", "javascript:alert(1)", "ftp://example.com/file", "data:text/html,hi"]
+        for input in blockedInputs {
+            do {
+                _ = try await processor.fetchMarkdown(from: input)
+                XCTFail("危险协议或空白输入 \(input) 必须被拦截")
+            } catch WebScraperProcessor.ScraperError.invalidURL {
+                // 预期行为
+            } catch {
+                XCTFail("应抛出 invalidURL，实际为: \(error)")
+            }
+        }
+    }
+
+    // MARK: - 缺陷 #195 回归：多行 <script> 与 <style> 标签彻底剥离
+
+    func testDumbExtractor_stripsMultilineScriptAndStyleBlocks() {
+        let html = """
+        <html>
+        <head>
+            <title>技术文章</title>
+            <STYLE type="text/css">
+                body { color: red; }
+                .secret-css { display: none; }
+            </STYLE>
+        </head>
+        <body>
+            <article>
+                <script type="text/javascript">
+                    window.__STATE__ = { token: "leak" };
+                    console.log("analytics");
+                </script>
+                <p>第一段真实正文内容。</p>
+                <p>第二段真实正文内容。</p>
+            </article>
+        </body>
+        </html>
+        """
+        let extracted = DumbExtractorHandler.extractFromHTML(html)
+        XCTAssertEqual(extracted.title, "技术文章")
+        XCTAssertTrue(extracted.markdown.contains("第一段真实正文内容"))
+        XCTAssertTrue(extracted.markdown.contains("第二段真实正文内容"))
+        XCTAssertFalse(extracted.markdown.contains("window.__STATE__"), "多行 <script> 代码必须被彻底剥离")
+        XCTAssertFalse(extracted.markdown.contains("secret-css"), "多行 <style> 样式必须被彻底剥离")
+    }
+
+    // MARK: - 缺陷 #222 回归：重定向 SSRF 拦截、超大响应拦截、大写 <SCRIPT> 与确定性实体解码
+
+    func testValidateScrapedResponse_blocksSSRFRedirectAndOversizedBody() throws {
+        let internalURL = try XCTUnwrap(URL(string: "http://169.254.169.254/latest/meta-data/"))
+        let ssrfResponse = try XCTUnwrap(HTTPURLResponse(url: internalURL, statusCode: 200, httpVersion: nil, headerFields: nil))
+        XCTAssertThrowsError(try DumbExtractorHandler.validateScrapedResponse(ssrfResponse, dataByteCount: 128))
+
+        let publicURL = try XCTUnwrap(URL(string: "https://example.com/article"))
+        let publicResponse = try XCTUnwrap(HTTPURLResponse(url: publicURL, statusCode: 200, httpVersion: nil, headerFields: nil))
+        XCTAssertThrowsError(
+            try DumbExtractorHandler.validateScrapedResponse(
+                publicResponse,
+                dataByteCount: WebScraperResponseLimits.maxResponseBytes + 1
+            )
+        )
+        XCTAssertNoThrow(try DumbExtractorHandler.validateScrapedResponse(publicResponse, dataByteCount: 1024))
+    }
+
+    func testExtractFromHTML_stripsUppercaseScriptAndAvoidsDoubleEntityDecode() {
+        let html = """
+        <html><head><title>Tom &amp; Jerry</title></head>
+        <body><article>
+            <SCRIPT>alert('upper');</SCRIPT>
+            <p>转义测试：&amp;lt;script&amp;gt;</p>
+        </article></body></html>
+        """
+        let extracted = DumbExtractorHandler.extractFromHTML(html)
+        XCTAssertEqual(extracted.title, "Tom & Jerry", "标题中的 &amp; 应正确解码")
+        XCTAssertFalse(extracted.markdown.contains("alert('upper')"), "大写 <SCRIPT> 块必须被剥离")
+        XCTAssertTrue(extracted.markdown.contains("&lt;script&gt;"), "&amp;lt; 不得被双重解码成原始 <script>")
     }
 }

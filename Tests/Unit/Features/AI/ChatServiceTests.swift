@@ -10,7 +10,7 @@
 //
 import XCTest
 import Combine
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class ChatServiceTests: XCTestCase {
@@ -64,5 +64,28 @@ final class ChatServiceTests: XCTestCase {
         
         // MockLLMService 默认返回完成
         XCTAssertNotNil(stream)
+    }
+
+    // MARK: - 跨 Vault 历史隔离与空白消息拦截回归 (#327)
+
+    /// 切换 Vault 时应立即清空旧笔记本对话历史，防止跨库上下文泄露
+    func testVaultSwitchNotificationClearsChatHistory() {
+        chatService.saveUserMessage("Vault A 机密提问")
+        chatService.saveAssistantMessage("Vault A 回答")
+        XCTAssertEqual(chatService.loadHistory().count, 2)
+
+        NotificationCenter.default.post(name: .vaultWillSwitch, object: nil)
+
+        XCTAssertTrue(chatService.loadHistory().isEmpty, "收到 .vaultWillSwitch 后必须立即清空旧笔记本对话历史")
+    }
+
+    /// 纯空白用户/助手消息不应写入历史或持久化
+    func testSaveMessagesIgnoresWhitespaceOnlyContent() {
+        chatService.saveUserMessage("")
+        chatService.saveUserMessage("   \n\t  ")
+        chatService.saveAssistantMessage("")
+        chatService.saveAssistantMessage("   ")
+
+        XCTAssertTrue(chatService.loadHistory().isEmpty, "纯空白消息不应污染对话历史")
     }
 }

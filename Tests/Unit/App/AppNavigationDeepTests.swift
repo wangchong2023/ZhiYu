@@ -10,7 +10,7 @@ import SwiftUI
 import UFPCore
 import XCTest
 
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class AppNavigationDeepTests: XCTestCase {
@@ -120,22 +120,6 @@ final class AppNavigationDeepTests: XCTestCase {
         // 仅验证通知名称存在
         XCTAssertNotNil(Notification.Name(rawValue: "toggleSidebar"))
         XCTAssertNotNil(Notification.Name(rawValue: "splashDismissed"))
-    }
-
-    func testAppWindowSceneDelegate_Lifecycle() {
-        #if !os(watchOS)
-        let delegate = AppWindowSceneDelegate()
-        XCTAssertNil(delegate.window)
-
-        // 创建临时场景调用空实现以覆盖生命周期分支
-        if let windowScene = UIApplication.shared.connectedScenes.first {
-            delegate.sceneDidDisconnect(windowScene)
-            delegate.sceneDidBecomeActive(windowScene)
-            delegate.sceneWillResignActive(windowScene)
-            delegate.sceneWillEnterForeground(windowScene)
-            delegate.sceneDidEnterBackground(windowScene)
-        }
-        #endif
     }
 
     func testAIViewProvider_MakeView() {

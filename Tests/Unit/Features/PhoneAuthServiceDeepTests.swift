@@ -17,7 +17,7 @@
 
 import XCTest
 import UFPCore
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class PhoneAuthServiceDeepTests: XCTestCase {
@@ -663,5 +663,31 @@ final class PhoneAuthServiceDeepTests: XCTestCase {
         let success = await AuthService.shared.register(phone: testPhone, code: testSmsCode, password: testPassword)
 
         XCTAssertFalse(success, "拉取 profile 失败应返回 false")
+    }
+
+    // MARK: - 缺陷 #330 回归：空白认证参数拦截，禁止发起无效网络请求
+
+    func testPhoneAuth_rejectsBlankInputsWithoutNetworkCall() async {
+        final class Counter: @unchecked Sendable {
+            var count = 0
+        }
+        let counter = Counter()
+        TestMockURLProtocol.requestHandler = { _ in
+            counter.count += 1
+            throw URLError(.badServerResponse)
+        }
+
+        let blankLogin = await AuthService.shared.login(identity: "   \n ", password: testPassword)
+        let blankPhoneSms = await AuthService.shared.sendSmsCode(phone: "   ", scene: testScene)
+        let blankSceneSms = await AuthService.shared.sendSmsCode(phone: testPhone, scene: "  ")
+        let blankPhoneRegister = await AuthService.shared.register(phone: "", code: testSmsCode, password: testPassword)
+        let blankCodeRegister = await AuthService.shared.register(phone: testPhone, code: "   ", password: testPassword)
+
+        XCTAssertFalse(blankLogin, "纯空白账号不应发起密码登录请求")
+        XCTAssertFalse(blankPhoneSms, "纯空白手机号不应发起短信验证码请求")
+        XCTAssertFalse(blankSceneSms, "纯空白场景不应发起短信验证码请求")
+        XCTAssertFalse(blankPhoneRegister, "空手机号不应发起注册/登录请求")
+        XCTAssertFalse(blankCodeRegister, "纯空白验证码不应发起注册/登录请求")
+        XCTAssertEqual(counter.count, 0, "所有非法空白入参必须在本地前置拦截，不应触发任何网络请求")
     }
 }

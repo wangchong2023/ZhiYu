@@ -146,13 +146,13 @@ public struct AppEmptyState: View {
         .padding(.horizontal, DesignTokens.Spacing.huge)
         .frame(maxWidth: .infinity)
         // MARK: [UI 测试自愈] 在进行 UI 自动化测试时，允许 XCUITest 穿透容器定位到具体的 action Button；非测试状态下合并为单个无障碍节点以优化 VoiceOver 体验
-        .accessibilityElement(children: ProcessInfo.processInfo.arguments.contains("--uitesting") ? .contain : .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(buildAccessibilityLabel())
     }
 
-    // MARK: - Private Methods
+    // MARK: - Internal Methods
 
-    private func actionForegroundColor(for role: Action.Role?) -> Color {
+    internal func actionForegroundColor(for role: Action.Role?) -> Color {
         switch role {
         case .primary, .none: return .white
         case .secondary: return .appAccent
@@ -160,12 +160,31 @@ public struct AppEmptyState: View {
         }
     }
 
-    private func buildAccessibilityLabel() -> String {
-        var label = "\(title)."
-        if let description = description { label += " \(description)." }
-        if let hint = hint { label += " Hint: \(hint)" }
-        if let action = action { label += " Action: \(action.label)." }
-        return label
+    internal func buildAccessibilityLabel() -> String {
+        var segments: [String] = []
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTitle.isEmpty {
+            segments.append(trimmedTitle)
+        }
+        if let description {
+            let trimmedDescription = description.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedDescription.isEmpty {
+                segments.append(trimmedDescription)
+            }
+        }
+        if let hint {
+            let trimmedHint = hint.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedHint.isEmpty {
+                segments.append("Hint: \(trimmedHint)")
+            }
+        }
+        if let action {
+            let trimmedAction = action.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedAction.isEmpty {
+                segments.append("Action: \(trimmedAction)")
+            }
+        }
+        return segments.joined(separator: ". ")
     }
 }
 

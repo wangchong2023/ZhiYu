@@ -8,7 +8,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class BackupServiceEdgeTests: XCTestCase {
@@ -149,6 +149,43 @@ final class BackupServiceEdgeTests: XCTestCase {
 
         XCTAssertFalse(backupService.backupEntries.contains { $0.id == entry.id }, "记录应被删除")
         XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path), "物理文件应被删除")
+        XCTAssertNil(backupService.lastBackupDate, "删除唯一备份后应同步清空 lastBackupDate，避免后续自动备份被误节流")
+    }
+
+    // MARK: - 缺陷 #218 回归：fileSize 路径穿越隔离与删除后解除误节流
+
+    func testBackupEntryFileSize_blocksPathTraversalOutsideBackupDirectory() throws {
+        let secretURL = tempDir.appendingPathComponent("outside_secret.txt")
+        try Data("secret-payload".utf8).write(to: secretURL)
+
+        let traversalEntry = BackupService.BackupEntry(
+            id: UUID(),
+            timestamp: Date(),
+            pageCount: 1,
+            totalWords: 1,
+            fileName: "../outside_secret.txt"
+        )
+        XCTAssertEqual(
+            traversalEntry.fileSize(in: backupService.backupDirectory),
+            "-",
+            "fileSize 必须拦截路径穿越文件名，不得探测目录外文件大小"
+        )
+        XCTAssertNil(backupService.safeBackupFileURL(for: "."))
+        XCTAssertNil(backupService.safeBackupFileURL(for: "backup\0.json"))
+    }
+
+    func testDeleteLatestBackup_recomputesLastBackupDateAndUnblocksAutoBackup() {
+        backupService.createBackup(pages: makePages(count: 1))
+        guard let onlyEntry = backupService.backupEntries.first else {
+            XCTFail("首次备份应成功")
+            return
+        }
+        backupService.deleteBackup(onlyEntry)
+        XCTAssertNil(backupService.lastBackupDate)
+
+        // 紧接着触发自动备份不应被刚删除的备份误节流
+        backupService.createBackup(pages: makePages(count: 2))
+        XCTAssertEqual(backupService.backupEntries.count, 1, "删除唯一备份后立即自动备份不应被节流跳过")
     }
 
     // MARK: - crash recovery dirty flag
@@ -246,5 +283,68 @@ final class BackupServiceEdgeTests: XCTestCase {
         // 恢复操作本身仍应正常
         let restored = backupService.restoreBackup(entry)
         XCTAssertNotNil(restored, "恢复应成功")
+    }
+
+    // MARK: - 缺陷 #115 回归：篡改 BackupEntry.fileName 路径穿越防护
+
+    func testTraversalBackupFileNameBlockedOnRestoreAndDelete() throws {
+        // 在 backupDirectory 外层放置受保护哨兵文件
+        let sentinelURL = tempDir.appendingPathComponent("sentinel.txt")
+        try Data("protected".utf8).write(to: sentinelURL)
+
+        let maliciousEntry = BackupService.BackupEntry(
+            id: UUID(),
+            timestamp: Date(),
+            pageCount: 1,
+            totalWords: 1,
+            fileName: "../sentinel.txt"
+        )
+        XCTAssertNil(backupService.safeBackupFileURL(for: maliciousEntry.fileName))
+        XCTAssertNil(backupService.restoreBackup(maliciousEntry), "目录穿越路径不得读取外层文件")
+
+        backupService.deleteBackup(maliciousEntry)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sentinelURL.path), "目录穿越路径不得删除 backupDirectory 外层文件")
+    }
+
+    // MARK: - 缺陷 #291 回归：索引丢失后扫描恢复加密备份 & 同毫秒强制备份唯一文件名
+
+    /// 验证 backup_index.json 丢失时，scanBackupDirectory 仍能正确解密磁盘加密备份并重建索引
+    func testScanBackupDirectory_whenIndexDeleted_recoversEncryptedBackups() throws {
+        let pages = makePages(count: 3)
+        backupService.createForcedBackup(pages: pages)
+        XCTAssertEqual(backupService.backupEntries.count, 1)
+
+        // 删除索引文件模拟索引损坏或丢失
+        let indexURL = backupService.backupDirectory.appendingPathComponent("backup_index.json")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: indexURL.path))
+        try FileManager.default.removeItem(at: indexURL)
+
+        // 重新初始化 BackupService，强制走 scanBackupDirectory() 重建索引
+        let recoveredService = BackupService(baseDirectory: tempDir)
+        XCTAssertEqual(recoveredService.backupEntries.count, 1, "索引丢失后必须能扫描并解密恢复磁盘加密备份")
+        XCTAssertEqual(recoveredService.backupEntries.first?.pageCount, 3)
+
+        guard let entry = recoveredService.backupEntries.first else {
+            XCTFail("应成功重建加密备份条目")
+            return
+        }
+        let restored = recoveredService.restoreBackup(entry)
+        XCTAssertEqual(restored?.count, 3, "扫描恢复出的加密备份应可正常还原页面")
+    }
+
+    /// 验证连续快速多次强制备份生成互不冲突的唯一物理文件名，删除其一不影响其余备份
+    func testCreateForcedBackup_rapidBackToBack_generatesDistinctFileNames() {
+        backupService.createForcedBackup(pages: makePages(count: 1))
+        backupService.createForcedBackup(pages: makePages(count: 2))
+        backupService.createForcedBackup(pages: makePages(count: 3))
+
+        XCTAssertEqual(backupService.backupEntries.count, 3)
+        let uniqueNames = Set(backupService.backupEntries.map(\.fileName))
+        XCTAssertEqual(uniqueNames.count, 3, "同毫秒连续强制备份必须生成唯一文件名，防止物理覆盖与共享死链")
+
+        let firstEntry = backupService.backupEntries[0]
+        let remainingEntry = backupService.backupEntries[1]
+        backupService.deleteBackup(firstEntry)
+        XCTAssertNotNil(backupService.restoreBackup(remainingEntry), "删除一条备份后其余同毫秒创建的备份仍应完好可恢复")
     }
 }

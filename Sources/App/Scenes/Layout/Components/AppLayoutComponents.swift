@@ -23,8 +23,10 @@ extension ContentView {
     func mainContainer(tintColor: Color) -> some View {
         if authSession.isLoggedIn || authSession.isGuest {
             Group {
-                if vaultService.selectedVaultID != nil {
+                if let vaultID = vaultService.selectedVaultID {
                     mainContent(tintColor: tintColor)
+                        // 桌面分栏持有原生窗口工具栏，切换笔记本时保留分栏实例。
+                        .id(idiom == .mac && appEnv.screenClass != .compact ? nil : vaultID)
                         .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
                 } else {
                     NavigationStack {
@@ -72,35 +74,35 @@ extension ContentView {
     /// - Returns: 返回经过平台决策后的主内容容器视图
     @ViewBuilder
     private func adaptiveTabView(tintColor: Color) -> some View {
-        #if !os(macOS)
-        // 1. 若布局策略偏好传统模式，强制使用 legacyTabView
-        if navigationLayoutPolicy.prefersLegacyTabView {
-            legacyTabView(tintColor: tintColor)
-        } else if appEnv.screenClass != .compact {
-            if #available(iOS 18.0, *) {
-                modernTabView(tintColor: tintColor)
+        if idiom == .mac {
+            // 1. macOS 桌面端运行环境：非 compact 屏使用 2 栏 SplitView，紧凑屏降级为 TabView
+            if appEnv.screenClass != .compact {
+                adaptiveSplitView(tintColor: tintColor)
             } else {
-                legacyTabView(tintColor: tintColor)
+                if #available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *) {
+                    modernTabView(tintColor: tintColor)
+                } else {
+                    legacyTabView(tintColor: tintColor)
+                }
             }
         } else {
-            if #available(iOS 18.0, *) {
-                modernTabView(tintColor: tintColor)
-            } else {
+            // 2. iOS/iPadOS 移动端与平板运行环境：遵循布局策略与屏幕类型
+            if navigationLayoutPolicy.prefersLegacyTabView {
                 legacyTabView(tintColor: tintColor)
+            } else if appEnv.screenClass != .compact {
+                if #available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *) {
+                    modernTabView(tintColor: tintColor)
+                } else {
+                    legacyTabView(tintColor: tintColor)
+                }
+            } else {
+                if #available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *) {
+                    modernTabView(tintColor: tintColor)
+                } else {
+                    legacyTabView(tintColor: tintColor)
+                }
             }
         }
-        #else
-        // 2. macOS 桌面端或 macCatalyst 物理运行环境
-        if appEnv.screenClass != .compact {
-            adaptiveSplitView(tintColor: tintColor)
-        } else {
-            if #available(macOS 15.0, macCatalyst 18.0, *) {
-                modernTabView(tintColor: tintColor)
-            } else {
-                legacyTabView(tintColor: tintColor)
-            }
-        }
-        #endif
     }
 
     /// 渲染全局弹出的各种 Sheet 及悬浮引导图层
@@ -114,11 +116,13 @@ extension ContentView {
             .sheet(isPresented: $store.showCreateSheet) {
                 CreatePageView()
                     .applySettingsPresentationSizing(screenClass: appEnv.screenClass)
+                    .appDesktopSheetSize(.standard)
             }
             
             // 统一挂载性能监控 Sheet，避免分散在互斥视图分支导致状态丢失
             .sheet(isPresented: $store.showPerfDashboard) {
                 PerformanceDashboardView(service: store.performanceService)
+                    .appDesktopSheetSize(.large)
             }
             .background {
                 ZStack {
@@ -126,7 +130,7 @@ extension ContentView {
                     if let medal = medalService.newlyEarnedMedal {
                         MedalRewardPopup(medal: medal) {
                             withAnimation(.spring()) {
-                                medalService.newlyEarnedMedal = nil
+                                medalService.dismissNewlyEarnedMedal()
                             }
                         }
                         .zIndex(DesignTokens.ZIndex.medalPopup)
@@ -151,31 +155,60 @@ extension ContentView {
     /// adaptive拆分View
     /// - Parameter tintColor: 着色Color
     func adaptiveSplitView(tintColor: Color) -> some View {
-        #if os(watchOS)
-        Text("Not used on watchOS")
-        #else
         @Bindable var store = store
         @Bindable var router = router
         Group {
-            if router.selectedTab == .knowledge {
-                NavigationSplitView {
+            if idiom == .mac {
+                // macOS 统一使用单一 2 栏 NavigationSplitView，消除切 Tab 重建闪烁；
+                // 主侧边栏伸展按钮保留系统原生位置（左侧窗体交通灯右侧），符合 Apple macOS HIG；
+                // 知识库二级导航内嵌在 detail 左侧，由 detail 工具栏的 secondaryVisibility 按钮平滑折叠/展开。
+                NavigationSplitView(columnVisibility: $splitColumnVisibility) {
                     AdaptiveSidebarView(selectedTab: $router.selectedTab)
+                        .macSidebarColumnWidth()
+                } detail: {
+                    HStack(spacing: 0) {
+                        if router.selectedTab == .knowledge && isKnowledgeSidebarVisible {
+                            SidebarView(heroNamespace: heroNamespace, selection: $router.sidebarSelection)
+                                .frame(width: DesignTokens.Metrics.macSidebarWidth)
+                                .transition(.move(edge: .leading).combined(with: .opacity))
+
+                            Divider()
+                                .background(Color.appBorder.opacity(DesignTokens.Opacity.soft))
+                        }
+
+                        AdaptiveDetailView(selectedTab: $router.selectedTab, selection: $router.sidebarSelection, heroNamespace: heroNamespace)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .id(vaultService.selectedVaultID)
+                    .appCustomSidebarToggle(
+                        visibility: $splitColumnVisibility,
+                        secondaryVisibility: router.selectedTab == .knowledge ? $isKnowledgeSidebarVisible : nil
+                    )
+                }
+            } else if router.selectedTab == .knowledge {
+                NavigationSplitView(columnVisibility: $splitColumnVisibility) {
+                    AdaptiveSidebarView(selectedTab: $router.selectedTab)
+                        .macSidebarColumnWidth()
+                        .appHideSystemSidebarToggle()
                 } content: {
                     SidebarView(heroNamespace: heroNamespace, selection: $router.sidebarSelection)
                 } detail: {
                     AdaptiveDetailView(selectedTab: $router.selectedTab, selection: $router.sidebarSelection, heroNamespace: heroNamespace)
+                        .appCustomSidebarToggle(visibility: $splitColumnVisibility)
                 }
             } else {
-                NavigationSplitView {
+                NavigationSplitView(columnVisibility: $splitColumnVisibility) {
                     AdaptiveSidebarView(selectedTab: $router.selectedTab)
+                        .macSidebarColumnWidth()
+                        .appHideSystemSidebarToggle()
                 } detail: {
                     AdaptiveDetailView(selectedTab: $router.selectedTab, selection: $router.sidebarSelection, heroNamespace: heroNamespace)
+                        .appCustomSidebarToggle(visibility: $splitColumnVisibility)
                 }
             }
         }
         .tint(tintColor)
-        .commandPaletteSheet(isPresented: $showCommandPalette)
-        #endif
+        .commandPaletteSheet(isPresented: $router.showCommandPalette)
     }
     
     // MARK: - TabViews
@@ -186,9 +219,6 @@ extension ContentView {
     /// modernTabView
     /// - Parameter tintColor: 着色Color
     func modernTabView(tintColor: Color) -> some View {
-        #if os(watchOS)
-        Text("Not used on watchOS")
-        #else
         @Bindable var store = store
         @Bindable var router = router
         TabView(selection: $router.selectedTab) {
@@ -217,8 +247,7 @@ extension ContentView {
             }
             .accessibilityIdentifier("Graph")
         }
-        .applyTabViewCommonModifiers(tintColor: tintColor, deepLinkService: deepLinkService, showCommandPalette: $showCommandPalette, consumeDeepLink: consumeDeepLink)
-        #endif
+        .applyTabViewCommonModifiers(tintColor: tintColor, deepLinkService: deepLinkService, showCommandPalette: $router.showCommandPalette, consumeDeepLink: consumeDeepLink)
     }
     
     @ViewBuilder
@@ -226,9 +255,6 @@ extension ContentView {
     /// legacyTabView
     /// - Parameter tintColor: 着色Color
     func legacyTabView(tintColor: Color) -> some View {
-        #if os(watchOS)
-        Text("Not used on watchOS")
-        #else
         @Bindable var store = store
         @Bindable var router = router
         TabView(selection: $router.selectedTab) {
@@ -267,8 +293,7 @@ extension ContentView {
                 }
                 .tag(AppTab.graph)
         }
-        .applyTabViewCommonModifiers(tintColor: tintColor, deepLinkService: deepLinkService, showCommandPalette: $showCommandPalette, consumeDeepLink: consumeDeepLink)
-        #endif
+        .applyTabViewCommonModifiers(tintColor: tintColor, deepLinkService: deepLinkService, showCommandPalette: $router.showCommandPalette, consumeDeepLink: consumeDeepLink)
     }
     
     // MARK: - Tab Contents
@@ -369,3 +394,6 @@ extension ContentView {
         }
     }
 }
+
+// MARK: - 侧边栏列宽修饰器
+// 侧边栏列宽修饰器已统一收敛至 PlatformModifiers.swift (macSidebarColumnWidth)，消除重复定义。

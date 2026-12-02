@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class LintServiceBatch3Tests: XCTestCase {
 
@@ -172,5 +172,69 @@ final class LintServiceBatch3Tests: XCTestCase {
         for level in LintService.HealthLevel.allCases {
             XCTAssertFalse(level.colorName.isEmpty, "健康等级颜色名不应为空")
         }
+    }
+
+    // MARK: - 别名链接识别与自引用入度排除（缺陷 #184）
+
+    func testRunLint_recognizesAliasLinksAndExcludesSelfReferenceIncomingCount() async {
+        let targetPage = KnowledgePage(
+            title: "Retrieval-Augmented Generation",
+            pageType: .concept,
+            content: "核心架构说明",
+            aliases: ["RAG"]
+        )
+        let referencingPage = KnowledgePage(
+            title: "AI 工程实践",
+            pageType: .concept,
+            content: "参考 [[RAG]] 架构"
+        )
+        let selfRefPage = KnowledgePage(
+            title: "自引用节点",
+            pageType: .concept,
+            content: "引用自身 [[自引用节点]]"
+        )
+
+        let issues = await service.runLint(pages: [targetPage, referencingPage, selfRefPage], linkService: linkService)
+
+        // 1. [[RAG]] 命中别名，不得被误报为断裂链接
+        let brokenLinks = issues.filter { $0.type == .brokenLink }
+        XCTAssertTrue(brokenLinks.isEmpty, "命中页面别名的双向链接不应被误报为断裂链接")
+
+        // 2. targetPage 因别名被 referencingPage 链接，不应被报为孤岛/孤立页
+        let targetOrphanOrIsland = issues.filter { $0.pageID == targetPage.id && ($0.type == .island || $0.type == .orphan) }
+        XCTAssertTrue(targetOrphanOrIsland.isEmpty, "被别名引用的目标页面不应误报为孤岛或孤立页")
+
+        // 3. selfRefPage 仅自引用自身，入度必须为 0（报为 orphan 而非被自引用掩盖）
+        let selfOrphan = issues.filter { $0.pageID == selfRefPage.id && $0.type == .orphan }
+        XCTAssertEqual(selfOrphan.count, 1, "仅自引用自身的页面入度应为 0，应报告为孤立页面")
+    }
+
+    // MARK: - 断链去重、别名循环识别与重名空白跳过（缺陷 #274）
+
+    func testRunLint_deduplicatesBrokenLinksAndDetectsAliasCycle() async {
+        let pageA = KnowledgePage(
+            title: "Knowledge Graph",
+            pageType: .concept,
+            content: "Link to [[Concept B]], [[MissingTarget]], [[missingtarget]], and [[   ]]",
+            aliases: ["KG"]
+        )
+        let pageB = KnowledgePage(
+            title: "Concept B",
+            pageType: .concept,
+            content: "Back to alias [[KG]]"
+        )
+        let blankUntitled = KnowledgePage(title: "   ", pageType: .concept, content: "Draft 1")
+        let blankUntitled2 = KnowledgePage(title: "\n", pageType: .concept, content: "Draft 2")
+
+        let issues = await service.runLint(pages: [pageA, pageB, blankUntitled, blankUntitled2], linkService: linkService)
+
+        let brokenLinks = issues.filter { $0.type == .brokenLink && $0.pageID == pageA.id }
+        XCTAssertEqual(brokenLinks.count, 1, "同页指向相同缺失目标的大小写等价断链应去重且跳过纯空白链接")
+
+        let cycleIssues = issues.filter { $0.type == .cycle }
+        XCTAssertEqual(cycleIssues.count, 1, "通过别名的双向引用 (A→B→KG) 必须识别为循环引用")
+
+        let duplicateIssues = issues.filter { $0.type == .generic }
+        XCTAssertTrue(duplicateIssues.isEmpty, "纯空白未命名草稿不得互判为重名页面")
     }
 }

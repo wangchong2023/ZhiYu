@@ -50,6 +50,11 @@ struct DetailBodyOnAppearModifier<F: Decodable>: ViewModifier {
             bodyText = result.bodyText
             frontmatter = result.frontmatter
         }
+        .onChange(of: self.content) { _, newContent in
+            let result = DetailBodyFrontmatterHelper.parse(content: newContent, frontmatterType: frontmatterType)
+            bodyText = result.bodyText
+            frontmatter = result.frontmatter
+        }
     }
 }
 

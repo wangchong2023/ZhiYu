@@ -26,17 +26,17 @@ public final class GlobalModelManager: TestStateResettable {
     // MARK: - 依赖注入
     
     @ObservationIgnored @Dependency(\.remoteConfig) private var remoteConfig: any RemoteConfigCapabilities
-    @ObservationIgnored @Dependency(\.modelDownload) private var downloadManager: any ModelDownloadCapabilities
+    @ObservationIgnored @Dependency(\.modelDownload) var downloadManager: any ModelDownloadCapabilities
     /// Factory 风格：属性类型标注为可选（T?）， 自动使用 resolveOptional
-    @ObservationIgnored @Dependency(\.keyStore) private var keyStore: (any KeyStoreProtocol)?
+    @ObservationIgnored @Dependency(\.keyStore) var keyStore: (any KeyStoreProtocol)?
     
     // MARK: - 全局响应式属性
     
     /// 远程拉取的端侧模型白名单列表
-    public private(set) var remoteManifests: [LLMManifest] = []
+    public internal(set) var remoteManifests: [LLMManifest] = []
     
     /// 模型 ID 到对应下载进度状态的映射映射表
-    public private(set) var downloadStates: [String: DownloadState] = [:]
+    public internal(set) var downloadStates: [String: DownloadState] = [:]
     
     /// 是否正在加载白名单
     public private(set) var isLoading: Bool = false
@@ -45,13 +45,25 @@ public final class GlobalModelManager: TestStateResettable {
     public let physicalMemory: UInt64
     
     /// 已下载模型的存储占用（字节），按 modelId 索引
-    public private(set) var modelStorageUsage: [String: Int64] = [:]
+    public internal(set) var modelStorageUsage: [String: Int64] = [:]
+
+    /// 当前是否已配置 HuggingFace 访问令牌（用于下载 gated 模型）
+    public internal(set) var hasHuggingFaceToken: Bool = false
+
+    /// 当前是否已配置魔搭社区（ModelScope）SDK 令牌
+    public internal(set) var hasModelScopeToken: Bool = false
+
+    /// 内存缓存的下载源路由偏好（兜底 keyStore 未就绪场景，确保 @Observable 与 UI Picker 切换即时响应）
+    internal var cachedDownloadSourcePreference: DownloadSourcePreference?
 
     /// 模型调用次数统计，按 modelId 索引
     public private(set) var modelCallCounts: [String: Int] = [:]
 
     /// 已订阅下载状态流的模型 ID 集合，防止重复订阅产生僵尸 Task
-    private var subscribedModelIds: Set<String> = []
+    var subscribedModelIds: Set<String> = []
+
+    /// 待触发的备用镜像源映射表（当主下载源在异步 HTTP 响应阶段返回 4xx/5xx 时自动容灾切换）
+    var pendingFallbackURLs: [String: URL] = [:]
 
     /// 物理硬件运存防爆评估拦截服务
     @ObservationIgnored private let hardwareGuard: DeviceHardwareGuard
@@ -188,14 +200,14 @@ public final class GlobalModelManager: TestStateResettable {
 
         // 在测试环境中 DI 容器可能尚未完全就绪，使用可选解析兜底
         // inject_exempt: DI 就绪性检查（Key 返回非可选，测试时未注册会崩溃，故保留 resolveOptional）
-        guard let remoteConfig = ServiceContainer.shared.resolveOptional((any RemoteConfigCapabilities).self) else {
-            Logger.shared.warning("[GlobalModelManager] RemoteConfigCapabilities 未注册，跳过远程清单拉取")
-            return
-        }
+        let remoteConfig = ServiceContainer.shared.resolveOptional((any RemoteConfigCapabilities).self) ?? RemoteConfigService.shared
 
         do {
-            // 1. 静默拉取白名单（支持极致的离线兜底 fallback）
-            self.remoteManifests = try await remoteConfig.fetchLLMManifests()
+            // 1. 静默拉取白名单（支持极致的离线兜底 fallback），并合并本地持久化的 BYOM 自定义模型
+            let fetched = try await remoteConfig.fetchLLMManifests()
+            let customManifests = loadPersistedCustomManifests()
+            let customIds = Set(customManifests.map(\.modelId))
+            self.remoteManifests = customManifests + fetched.filter { !customIds.contains($0.modelId) }
             
             // 2. 扫描本地沙盒文件，对齐下载状态
             refreshLocalModelFiles()
@@ -206,23 +218,28 @@ public final class GlobalModelManager: TestStateResettable {
     
     /// 强制重新加载市场配置及沙盒状态
     public func reload() async {
-        await initializeManager()
+        if remoteManifests.isEmpty {
+            await initializeManager()
+        } else {
+            refreshLocalModelFiles()
+        }
     }
     
     /// 物理扫描本地沙盒中大模型的权重文件，结合 UserDefaults 持久化 Flag 执双重对齐
     public func refreshLocalModelFiles() {
-        let documentDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let modelsDirectory = ModelStorageLocations.directory()
         let currentFlags = downloadedModelIds
-        
+
         for manifest in remoteManifests {
-            syncLocalModelState(for: manifest, directory: documentDirectory, currentFlags: currentFlags)
+            syncLocalModelState(for: manifest, directory: modelsDirectory, currentFlags: currentFlags)
         }
     }
 
-    /// 校验并对齐单个大模型在本地沙盒中的物理状态
+    /// 校验并对齐单个大模型在本地沙盒中的物理状态（兼容 .litertlm / .task / .gguf / .bin）
     private func syncLocalModelState(for manifest: LLMManifest, directory: URL, currentFlags: Set<String>) {
         let modelId = manifest.modelId
-        let fileURL = directory.appendingPathComponent("\(modelId).bin")
+        let fileURL = Self.resolveLocalModelURL(for: modelId, in: directory)
+            ?? directory.appendingPathComponent(modelId + FeatureConstants.ModelSpecConstants.modelBinExtension)
 
         let isFileValid = validateAndAlignDiskFile(manifest: manifest, fileURL: fileURL, currentFlags: currentFlags)
 
@@ -233,184 +250,78 @@ public final class GlobalModelManager: TestStateResettable {
         }
     }
 
-    /// 校验沙盒物理权重文件合法性并执行自愈与坏包清理
+    /// 按优先级定位本地模型文件，保留原始扩展名并兼容存量 `.bin` 文件
+    public static func resolveLocalModelURL(for modelId: String, in directory: URL) -> URL? {
+        let fm = FileManager.default
+        for ext in BYOMConstants.supportedExtensions {
+            let candidate = directory.appendingPathComponent(modelId + ext)
+            if fm.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    /// 校验沙盒物理权重文件合法性并执行自愈与坏包清理（基于魔数探针与权威收据，绝不静默删除用户文件）
     private func validateAndAlignDiskFile(manifest: LLMManifest, fileURL: URL, currentFlags: Set<String>) -> Bool {
         let modelId = manifest.modelId
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             if currentFlags.contains(modelId) {
                 markModelAsRemoved(modelId)
             }
+            ModelReceiptStore.shared.removeReceipt(for: modelId)
             return false
         }
 
-        do {
-            let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
-            let fileSize = (attributes[.size] as? Int64) ?? 0
-            let expectedSize = manifest.fileSizeInBytes
-
-            if fileSize > 0 && (expectedSize <= 0 || fileSize == expectedSize) {
-                modelStorageUsage[modelId] = fileSize
-                markModelAsDownloaded(modelId)
-                if let index = self.remoteManifests.firstIndex(where: { $0.modelId == modelId }), self.remoteManifests[index].fileSizeInBytes == 0 {
-                    self.remoteManifests[index].fileSizeInBytes = fileSize
-                }
-                return true
-            } else {
-                try? FileManager.default.removeItem(at: fileURL)
-                modelStorageUsage.removeValue(forKey: modelId)
-                markModelAsRemoved(modelId)
-                Logger.shared.warning("[GlobalModelManager] 物理清理损坏/大小不匹配的大模型文件: \(modelId) (实际: \(fileSize) B, 期望: \(expectedSize) B)")
-                return false
-            }
-        } catch {
-            Logger.shared.error("[GlobalModelManager] 校验模型权重文件属性失败: \(modelId)，错误: \(error.localizedDescription)")
+        // 1. 魔数格式探针校验：读取头部魔数与结构有效性（O(1) 防残卷与空壳）
+        let probeResult = ModelFormatProbe.shared.inspect(fileURL: fileURL)
+        switch probeResult {
+        case .notFound:
             return false
+        case .corrupted(let reason):
+            // 异常透明标记：绝不静默删除用户文件！保留现场并标记失败状态
+            Logger.shared.warning("[GlobalModelManager] 模型 \(modelId) 探针检测损坏 (\(reason))，透明标记为异常，不执行静默删除")
+            downloadStates[modelId] = .failed(error: L10n.ModelManager.Status.fileCorrupted)
+            return false
+        case .valid(let format):
+            // 2. 权威完成凭证比对 (Receipt Matching)
+            let actualFileSize = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int64) ?? 0
+            if let receipt = ModelReceiptStore.shared.getReceipt(for: modelId) {
+                if actualFileSize == receipt.exactFileSize {
+                    modelStorageUsage[modelId] = actualFileSize
+                    markModelAsDownloaded(modelId)
+                    return true
+                } else {
+                    Logger.shared.warning("[GlobalModelManager] 模型 \(modelId) 物理大小 (\(actualFileSize) B) 与权威收据 (\(receipt.exactFileSize) B) 不匹配，判定为截断损坏")
+                    downloadStates[modelId] = .failed(error: L10n.ModelManager.Status.fileCorrupted)
+                    return false
+                }
+            } else {
+                // 3. 针对存量或预置模型：魔数探针有效，自动补发收据凭证并盖戳
+                let receipt = ModelDownloadReceipt(
+                    modelId: modelId,
+                    exactFileSize: actualFileSize,
+                    completedAt: Date(),
+                    sha256Checksum: nil,
+                    format: format
+                )
+                ModelReceiptStore.shared.saveReceipt(receipt)
+                modelStorageUsage[modelId] = actualFileSize
+                markModelAsDownloaded(modelId)
+                return true
+            }
         }
     }
 
     /// 对齐未完成或无效模型的下载状态
     private func alignIncompleteDownloadState(for modelId: String) {
         let currentState = downloadStates[modelId]
-        let isDownloadingOrActive: Bool
         switch currentState {
-        case .downloading, .paused, .pending, .verifying:
-            isDownloadingOrActive = true
-        default:
-            isDownloadingOrActive = false
-        }
-
-        if !isDownloadingOrActive {
-            downloadStates[modelId] = .failed(error: FeatureConstants.DefaultValue.notDownloaded)
-        }
-    }
-    
-    // MARK: - 后台静默下载管理
-    
-    /// 发起大模型权重文件后台静默下载
-    /// - Parameter manifest: 期望下载的白名单大模型规格元数据
-    public func startDownload(for manifest: LLMManifest) {
-        let isChina = isChinaRegion
-        let primaryURLString: String
-        let fallbackURLString: String?
-
-        if isChina {
-            primaryURLString = manifest.modelscopeURLString ?? manifest.remoteURLString
-            fallbackURLString = manifest.huggingfaceURLString
-            Logger.shared.info("[GlobalModelManager] China region detected, routing download to ModelScope: \(primaryURLString)")
-        } else {
-            primaryURLString = manifest.huggingfaceURLString ?? manifest.remoteURLString
-            fallbackURLString = manifest.modelscopeURLString
-            Logger.shared.info("[GlobalModelManager] Non-China region detected, routing download to HuggingFace: \(primaryURLString)")
-        }
-        
-        guard let url = URL(string: primaryURLString) else { return }
-        let modelId = manifest.modelId
-        
-        // 1. 如果该模型不支持该硬件物理内存 (restricted)，强力拦截，杜绝 OOM 爆内存
-        if evaluateEligibility(for: manifest) == .restricted {
-            Logger.shared.warning("[GlobalModelManager] Model \(modelId) exceeds hardware capacity, restricted.")
+        case .downloading, .paused, .pending, .verifying, .failed:
+            // 保持现有进行中或具体错误状态（如损坏异常），不执行破坏性重置
             return
-        }
-        
-        // 2. 启动后台物理下载与指纹注册（在异步任务中执行，以支持 actor 隔离调用）
-        Task {
-            // registerChecksum 是 actor-isolated，必须 await
-            if let manager = downloadManager as? ModelDownloadManager {
-                await manager.registerChecksum(for: modelId, checksum: manifest.sha256Checksum)
-            }
-            do {
-                try await downloadManager.startDownload(modelId: modelId, remoteURL: url)
-                // 3. 实时观察进度流
-                observeDownloadState(for: modelId)
-            } catch {
-                // 若首选源下载失败且存在备用镜像源（如 HuggingFace 失败自动切换 ModelScope），执行自动容灾重试
-                if let fallback = fallbackURLString, let fallbackURL = URL(string: fallback), fallback != primaryURLString {
-                    Logger.shared.warning("[GlobalModelManager] Primary download failed for \(modelId), automatically falling back to mirror: \(fallback)")
-                    do {
-                        try await downloadManager.startDownload(modelId: modelId, remoteURL: fallbackURL)
-                        observeDownloadState(for: modelId)
-                        return
-                    } catch let fallbackError {
-                        Logger.shared.error("[GlobalModelManager] Fallback download also failed: \(fallbackError.localizedDescription)")
-                    }
-                }
-                downloadStates[modelId] = .failed(error: error.localizedDescription)
-            }
-        }
-    }
-    
-    /// 暂停下载
-    public func pauseDownload(for modelId: String) {
-        Task {
-            try? await downloadManager.pauseDownload(modelId: modelId)
-        }
-    }
-    
-    /// 恢复续传下载
-    public func resumeDownload(for modelId: String) {
-        Task {
-            try? await downloadManager.resumeDownload(modelId: modelId)
-            observeDownloadState(for: modelId)
-        }
-    }
-    
-    /// 取消下载并清理沙盒碎片
-    public func cancelDownload(for modelId: String) {
-        Task {
-            try? await downloadManager.cancelDownload(modelId: modelId)
-            downloadStates[modelId] = .cancelled
-        }
-    }
-    
-    /// 对指定模型启动异步下载状态流的消费订阅
-    private func observeDownloadState(for modelId: String) {
-        // 防止重复订阅产生僵尸 Task，导致状态被旧流覆盖
-        guard !subscribedModelIds.contains(modelId) else { return }
-        subscribedModelIds.insert(modelId)
-        Task {
-            let stream = await downloadManager.observeDownloadState(for: modelId)
-            for await state in stream {
-                // 确保在主线程更新 `@Observable` 响应式状态以驱动 UI 安全重绘
-                await MainActor.run {
-                    self.downloadStates[modelId] = state
-                    // 当握手到真实网络文件大小时，动态更新本地清单中的 fileSizeInBytes
-                    if case .downloading(_, _, _, let totalBytes) = state, totalBytes > 0 {
-                        if let index = self.remoteManifests.firstIndex(where: { $0.modelId == modelId }) {
-                            if self.remoteManifests[index].fileSizeInBytes == 0 || self.remoteManifests[index].fileSizeInBytes != totalBytes {
-                                self.remoteManifests[index].fileSizeInBytes = totalBytes
-                            }
-                        }
-                    }
-                    if case .completed = state {
-                        self.markModelAsDownloaded(modelId)
-                    }
-                    // 终态时立即清理订阅标记，允许后续重新订阅
-                    // 修复：原实现仅在流结束时清理，但 AsyncStream 永不 finish 导致订阅泄漏，
-                    // 用户再次点击下载时被 guard 拦截，状态流不更新，UI 无反馈
-                    switch state {
-                    case .completed, .failed, .cancelled:
-                        self.subscribedModelIds.remove(modelId)
-                    default:
-                        break
-                    }
-                }
-            }
-            // 流结束后清理订阅标记，允许后续重新订阅
-            self.subscribedModelIds.remove(modelId)
-        }
-    }
-
-    /// 重新订阅所有处于活跃下载状态的模型，防止视图重建/Tab 切换后订阅丢失导致状态停滞
-    public func resubscribeActiveDownloads() {
-        for (modelId, state) in downloadStates {
-            switch state {
-            case .downloading, .pending, .verifying:
-                // 清除旧订阅标记以允许重新订阅
-                subscribedModelIds.remove(modelId)
-                observeDownloadState(for: modelId)
-            default:
-                break
-            }
+        default:
+            downloadStates[modelId] = .failed(error: FeatureConstants.DefaultValue.notDownloaded)
         }
     }
     
@@ -425,6 +336,8 @@ public final class GlobalModelManager: TestStateResettable {
         modelCallCounts = [:]
         isLoading = false
         subscribedModelIds = []
+        pendingFallbackURLs = [:]
+        cachedDownloadSourcePreference = nil
     }
 
     // MARK: - TestStateResettable
@@ -441,22 +354,56 @@ public final class GlobalModelManager: TestStateResettable {
         return hardwareGuard.evaluateEligibility(for: manifest)
     }
     
-    /// 判断特定模型是否已下载并在端侧完全就绪
-    /// - Parameter modelId: 模型唯一代号
+    /// 判断特定模型是否已下载并在端侧完全就绪（基于内存状态、魔数探针与权威收据多重核验）
     public func isModelLocalReady(for modelId: String) -> Bool {
         if case .completed = downloadStates[modelId] {
             return true
         }
-        return false
+        let docDir = ModelStorageLocations.directory()
+        guard let fileURL = Self.resolveLocalModelURL(for: modelId, in: docDir) else { return false }
+
+        // 1. 使用魔数格式探针核验证明，杜绝半截残卷或伪造空壳误判为就绪
+        let probe = ModelFormatProbe.shared.inspect(fileURL: fileURL)
+        guard case .valid = probe else { return false }
+
+        // 2. 若存在权威收据，物理文件字节数必须精准对齐凭据
+        let actualFileSize = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int64) ?? 0
+        if let receipt = ModelReceiptStore.shared.getReceipt(for: modelId) {
+            guard actualFileSize == receipt.exactFileSize else {
+                return false
+            }
+        }
+
+        downloadStates[modelId] = .completed(localURL: fileURL)
+        return true
     }
     
     /// 获取已在沙盒就绪的本地大模型物理路径 URL
-    /// - Parameter modelId: 模型唯一代号
     public func getLocalModelURL(for modelId: String) -> URL? {
         if case let .completed(url) = downloadStates[modelId] {
             return url
         }
-        return nil
+        let docDir = ModelStorageLocations.directory()
+        return Self.resolveLocalModelURL(for: modelId, in: docDir)
+    }
+
+    /// 清理指定模型的本地沙盒权重与缓存（用户显式请求时执行物理清理与凭据移除）
+    public func clearModelCache(for modelId: String) {
+        let docDir = ModelStorageLocations.directory()
+        for ext in BYOMConstants.supportedExtensions {
+            let fileURL = docDir.appendingPathComponent(modelId + ext)
+            if FileManager.default.fileExists(atPath: fileURL.path) {
+                try? FileManager.default.removeItem(at: fileURL)
+            }
+        }
+        ModelReceiptStore.shared.removeReceipt(for: modelId)
+        modelStorageUsage.removeValue(forKey: modelId)
+        markModelAsRemoved(modelId)
+        downloadStates[modelId] = .failed(error: FeatureConstants.DefaultValue.notDownloaded)
+        if modelId.hasPrefix(BYOMConstants.customModelPrefix) {
+            removePersistedCustomManifest(modelId: modelId)
+            remoteManifests.removeAll { $0.modelId == modelId }
+        }
     }
     
     // MARK: - 智能端云路由决策 (2.4 契约)

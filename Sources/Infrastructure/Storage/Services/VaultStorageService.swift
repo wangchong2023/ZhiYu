@@ -9,6 +9,7 @@
 //  核心职责：实现 VaultStorage 模块的核心业务逻辑服务。
 //
 import Foundation
+import UFPStorage
 import UFPCore
 
 @MainActor
@@ -21,7 +22,11 @@ struct ExternalPage {
 
 final class VaultStorageService {
 
-    /// 扫描指定文件夹下的所有 Markdown 文件
+    private enum ScanConstants {
+        static let codeFencePrefix: String = "```"
+    }
+
+    /// 扫描指定文件夹下的所有常规 Markdown 文件（过滤同名 `.md` 目录并按路径确定性排序）
     func scan(directory: URL) -> [ExternalPage] {
         var results: [ExternalPage] = []
         let fileManager = FileManager.default
@@ -31,11 +36,13 @@ final class VaultStorageService {
         }
 
         for case let fileURL as URL in enumerator where fileURL.pathExtension.lowercased() == StorageConstants.SourceType.md {
-                if let page = processFile(at: fileURL) {
-                    results.append(page)
-                }
+            let isRegularFile = (try? fileURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false
+            guard isRegularFile else { continue }
+            if let page = processFile(at: fileURL) {
+                results.append(page)
+            }
         }
-        return results
+        return results.sorted { $0.url.path < $1.url.path }
     }
 
     private func processFile(at url: URL) -> ExternalPage? {
@@ -44,7 +51,7 @@ final class VaultStorageService {
             let modificationDate = attributes[.modificationDate] as? Date ?? Date()
             let content = try String(contentsOf: url, encoding: .utf8)
 
-            // 提取标题（优先找 H1，否则用文件名）
+            // 提取标题（优先找正文 H1，否则用文件名）
             let title = extractTitle(from: content) ?? url.deletingPathExtension().lastPathComponent
 
             return ExternalPage(
@@ -59,12 +66,23 @@ final class VaultStorageService {
         }
     }
 
-    private func extractTitle(from content: String) -> String? {
+    /// 提取首个非空 H1 标题：跳过围栏代码块内注释，仅剥离行首 `# ` 前缀以保留标题中的 `C# ` 等字符
+    internal func extractTitle(from content: String) -> String? {
         let lines = content.components(separatedBy: .newlines)
+        var inCodeBlock = false
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix(ScanConstants.codeFencePrefix) {
+                inCodeBlock.toggle()
+                continue
+            }
+            guard !inCodeBlock else { continue }
             if trimmed.hasPrefix(StorageConstants.MarkdownSyntax.hashSpace) {
-                return trimmed.replacingOccurrences(of: StorageConstants.MarkdownSyntax.hashSpace, with: "").trimmingCharacters(in: .whitespaces)
+                let candidate = String(trimmed.dropFirst(StorageConstants.MarkdownSyntax.hashSpace.count))
+                    .trimmingCharacters(in: .whitespaces)
+                if !candidate.isEmpty {
+                    return candidate
+                }
             }
         }
         return nil

@@ -16,7 +16,7 @@
 
 import XCTest
 import UFPCore
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class CarrierAuthStrategyDeepTests: XCTestCase {
@@ -88,7 +88,7 @@ final class CarrierAuthStrategyDeepTests: XCTestCase {
 
         XCTAssertNotNil(credential.extraInfo, "extraInfo 不应为 nil")
         XCTAssertEqual(credential.extraInfo?[extraInfoCarrierTokenKey]?.hasPrefix(mockCarrierTokenPrefix), true)
-        XCTAssertEqual(credential.extraInfo?[extraInfoAppKeyKey], mockAppKeyValue)
+        XCTAssertEqual(credential.extraInfo?[extraInfoAppKeyKey], testAppKey)
         XCTAssertEqual(credential.extraInfo?[extraInfoPrivacyConsentKey], mockPrivacyConsentValue)
     }
 

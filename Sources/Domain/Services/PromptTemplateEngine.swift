@@ -10,19 +10,34 @@
 //
 
 import Foundation
+import ZhiYuDomain
 import CryptoKit
 import UFPCore
 
 /// 动态提示词解析引擎，使用 Actor 隔离保证并发安全
 public actor PromptTemplateEngine: PromptTemplateEngineCapabilities {
 
-    /// 文件名安全清理：需移除的路径分隔符与路径遍历字符集
+    /// 提示词缓存目录常量
+    private enum PromptCacheConstants {
+        static let directoryName = "AgentPrompts"
+    }
+
+    /// 模板插值与路径清洗常量
+    private enum TemplateSyntax {
+        /// 单次扫描占位符正则：`{{key}}`（防二次模板注入与字典遍历非确定性）
+        static let placeholderPattern = #"\{\{([^{}]+)\}\}"#
+        static let keyCaptureGroupIndex = 1
+        static let fallbackFilename = "prompt"
+        static let fallbackVersion = "0"
+    }
+
+    /// 文件名安全清理：需移除的路径分隔符、冒号、点号与控制字符集
     private static let pathInvalidCharacters = CharacterSet(
         charactersIn: SystemConstants.Character.slash
             + SystemConstants.Character.backslash
             + SystemConstants.Character.dot
-            + SystemConstants.Character.dot
-    )
+            + SystemConstants.Character.colon
+    ).union(.controlCharacters).union(.newlines)
 
     /// 网络请求 Session，用于拉取远程外部提示词 Markdown 文本
     private let session: URLSession
@@ -35,31 +50,47 @@ public actor PromptTemplateEngine: PromptTemplateEngineCapabilities {
     public init(session: URLSession = .shared) {
         self.session = session
         
-        // 初始化沙盒缓存目录
-        let paths = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)
-        let cachesDirectory = paths[0]
-        self.cacheDirectoryURL = cachesDirectory.appendingPathComponent("AgentPrompts", isDirectory: true)
-        
-        // 确保缓存目录存在
-        try? FileManager.default.createDirectory(at: self.cacheDirectoryURL, withIntermediateDirectories: true)
+        // 初始化应用缓存目录（Caches 下，系统可随时回收）
+        self.cacheDirectoryURL = ApplicationStorageLocation.cacheDirectory(
+            named: PromptCacheConstants.directoryName
+        )
     }
     
     // MARK: - PromptTemplateEngineCapabilities
     
-    /// 解析并插值替换系统提示词模板中的变量 (非隔离同步方法，无需等待，提供极速响应)
+    /// 解析并插值替换系统提示词模板中的变量 (单次正则扫描，防二次模板注入与非确定性遍历)
     /// - Parameters:
     ///   - template: 提示词模板内容
     ///   - variables: 参数字典
     /// - Returns: 插值后的提示词
     nonisolated public func parse(template: String, with variables: [String: String]) -> String {
-        var result = template
-        
-        // 遍历变量字典，将 {{key}} 替换为 value
-        for (key, value) in variables {
-            let placeholder = "{{\(key)}}"
-            result = result.replacingOccurrences(of: placeholder, with: value)
+        guard !variables.isEmpty,
+              let regex = try? NSRegularExpression(pattern: TemplateSyntax.placeholderPattern, options: []) else {
+            return template
         }
-        
+        let fullNSRange = NSRange(template.startIndex..<template.endIndex, in: template)
+        let matches = regex.matches(in: template, options: [], range: fullNSRange)
+        guard !matches.isEmpty else { return template }
+
+        var result = ""
+        result.reserveCapacity(template.count)
+        var cursor = template.startIndex
+
+        for match in matches {
+            guard let fullRange = Range(match.range, in: template),
+                  let keyRange = Range(match.range(at: TemplateSyntax.keyCaptureGroupIndex), in: template) else {
+                continue
+            }
+            result.append(contentsOf: template[cursor..<fullRange.lowerBound])
+            let key = String(template[keyRange])
+            if let value = variables[key] {
+                result.append(value)
+            } else {
+                result.append(contentsOf: template[fullRange])
+            }
+            cursor = fullRange.upperBound
+        }
+        result.append(contentsOf: template[cursor..<template.endIndex])
         return result
     }
     
@@ -73,9 +104,10 @@ public actor PromptTemplateEngine: PromptTemplateEngineCapabilities {
         
         // 1. 检查是否存在外部托管的 Markdown Prompt
         if let remoteURLString = skill.remotePromptURLString, let url = URL(string: remoteURLString) {
-            // 安全修复：对 skillId 进行路径分隔符过滤，防止路径遍历攻击
+            // 安全修复：对 skillId 与 version 同步执行路径分隔符/穿越过滤，防止路径遍历攻击（保留版本号合法单点号如 1.0.0）
             let safeSkillId = sanitizeFilename(skill.skillId)
-            let cachedFileURL = cacheDirectoryURL.appendingPathComponent("\(safeSkillId)_\(skill.version).md")
+            let safeVersion = sanitizeVersion(skill.version)
+            let cachedFileURL = cacheDirectoryURL.appendingPathComponent("\(safeSkillId)_\(safeVersion).md")
             
             // 2. 尝试从本地缓存读取，命中则使用缓存内容
             if let cachedContent = readCacheIfNeeded(fileURL: cachedFileURL, skill: skill) {
@@ -111,9 +143,25 @@ public actor PromptTemplateEngine: PromptTemplateEngineCapabilities {
         return cachedContent
     }
     
+    /// 允许拉取远程 Prompt 的 URL 协议白名单
+    private static let allowedRemoteSchemes: Set<String> = ["http", "https"]
+
+    /// 校验远程 Prompt URL 协议合法且不指向内网/环回地址（防 SSRF 与 file:// 本地文件读取）
+    internal nonisolated static func isSafeRemotePromptURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(),
+              allowedRemoteSchemes.contains(scheme) else {
+            return false
+        }
+        return SSRFGuard.isSafeURL(url)
+    }
+
     /// 发起静默网络请求拉取远程 Prompt，校验 SHA256 并写入缓存
     /// - Returns: 远程内容（校验通过时），nil 表示拉取失败或校验不通过（降级到本地模板）
     private func fetchRemotePrompt(url: URL, skill: AgentSkill, cachedFileURL: URL) async -> String? {
+        guard Self.isSafeRemotePromptURL(url) else {
+            Logger.shared.warning("[PromptTemplateEngine] \(skill.skillId): 远程 Prompt URL 未通过协议/SSRF 安全校验，降级到本地模板")
+            return nil
+        }
         do {
             var request = URLRequest(url: url)
             request.timeoutInterval = PromptConstants.PromptTemplate.remoteFetchTimeout
@@ -168,14 +216,35 @@ public actor PromptTemplateEngine: PromptTemplateEngineCapabilities {
         }
     }
     
-    /// 对文件名进行安全清理，移除路径分隔符和路径遍历字符
+    /// 对文件名进行安全清理，移除路径分隔符、控制字符与路径遍历字符
     /// - Parameter filename: 原始文件名（可能含 `/`、`\`、`..` 等危险字符）
-    /// - Returns: 清理后的安全文件名（仅保留字母、数字、下划线、连字符）
+    /// - Returns: 清理后的安全文件名
     private nonisolated func sanitizeFilename(_ filename: String) -> String {
         let invalidCharacters = Self.pathInvalidCharacters
-        return filename
+        let cleaned = filename
             .components(separatedBy: invalidCharacters)
             .joined(separator: SystemConstants.Character.underscore)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? TemplateSyntax.fallbackFilename : cleaned
+    }
+
+    /// 对版本号执行路径穿越与控制字符清理：移除 `/`、`\`、`:`、`..` 与前导 `.`，保留合法单点号（如 `1.0.0`）
+    private nonisolated func sanitizeVersion(_ version: String) -> String {
+        let disallowed = CharacterSet.controlCharacters.union(.newlines)
+        let withoutControl = String(String.UnicodeScalarView(version.unicodeScalars.filter { !disallowed.contains($0) }))
+        let doubleDot = SystemConstants.Character.dot + SystemConstants.Character.dot
+        var cleaned = withoutControl
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: SystemConstants.Character.slash, with: SystemConstants.Character.underscore)
+            .replacingOccurrences(of: SystemConstants.Character.backslash, with: SystemConstants.Character.underscore)
+            .replacingOccurrences(of: SystemConstants.Character.colon, with: SystemConstants.Character.underscore)
+        while cleaned.contains(doubleDot) {
+            cleaned = cleaned.replacingOccurrences(of: doubleDot, with: SystemConstants.Character.underscore)
+        }
+        while cleaned.hasPrefix(SystemConstants.Character.dot) {
+            cleaned.removeFirst()
+        }
+        return cleaned.isEmpty ? TemplateSyntax.fallbackVersion : cleaned
     }
 
     /// 计算字符串的 SHA256 十六进制哈希值，用于远程 Prompt 完整性校验

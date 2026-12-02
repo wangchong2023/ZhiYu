@@ -12,7 +12,7 @@ import XCTest
 import UFPCore
 import Dependencies
 import Combine
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 // MARK: - PromptService 补盲测试
 
@@ -170,5 +170,35 @@ final class PromptServiceSupplementTests: XCTestCase {
         testDefaults.set("重新加载的prompt", forKey: "prompt_mindmap")
         service.reload()
         XCTAssertEqual(service.mindmapPrompt, "重新加载的prompt", "reload 应从 UserDefaults 加载已保存值")
+    }
+
+    // MARK: - 缺陷 #312 回归：完整刷新全部内建本地化 Prompt & 拦截空白 Prompt 覆盖默认值
+
+    /// 验证 updateLocalizables 刷新此前遗漏的 queryExpansion/summary/action/infographic/insightQuestions 5 个 Prompt
+    func testUpdateLocalizables_refreshesAllBuiltInPrompts() {
+        service.queryExpansionPrompt = "stale_expansion"
+        service.summaryPrompt = "stale_summary"
+        service.actionPrompt = "stale_action"
+        service.infographicPrompt = "stale_infographic"
+        service.insightQuestionsPrompt = "stale_questions"
+
+        service.updateLocalizables()
+
+        XCTAssertEqual(service.queryExpansionPrompt, L10n.AI.Prompt.queryExpansion)
+        XCTAssertEqual(service.summaryPrompt, L10n.AI.Prompt.Default.summary)
+        XCTAssertEqual(service.actionPrompt, L10n.AI.Prompt.Default.actions)
+        XCTAssertEqual(service.infographicPrompt, L10n.AI.Prompt.Default.infographic)
+        XCTAssertEqual(service.insightQuestionsPrompt, L10n.AI.Prompt.Default.insightQuestions)
+    }
+
+    /// 验证纯空白自定义 Prompt 在 save/reload 时自动回退默认系统指令，不向 LLM 发送空指令
+    func testSaveAndReload_blankCustomPrompt_fallsBackToDefault() {
+        service.mindmapPrompt = "   \n\t  "
+        service.save()
+        XCTAssertNil(testDefaults.string(forKey: "prompt_mindmap"), "空白 Prompt 不得持久化覆盖默认指令")
+
+        testDefaults.set("   ", forKey: "prompt_quiz")
+        service.reload()
+        XCTAssertEqual(service.quizPrompt, L10n.AI.Prompt.Default.quiz, "损坏的空白持久化 Prompt 必须回退默认指令")
     }
 }

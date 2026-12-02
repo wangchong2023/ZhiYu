@@ -85,7 +85,7 @@
    - 视图样式与间距必须统一引用 `DesignSystem` 令牌（如 `DesignSystem.standardPadding`, `DesignSystem.medium`, `DesignSystem.titleFontSize`）。
 
 3. **🏗️ 架构分层 (L0-L3 + SPM) 单向依赖**：
-   - 依赖关系严格自顶向下：L3 应用层 (`ZhiYu App`) → L2 业务功能切片包 (`ZhiYuFeatures`) → L1.5 领域大脑包 (`ZhiYuDomain`) → L1 基础设施包 (`ZhiYuAICore` / `UFPStorage`) → Shared (`UFPDesignSystem`) → L0 底座包 (`UFPCore`)。
+   - 依赖关系严格遵循 DIP 与物理包拓扑：L3 应用层 (`ZhiYu App`) → L2 业务功能切片包 (`ZhiYuFeatures`) → AI 中台适配包 (`ZhiYuAICore`) → L1.5 领域大脑包 (`ZhiYuDomain`) / 通用存储引擎 (`UFPStorage`) → L0 底座包 (`UFPCore`)；UI 共享层 `UFPDesignSystem` → `UFPCore`（`ZhiYuDomain` 保持纯领域契约，不反向依赖具体 AI/存储适配器）。
    - 严禁反向跨层依赖或在领域层导入 UI 框架（`UIKit`/`AppKit`/`SwiftUI`）。
 
 4. **🔢 彻底去魔鬼化数字 / 字符 / 字符串 (No Magic Numbers/Strings)**：
@@ -120,7 +120,7 @@
 ```bash
 # 自动强载环境变量 → 自动 xcodegen → 一键构建对应 Targets
 make ios                  # 构建 iOS App (ZhiYu scheme)
-make mac                  # 构建 macOS Catalyst App (ZhiYuMac scheme)
+make mac                  # 构建 macOS 原生 App (ZhiYuMac scheme)
 make watch                # 构建 watchOS App (ZhiYuWatch scheme)
 make test                 # 运行主 App 全量测试（单元 + UI，实时进度监控 + 超时保护）
 make test-unit            # 仅运行单元测试（排除 UI 测试，约 3 分钟）
@@ -181,8 +181,10 @@ Sources/
 │   ├── ZhiYuApp.swift           # 入口点，场景定义，全局环境注入
 │   ├── AppEnvironment.swift     # L0-L2 初始化顺序编排，所有 Store 单例持有者
 │   ├── ModuleRegistrar.swift    # 模块化 DI 注册（Core/Storage/Domain/App 四模块）
-│   ├── Router.swift             # 全局导航状态管理（NavigationPath + AppRoute 枚举）
-│   ├── ViewFactory.swift        # 按功能域注册 ViewProvider，解耦视图创建
+│   ├── Navigation/              # 全局导航状态管理（NavigationPath + AppRoute 枚举）
+│   │   ├── Router.swift         # 全局导航状态管理（@Observable 单例，NavigationPath + AppRoute）
+│   │   └── ViewFactory.swift    # 按功能域注册 ViewProvider，解耦视图创建
+│   ├── Scenes/                  # 场景根分发与公共注入（AppSceneBuilder / SceneEnvironmentInjection / ContentView）
 │   ├── Store/AppStore.swift     # 全局状态树
 │   └── Environment/             # 平台 AppEnvironmentProtocol 实现
 ├── Core/                        # [L0] ServiceContainer (DI)、协议、工具类、系统能力
@@ -209,6 +211,8 @@ Sources/
 │   ├── UIComponents/            # 通用 UI 组件库（Buttons、Cards、Editors、Overlays 等）
 │   └── Platforms/Adaptor/       # 跨平台适配
 ├── Platforms/                   # 平台特定实现 (iOS / macOS / watchOS)
+│   └── macOS/
+│       └── Scenes/              # macOS 原生场景（MacMainWindow / MacSceneBuilder / MacMenuCommands / MacSettingsView）
 └── Localization/                # 多语言 .xcstrings（含分表，通过 update_localization.py 合并）
 Tests/
 ├── Unit/                        # 单元测试（按架构层级 + 功能域组织）
@@ -224,7 +228,8 @@ Tests/
 │   ├── Localization/            # 本地化测试（L10n 强类型访问验证）
 │   └── Platforms/               # 平台特定测试（Widget、watchOS 等）
 ├── Integration/                 # 集成测试（如 RAGPipelineTests）
-├── UI/                          # UI 测试
+├── UI/                          # iOS UI 测试
+├── UI_Mac/                      # macOS UI 测试（MacBaseUITestCase + MacNativeUITests）
 ├── SnapshotTests/               # 快照测试（使用 pointfreeco/swift-snapshot-testing）
 ├── Boundary/                    # 边界测试
 ├── Performance/                 # 性能测试
@@ -316,16 +321,17 @@ container.register(tagStore, for: TagStore.self)
 ## Targets
 
 - **ZhiYu** — iOS 应用（iPhone/iPad），主 target
-- **ZhiYuMac** — Mac Catalyst 应用
+- **ZhiYuMac** — 原生 macOS 应用
 - **ZhiYuWatch** — 独立 watchOS 应用
 - **ZhiYuWidgets** — iOS Widget 扩展（Live Activities）
 - **ZhiYuTests** — 单元测试 bundle
+- **ZhiYuMacUITests** — macOS UI 测试 bundle（`Tests/UI_Mac/`，MacBaseUITestCase + MacNativeUITests）
 
 ## 外部依赖
 
 - [GRDB](https://github.com/groue/GRDB.swift.git) (~> 6.29) — SQLite + FTS5 数据库
 - [swift-snapshot-testing](https://github.com/pointfreeco/swift-snapshot-testing) (~> 1.17) — 快照测试
-- [GoogleSignIn-iOS](https://github.com/google/GoogleSignIn-iOS.git) (10.0.0, Apache-2.0) — Google 账号登录 SDK（GIDSignIn 拉取 idToken）。本地克隆于 `${OPENSRC_ROOT}/GoogleSignIn-iOS`，经 `Config/opensource_dependencies.yml` 登记、`Config/project.yml.template` 以 path 依赖引入（非远程 GitHub URL）；`Info.plist` 标准键 `GIDClientID` + 反向 URL scheme
+- [AppAuth-iOS](https://github.com/openid/AppAuth-iOS.git) (v3.0.0, Apache-2.0) — Google OIDC 认证 SDK（iOS/macOS 统一，OIDAuthorizationService + PKCE 产出 idToken）。本地克隆于 `${OPENSRC_ROOT}/AppAuth-iOS`，经 `Config/opensource_dependencies.yml` 登记、`Config/project.yml.template` 以 path 依赖引入（非远程 GitHub URL）；`Info.plist` 标准键 `GIDClientID` + 反向 URL scheme（ADR-014 已由 GoogleSignIn 迁移至 AppAuth）
 
 ## 提交规范
 

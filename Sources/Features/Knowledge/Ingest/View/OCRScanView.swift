@@ -65,7 +65,7 @@ struct OCRScanView: View {
                                 title: L10n.Ingest.OCR.confirmAndEdit,
                                 icon: DesignTokens.Icons.squareAndPencil,
                                 action: {
-                                    let imageData = selectedImage?.jpegData(compressionQuality: 0.9)
+                                    let imageData = AppImageBridge.jpegData(from: selectedImage, compressionQuality: 0.9)
                                     onFinish?(targetTitle, recognizedText, imageData)
                                     dismiss()
                                 }
@@ -91,6 +91,7 @@ struct OCRScanView: View {
                 }
                 .sheet(isPresented: $showIconPicker) {
                     IconPickerView(selectedIcon: $targetCustomIcon)
+                        .appDesktopSheetSize(.standard)
                 }
                 .alert(L10n.Ingest.OCR.scanFailed, isPresented: $showOCRError) {
                     Button(L10n.Common.ok, role: .cancel) {}

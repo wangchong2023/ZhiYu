@@ -36,19 +36,37 @@ struct GraphLayoutProcessor {
     ) -> (nodes: [GraphNode], edges: [GraphEdge]) {
         guard !pages.isEmpty else { return ([], []) }
 
-        let canvas = computeCanvasDimensions(canvasSize: canvasSize, nodeCount: pages.count)
-        var nodes = createInitialCircularLayout(pages: pages, canvas: canvas)
-        let edges = createEdges(pages: pages, linkResolver: linkResolver)
+        // 按 page.id 保序去重，防止重复节点 ID 破坏 SwiftUI ForEach 与边索引映射
+        var seenPageIDs = Set<UUID>()
+        let uniquePages = pages.filter { seenPageIDs.insert($0.id).inserted }
 
-        for iteration in 0..<config.iterations {
-            let progress = CGFloat(iteration) / CGFloat(config.iterations)
+        let safeCanvasSize = sanitizedCanvasSize(canvasSize)
+        let canvas = computeCanvasDimensions(canvasSize: safeCanvasSize, nodeCount: uniquePages.count)
+        var nodes = createInitialCircularLayout(pages: uniquePages, canvas: canvas)
+        let edges = createEdges(pages: uniquePages, linkResolver: linkResolver)
+
+        let safeIterations = max(0, config.iterations)
+        for iteration in 0..<safeIterations {
+            let progress = CGFloat(iteration) / CGFloat(safeIterations)
             let temperature = GraphConstants.Layout.temperatureBaseline - progress * GraphConstants.Layout.temperatureDecayFactor
             applyForces(nodes: &nodes, edges: edges, canvasWidth: canvas.width, canvasHeight: canvas.height, config: config, temperature: temperature)
         }
 
         applyLinkCounts(nodes: &nodes, edges: edges)
-        centerGraph(nodes: &nodes, canvasSize: canvasSize)
+        resolveLabelOverlaps(nodes: &nodes)
+        centerGraph(nodes: &nodes, canvasSize: safeCanvasSize)
         return (nodes, edges)
+    }
+
+    /// 清洗非法画布尺寸（零、负值或非有限浮点回退至安全正边长，防止全图坐标坍缩或 NaN 污染）
+    private static func sanitizedCanvasSize(_ canvasSize: CGSize) -> CGSize {
+        let safeWidth = (canvasSize.width.isFinite && canvasSize.width > 0)
+            ? canvasSize.width
+            : GraphConstants.Layout.fallbackCanvasDimension
+        let safeHeight = (canvasSize.height.isFinite && canvasSize.height > 0)
+            ? canvasSize.height
+            : GraphConstants.Layout.fallbackCanvasDimension
+        return CGSize(width: safeWidth, height: safeHeight)
     }
 
     private struct CanvasDimensions {
@@ -128,6 +146,61 @@ struct GraphLayoutProcessor {
         }
     }
 
+    // MARK: - 节点与标签矩形包络防重叠 (AABB Overlap Removal)
+
+    /// 估算单个节点（图标 + 下方标题标签）的半宽与半高，供布局消重与单测复用。
+    static func estimatedLabelHalfExtents(for title: String) -> (halfWidth: CGFloat, halfHeight: CGFloat) {
+        var rawWidth: CGFloat = 0
+        for scalar in title.unicodeScalars {
+            rawWidth += scalar.value <= GraphConstants.LabelCollision.asciiScalarUpperBound
+                ? GraphConstants.LabelCollision.asciiCharWidth
+                : GraphConstants.LabelCollision.wideCharWidth
+        }
+        let clampedLabelWidth = min(
+            GraphConstants.LabelCollision.maxLabelWidth,
+            max(GraphConstants.LabelCollision.minLabelWidth, rawWidth)
+        )
+        let totalWidth = clampedLabelWidth + GraphConstants.LabelCollision.horizontalPadding
+        return (totalWidth / 2, GraphConstants.LabelCollision.nodeBoxHeight / 2)
+    }
+
+    /// 对力导向收敛后的节点执行迭代式 AABB 矩形消重，彻底消除节点图标与文字标签的重叠。
+    private static func resolveLabelOverlaps(nodes: inout [GraphNode]) {
+        let count = nodes.count
+        guard count > 1, count <= GraphConstants.LabelCollision.maxOverlapRemovalNodes else { return }
+
+        let extents = nodes.map { estimatedLabelHalfExtents(for: $0.title) }
+        let push = GraphConstants.LabelCollision.pushFactor
+        let epsilon = GraphConstants.LabelCollision.overlapEpsilon
+
+        for _ in 0..<GraphConstants.LabelCollision.maxIterations {
+            var moved = false
+            for i in 0..<(count - 1) {
+                for j in (i + 1)..<count {
+                    let dx = nodes[j].position.x - nodes[i].position.x
+                    let dy = nodes[j].position.y - nodes[i].position.y
+                    let overlapX = (extents[i].halfWidth + extents[j].halfWidth) - abs(dx)
+                    let overlapY = (extents[i].halfHeight + extents[j].halfHeight) - abs(dy)
+                    guard overlapX > epsilon, overlapY > epsilon else { continue }
+
+                    moved = true
+                    if overlapX < overlapY {
+                        let sign: CGFloat = dx >= 0 ? 1 : -1
+                        let shift = max(overlapX * push, GraphConstants.LabelCollision.coincidentNudge)
+                        nodes[i].position.x -= sign * shift
+                        nodes[j].position.x += sign * shift
+                    } else {
+                        let sign: CGFloat = dy >= 0 ? 1 : -1
+                        let shift = max(overlapY * push, GraphConstants.LabelCollision.coincidentNudge)
+                        nodes[i].position.y -= sign * shift
+                        nodes[j].position.y += sign * shift
+                    }
+                }
+            }
+            if !moved { break }
+        }
+    }
+
     /// 单次力迭代。
     static func applyForces(
         nodes: inout [GraphNode],
@@ -177,13 +250,13 @@ struct GraphLayoutProcessor {
         var grid: [Int: [Int]] = [:]
 
         for i in nodes.indices {
-            let key = gridKey(for: nodes[i].position, gridSize: gridSize)
+            guard let (gx, gy) = gridCoordinates(for: nodes[i].position, gridSize: gridSize) else { continue }
+            let key = (gx << GraphConstants.Layout.gridHashShift) | (gy & GraphConstants.Layout.gridHashMask)
             grid[key, default: []].append(i)
         }
 
         for i in nodes.indices {
-            let gx = Int(nodes[i].position.x / gridSize)
-            let gy = Int(nodes[i].position.y / gridSize)
+            guard let (gx, gy) = gridCoordinates(for: nodes[i].position, gridSize: gridSize) else { continue }
 
             for ox in -1...1 {
                 for oy in -1...1 {
@@ -206,7 +279,10 @@ struct GraphLayoutProcessor {
 
     /// 计算节点间的吸引力（边）
     private static func computeAttractionForces(nodes: [GraphNode], edges: [GraphEdge], forces: inout [CGPoint], config: Config) {
-        let nodeIndexMap = Dictionary(uniqueKeysWithValues: nodes.enumerated().map { ($0.element.id, $0.offset) })
+        let nodeIndexMap = Dictionary(
+            nodes.enumerated().map { ($0.element.id, $0.offset) },
+            uniquingKeysWith: { first, _ in first }
+        )
 
         for edge in edges {
             guard let i = nodeIndexMap[edge.source], let j = nodeIndexMap[edge.target] else { continue }
@@ -219,10 +295,12 @@ struct GraphLayoutProcessor {
         }
     }
 
-    /// 对节点 i 与 j 施加对称力（i 累加 +fx/+fy，j 累加 -fx/-fy），消除排斥力与吸引力计算间的样板重复。
+    /// 对节点 i 与 j 施加对称力（i 累加 +fx/+fy，j 累加 -fx/-fy），内置 dist > 0 与有限性守卫防除零 NaN。
     private static func applySymmetricForce(dx: CGFloat, dy: CGFloat, dist: CGFloat, force: CGFloat, i: Int, j: Int, forces: inout [CGPoint]) {
+        guard dist.isFinite, dist > 0, force.isFinite else { return }
         let fx = (dx / dist) * force
         let fy = (dy / dist) * force
+        guard fx.isFinite, fy.isFinite else { return }
         forces[i].x += fx
         forces[i].y += fy
         forces[j].x -= fx
@@ -245,11 +323,13 @@ struct GraphLayoutProcessor {
         return NodeDelta(dx: dx, dy: dy, distSq: distSq, dist: sqrt(distSq))
     }
 
-    /// 根据节点坐标计算空间网格哈希键，消除 buildGrid / 遍历两处重复的 gx/gy/gridHashShift 样板。
-    private static func gridKey(for position: CGPoint, gridSize: CGFloat) -> Int {
-        let gx = Int(position.x / gridSize)
-        let gy = Int(position.y / gridSize)
-        return (gx << GraphConstants.Layout.gridHashShift) | (gy & GraphConstants.Layout.gridHashMask)
+    /// 安全计算空间网格整型坐标，过滤非有限浮点避免 Int(NaN/Inf) 致命崩溃
+    private static func gridCoordinates(for position: CGPoint, gridSize: CGFloat) -> (Int, Int)? {
+        guard gridSize.isFinite, gridSize > 0, position.x.isFinite, position.y.isFinite else { return nil }
+        let rawX = position.x / gridSize
+        let rawY = position.y / gridSize
+        guard rawX.isFinite, rawY.isFinite else { return nil }
+        return (Int(rawX), Int(rawY))
     }
 
     /// 计算中心向心力与社区聚合力
@@ -300,13 +380,25 @@ struct GraphLayoutProcessor {
         temperature: CGFloat,
         config: Config
     ) {
-        let effectiveDamping = config.damping * temperature
-        for i in nodes.indices {
-            nodes[i].position.x += forces[i].x * effectiveDamping
-            nodes[i].position.y += forces[i].y * effectiveDamping
+        let safeWidth = (canvasWidth.isFinite && canvasWidth > 0)
+            ? canvasWidth
+            : GraphConstants.Layout.fallbackCanvasDimension
+        let safeHeight = (canvasHeight.isFinite && canvasHeight > 0)
+            ? canvasHeight
+            : GraphConstants.Layout.fallbackCanvasDimension
+        let safePaddingX = min(max(0, config.padding), safeWidth / 2)
+        let safePaddingY = min(max(0, config.padding), safeHeight / 2)
+        let rawDamping = config.damping * temperature
+        let effectiveDamping = rawDamping.isFinite ? rawDamping : 0
 
-            nodes[i].position.x = max(config.padding, min(canvasWidth - config.padding, nodes[i].position.x))
-            nodes[i].position.y = max(config.padding, min(canvasHeight - config.padding, nodes[i].position.y))
+        for i in nodes.indices {
+            let baseX = nodes[i].position.x.isFinite ? nodes[i].position.x : safeWidth / 2
+            let baseY = nodes[i].position.y.isFinite ? nodes[i].position.y : safeHeight / 2
+            let deltaX = forces[i].x.isFinite ? forces[i].x * effectiveDamping : 0
+            let deltaY = forces[i].y.isFinite ? forces[i].y * effectiveDamping : 0
+
+            nodes[i].position.x = max(safePaddingX, min(safeWidth - safePaddingX, baseX + deltaX))
+            nodes[i].position.y = max(safePaddingY, min(safeHeight - safePaddingY, baseY + deltaY))
         }
     }
 }

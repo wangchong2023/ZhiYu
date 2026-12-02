@@ -184,7 +184,7 @@ public enum AISynthesisServiceKey: DependencyKey {
 }
 
 /// 无操作 AI 知识综合服务（测试/预览占位，DI 未就绪时降级）
-public final class NoOpAISynthesisService: AISynthesisServiceProtocol, @unchecked Sendable {
+public final class NoOpAISynthesisService: AISynthesisServiceProtocol, Sendable {
     public init() {}
     public func summarize(content: String) async throws -> String { "" }
     public func generateMindMap(content: String) async throws -> String { "" }
@@ -286,9 +286,11 @@ public protocol VaultBadgeInteractionPolicyProtocol: Sendable {
 }
 
 /// 生产环境默认笔记本标识交互策略
+/// macOS 统一工具栏内原生 Menu 存在无法点击展开的问题，统一改为直通按钮：
+/// 点击徽章直接返回工作台选择笔记本。
 public struct DefaultVaultBadgeInteractionPolicy: VaultBadgeInteractionPolicyProtocol {
     public init() {}
-    public var isDirectButton: Bool { false }
+    public var isDirectButton: Bool { true }
 }
 
 /// VaultBadgeInteractionPolicyProtocol 的 DependencyKey

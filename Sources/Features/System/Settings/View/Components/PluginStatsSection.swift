@@ -56,7 +56,7 @@ struct PluginStatsSection: View {
                             Chart(sortedUsage, id: \.key) { id, usage in
                                 SectorMark(
                                     angle: .value("Time", usage.totalExecutionTime),
-                                    innerRadius: .ratio(0.65),
+                                    innerRadius: .ratio(FeatureConstants.TaskCenterLayout.donutInnerRadiusRatio),
                                     angularInset: DesignTokens.Spacing.atomic
                                 )
                                 .foregroundStyle(by: .value("Plugin", displayName(for: id)))
@@ -168,8 +168,8 @@ struct PluginStatsSection: View {
     private func pluginIconView(for pluginID: String) -> some View {
         if let iconURL = registry.iconURL(for: pluginID),
            let data = try? Data(contentsOf: iconURL),
-           let uiImage = UIImage(data: data) {
-            Image(uiImage: uiImage)
+           let appImage = AppImage(data: data) {
+            Image(appImage: appImage)
                 .resizable()
                 .scaledToFit()
                 .frame(width: DesignTokens.IconSize.large, height: DesignTokens.IconSize.large)

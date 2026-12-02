@@ -9,21 +9,30 @@
 //
 
 import Foundation
+import os
+import ZhiYuDomain
+import UFPCore
 import Combine
 
 /// C 端集中式能力门禁与配额管理者 (Domain Layer L1.5)
 public final class FeatureGateManager: @unchecked Sendable {
 
-    public static let shared = FeatureGateManager()
+    private static let defaultInstance = FeatureGateManager()
+
+    /// 应用组装层可以注入独立的配额策略实例，默认策略始终禁用游客访问。
+    public static var shared: FeatureGateManager {
+        // inject_exempt: 应用级领域策略覆盖，未注入时使用严格默认实例
+        ServiceContainer.shared.resolveOptional(FeatureGateManager.self) ?? defaultInstance
+    }
 
     private let cacheKey = "zhiyu_cached_plan_quotas"
     private let userDefaults: UserDefaults
+    private let lock = OSAllocatedUnfairLock()
+    private var _activeQuotas: PlanQuotasVo?
 
-    /// 当前已激活的配额能力订阅
-    public private(set) var activeQuotas: PlanQuotasVo? {
-        didSet {
-            notifyQuotasChanged()
-        }
+    /// 当前已激活的配额能力订阅（受锁保护，确保多线程并发读写安全）
+    public var activeQuotas: PlanQuotasVo? {
+        lock.withLock { _activeQuotas }
     }
 
     /// 变化通知 Publisher
@@ -31,33 +40,36 @@ public final class FeatureGateManager: @unchecked Sendable {
 
     // MARK: - 生产环境游客模式红线 (Guest Mode Guard)
 
-    /// 正式上线环境开关：生产环境部署时必须置为 false 禁用匿名游客访问
-    #if DEBUG
-    public static let isGuestModeAllowed: Bool = true // 测试期临时允许
-    #else
-    public static let isGuestModeAllowed: Bool = false // 正式上线红线：禁用匿名游客
-    #endif
+    /// 游客访问默认禁用，所有构建配置遵循同一权限规则
+    private let allowsGuestAccess: Bool
 
     // MARK: - Initializer
 
-    public init(userDefaults: UserDefaults = .standard) {
+    public init(userDefaults: UserDefaults = .standard, allowsGuestAccess: Bool = false) {
+        self.allowsGuestAccess = allowsGuestAccess
         self.userDefaults = userDefaults
         // 冷启动时优先从本地持久化缓存恢复上次联网成功拉取的套餐 (Cache-First)
-        self.activeQuotas = loadCachedQuotas()
+        self._activeQuotas = Self.loadCachedQuotas(from: userDefaults, cacheKey: cacheKey)
     }
 
     // MARK: - Quotas Sync & Update
 
     /// 联网同步成功后更新配额并刷入本地持久化缓存
     public func updateActiveQuotas(_ newQuotas: PlanQuotasVo) {
-        self.activeQuotas = newQuotas
-        saveQuotasToCache(newQuotas)
+        lock.withLock {
+            self._activeQuotas = newQuotas
+            saveQuotasToCache(newQuotas)
+        }
+        quotasSubject.send(newQuotas)
     }
 
     /// 清空配额缓存 (如用户登出)
     public func clearQuotasCache() {
-        self.activeQuotas = nil
-        userDefaults.removeObject(forKey: cacheKey)
+        lock.withLock {
+            self._activeQuotas = nil
+            userDefaults.removeObject(forKey: cacheKey)
+        }
+        quotasSubject.send(nil)
     }
 
     // MARK: - Offline Fallback Baseline Strategy
@@ -71,7 +83,7 @@ public final class FeatureGateManager: @unchecked Sendable {
             return cached
         }
         // 正式环境禁用游客模式时，无登录缓存则返回 nil 拦截跳转登录页
-        guard Self.isGuestModeAllowed else { return nil }
+        guard allowsGuestAccess else { return nil }
         return Self.offlineColdStartQuotas
     }
 
@@ -89,21 +101,24 @@ public final class FeatureGateManager: @unchecked Sendable {
         return quotas[keyPath: keyPath]
     }
 
-    /// 校验当前是否超出某项数字上限
+    /// 校验当前是否超出某项数字上限（对负使用量下限钳位为 0，杜绝负数绕过 limit == 0 门禁）
     public func isQuotaExceeded(_ keyPath: KeyPath<PlanQuotasVo, Int>, currentUsage: Int) -> Bool {
         let limit = getQuotaLimit(keyPath)
         if limit == -1 { return false } // -1 表示无限，绝不超限
-        return currentUsage >= limit
+        let normalizedUsage = max(0, currentUsage)
+        return normalizedUsage >= limit
     }
 
     // MARK: - Private Persistence Helpers
 
-    private func loadCachedQuotas() -> PlanQuotasVo? {
+    private static func loadCachedQuotas(from userDefaults: UserDefaults, cacheKey: String) -> PlanQuotasVo? {
         guard let data = userDefaults.data(forKey: cacheKey) else { return nil }
         do {
             let decoder = JSONDecoder()
             return try decoder.decode(PlanQuotasVo.self, from: data)
         } catch {
+            // 清理损坏的缓存载荷，避免每次冷启动重复触发解码失败
+            userDefaults.removeObject(forKey: cacheKey)
             return nil
         }
     }
@@ -116,9 +131,5 @@ public final class FeatureGateManager: @unchecked Sendable {
         } catch {
             // Log encoding failure
         }
-    }
-
-    private func notifyQuotasChanged() {
-        quotasSubject.send(activeQuotas)
     }
 }

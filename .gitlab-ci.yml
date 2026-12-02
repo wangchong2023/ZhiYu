@@ -21,6 +21,7 @@
 
 stages:
   - prepare
+  - fast-gate
   - analyze
   - build
   - test
@@ -54,6 +55,21 @@ build-prepare:
       - ZhiYu.xcodeproj/
       - Config/.env.local
     expire_in: 1 hour
+
+# ════════════════════════════════════════════════════════════
+# fast-gate — 本地 6 大 SPM 模块极速单测套件 (15s 熔断守门)
+# ════════════════════════════════════════════════════════════
+
+fast-spm-test:
+  stage: fast-gate
+  needs: [build-prepare]
+  dependencies: [build-prepare]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH =~ /^(main|develop|release\/.*)$/'
+  script:
+    - echo "===> 运行全量 6 大 SPM 本地包极速单测套件 (15s 熔断守门)"
+    - make test-spm-all
 
 # ════════════════════════════════════════════════════════════
 # analyze — 静态代码分析 + Swift 编译告警门禁（39 项并行检查）
@@ -94,7 +110,7 @@ plugin-validation:
 
 build-ios:
   stage: build
-  needs: [build-prepare, static-analysis]
+  needs: [build-prepare, static-analysis, fast-spm-test]
   dependencies: [build-prepare]
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -136,15 +152,10 @@ test-and-coverage:
     - if: '$CI_COMMIT_BRANCH =~ /^(main|develop|release\/.*)$/'
   script:
     - export PATH="/opt/homebrew/opt/ruby/bin:/opt/homebrew/lib/ruby/gems/4.0.0/bin:$PATH"
-    - bash Tools/CI/run-test-with-coverage.sh
-    - echo "===> 运行 xccov 本地覆盖率报告（门禁暂时关闭，待覆盖率达标后恢复）"
-    - python3 Tools/CI/check_xccov_coverage.py --xml build/coverage/sonarqube-generic-coverage.xml --report-only
-  coverage: '/Coverage: \d+\.\d+%/'
-  artifacts:
-    when: always
-    paths:
-      - build/coverage/
-    expire_in: 7 days
+    - bash Tools/CI/run-test-unit.sh --ci
+  # 覆盖率关闭（根因修复）：-enableCodeCoverage 的覆盖率 instrumentation 触发 XCTest @MainActor 主线程假死，
+  # 导致 @MainActor 测试类在 CI 稳定挂起（本地同条件复现均通过，属 CI 环境问题；覆盖率门禁当前关闭）。
+  # 故 test 阶段仅执行单元测试（跳过 run-test-with-coverage.sh 的覆盖率门禁与产物导出），以根除假死。
 
 # ════════════════════════════════════════════════════════════
 # sonar — SonarQube 代码质量分析（Tools 脚本 Python/Shell/YAML）+ Quality Gate

@@ -42,10 +42,12 @@
 	<string>public.app-category.productivity</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>27.0</string>
+	<key>LSMultipleInstancesProhibited</key>
+	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>ZhiYu needs camera access to scan document text (OCR).</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>We need Face ID to protect your private knowledge vault.</string>
+	<string>ZhiYu needs Face ID to protect your privacy vault.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 ZhiYu. All rights reserved.</string>
 	<key>NSMicrophoneUsageDescription</key>
@@ -60,21 +62,5 @@
 	<string>ZhiYu needs speech recognition to transcribe your voice notes.</string>
 	<key>NSSpotlightUsageDescription</key>
 	<string>ZhiYu will index your knowledge vault so you can find pages directly via system search.</string>
-	<key>NSSupportsLiveActivities</key>
-	<true/>
-	<key>UIApplicationSceneManifest</key>
-	<dict>
-		<key>UIApplicationSupportsIndirectInputEvents</key>
-		<true/>
-		<key>UIApplicationSupportsMultipleScenes</key>
-		<true/>
-	</dict>
-	<key>UILaunchScreen</key>
-	<dict>
-		<key>UIColorName</key>
-		<string>LaunchBackground</string>
-	</dict>
-	<key>UIUserInterfaceStyle</key>
-	<string>Automatic</string>
 </dict>
 </plist>

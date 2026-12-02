@@ -8,7 +8,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 // MARK: - LLMUtils 单元测试
 
@@ -180,14 +180,14 @@ final class LLMUtilsDomainTests: XCTestCase {
         XCTAssertEqual(LLMUtils.extractContent(from: response), "Hello world")
     }
 
-    /// 验证从推理模型响应提取 reasoning_content（DeepSeek v4 Pro）
+    /// 验证推理过程不能作为最终答案。
     func testExtractContentReasoningModel() {
         let response: [String: Any] = [
             "choices": [
                 ["message": ["reasoning_content": "推理结果"]]
             ]
         ]
-        XCTAssertEqual(LLMUtils.extractContent(from: response), "推理结果")
+        XCTAssertNil(LLMUtils.extractContent(from: response))
     }
 
     /// 验证 content 优先于 reasoning_content

@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class FeatureGateManagerTests: XCTestCase {
 
@@ -63,17 +63,23 @@ final class FeatureGateManagerTests: XCTestCase {
     }
 
     func testOfflineFallbackToColdStartBaseline() throws {
-        let gateManager = try XCTUnwrap(sut)
-        gateManager.clearQuotasCache()
-        
-        // 无缓存时应当生效冷启动基线 (Free)
-        XCTAssertTrue(gateManager.isFeatureEnabled(\.customLocalLlmEnabled))
-        XCTAssertTrue(gateManager.isFeatureEnabled(\.adFreeEnabled))
-        XCTAssertFalse(gateManager.isFeatureEnabled(\.cloudLlmModelsEnabled))
-        XCTAssertFalse(gateManager.isFeatureEnabled(\.vectorSearchEnabled))
+        let defaults = try XCTUnwrap(testUserDefaults)
+        // 默认禁用游客访问（allowsGuestAccess = false）：无缓存时应 fail-closed 拦截
+        let strictGate = try XCTUnwrap(sut)
+        strictGate.clearQuotasCache()
+        XCTAssertFalse(strictGate.isFeatureEnabled(\.customLocalLlmEnabled))
+        XCTAssertEqual(strictGate.getQuotaLimit(\.maxKnowledgePages), 0)
 
-        XCTAssertEqual(gateManager.getQuotaLimit(\.maxKnowledgePages), 1000)
-        XCTAssertEqual(gateManager.getQuotaLimit(\.maxVaultsCount), 4)
+        // 显式开启游客回退（allowsGuestAccess = true）：无缓存时应生效冷启动 Free 保底基线
+        let guestGate = FeatureGateManager(userDefaults: defaults, allowsGuestAccess: true)
+        guestGate.clearQuotasCache()
+        XCTAssertTrue(guestGate.isFeatureEnabled(\.customLocalLlmEnabled))
+        XCTAssertTrue(guestGate.isFeatureEnabled(\.adFreeEnabled))
+        XCTAssertFalse(guestGate.isFeatureEnabled(\.cloudLlmModelsEnabled))
+        XCTAssertFalse(guestGate.isFeatureEnabled(\.vectorSearchEnabled))
+
+        XCTAssertEqual(guestGate.getQuotaLimit(\.maxKnowledgePages), 1000)
+        XCTAssertEqual(guestGate.getQuotaLimit(\.maxVaultsCount), 4)
     }
 
     func testCacheFirstPreservesProPlanOffline() throws {
@@ -92,5 +98,20 @@ final class FeatureGateManagerTests: XCTestCase {
         XCTAssertEqual(sut2.getQuotaLimit(\.maxKnowledgePages), 50000)
         XCTAssertEqual(sut2.getQuotaLimit(\.dailyAiMessages), -1)
         XCTAssertFalse(sut2.isQuotaExceeded(\.maxKnowledgePages, currentUsage: 49999))
+    }
+
+    // MARK: - 缺陷 #361 回归：负数 currentUsage 不得绕过 limit == 0 门禁，损坏缓存自动清理
+
+    func testIsQuotaExceeded_negativeUsageCannotBypassZeroLimitAndCorruptedCacheCleared() throws {
+        let defaults = try XCTUnwrap(testUserDefaults)
+        defaults.set(Data("corrupted-json".utf8), forKey: "zhiyu_cached_plan_quotas")
+
+        let strictGate = FeatureGateManager(userDefaults: defaults, allowsGuestAccess: false)
+        XCTAssertNil(strictGate.activeQuotas, "损坏的缓存 JSON 应回退 nil")
+        XCTAssertNil(defaults.data(forKey: "zhiyu_cached_plan_quotas"), "损坏的缓存 JSON 应被自动清理")
+        XCTAssertTrue(
+            strictGate.isQuotaExceeded(\.maxKnowledgePages, currentUsage: -1),
+            "limit == 0 时负数使用量绝不得绕过配额门禁"
+        )
     }
 }

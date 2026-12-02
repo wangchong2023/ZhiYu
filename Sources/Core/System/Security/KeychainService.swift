@@ -23,40 +23,68 @@ class KeychainService: @unchecked Sendable {
         ServiceContainer.shared.resolveOptional(KeychainService.self) ?? _defaultShared
     }
     /// Keychain 服务标识符
-    private let serviceName = "com.zhiyu.keychain"
+    private let serviceName: String
+    /// 缺失 keychain entitlement 时的独立隔离套件存储（避免直接访问 UserDefaults.standard）
+    private let fallbackDefaults: UserDefaults
 
-    /// 键值存储抽象，用于 Keychain entitlements 缺失时的 DEBUG 降级回退。
-    /// 使用 resolveOptional 优雅降级：DI 容器未就绪时返回 nil，避免启动/测试崩溃。
-    @Inject private var keyStore: (any KeyStoreProtocol)? // inject_exempt: @Inject 存量（Keychain 降级回退）
+    private enum Namespace {
+        static let production = "com.zhiyu.keychain"
+        static let fallbackPrefix = "com.zhiyu.keychain.fallback."
+        static let fallbackSuiteSuffix = ".fallback"
+    }
 
-    init() {}
+    /// 保持既有正式命名空间，独立应用可通过构造参数隔离凭据。
+    init(serviceName: String? = nil) {
+        let resolvedName = serviceName ?? Namespace.production
+        self.serviceName = resolvedName
+        self.fallbackDefaults = UserDefaults(suiteName: resolvedName + Namespace.fallbackSuiteSuffix) ?? UserDefaults()
+    }
+
+    /// 本地无签名 / 缺失 keychain-access-groups entitlement 时的回退存储键
+    private func fallbackKey(for key: String) -> String {
+        "\(Namespace.fallbackPrefix)\(serviceName).\(key)"
+    }
+
+    /// 归一化并校验 Keychain 键名非空（防止空键误操作或污染回退存储）
+    private func normalizedKey(_ key: String) -> String? {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
 
     /// 存储敏感数据
     /// - Parameters:
     ///   - key: 键名
     ///   - value: 要存储的字符串
     func store(key: String, value: String) throws {
-        Logger.shared.debug("[KeychainService] store() called for key: \(key)")
+        guard let safeKey = normalizedKey(key) else {
+            throw KeychainError.invalidKey
+        }
+        Logger.shared.debug("[KeychainService] store() called for key: \(safeKey)")
         guard let data = value.data(using: .utf8) else {
             throw KeychainError.encodingFailed
         }
-        // 先删除旧项
-        try? delete(key: key)
 
-        let query = KeychainQueryHelper.baseQuery(serviceName: serviceName, key: key).merging([
+        // 不预先 delete 旧项，避免后续写入失败时永久丢失原有凭据；依赖 SecItemAdd + errSecDuplicateItem 原子覆盖
+        let baseQuery = KeychainQueryHelper.baseQuery(serviceName: serviceName, key: safeKey)
+        let extra: [String: Any] = [
             kSecValueData as String: data,
             // VULN-012 修复：改用 WhenUnlockedThisDeviceOnly，禁止 iCloud/itunes 备份提取
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        ]) { _, new in new }
-        let status = SecItemAdd(query as CFDictionary, nil)
+        ]
+        let query = baseQuery.merging(extra) { _, new in new }
+        var status = SecItemAdd(query as CFDictionary, nil)
+        // 并发写入场景下若另一线程恰好在 delete 与 add 之间完成了插入，原子降级为 SecItemUpdate 覆盖更新
+        if status == errSecDuplicateItem {
+            status = SecItemUpdate(baseQuery as CFDictionary, extra as CFDictionary)
+        }
+        // 无签名本地调试/测试宿主缺失 keychain-access-groups entitlement 时，
+        // 避免回退到传统登录钥匙串触发反复弹窗，改用本地隔离回退存储。
+        if status == errSecMissingEntitlement {
+            fallbackDefaults.set(value, forKey: fallbackKey(for: safeKey))
+            return
+        }
         guard status == errSecSuccess else {
-            if status == errSecMissingEntitlement {
-                #if DEBUG && !os(watchOS)
-                runOnMainSync { keyStore?.set(value, forKey: key) }
-                return
-                #endif
-            }
-            Logger.shared.error(" [KeychainService]  (\(key)): \(status)")
+            Logger.shared.error(" [KeychainService]  (\(safeKey)): \(status)")
             throw KeychainError.storeFailed(status)
         }
     }
@@ -65,13 +93,21 @@ class KeychainService: @unchecked Sendable {
     /// - Parameter key: 键名
     /// - Returns: 存储的字符串，不存在则返回 nil
     func retrieve(key: String) throws -> String? {
-        let query = KeychainQueryHelper.baseQuery(serviceName: serviceName, key: key).merging([
+        guard let safeKey = normalizedKey(key) else {
+            return nil
+        }
+        let extra: [String: Any] = [
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
-        ]) { _, new in new }
+        ]
+        let query = KeychainQueryHelper.baseQuery(serviceName: serviceName, key: safeKey)
+            .merging(extra) { _, new in new }
 
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecMissingEntitlement {
+            return fallbackDefaults.string(forKey: fallbackKey(for: safeKey))
+        }
 
         switch status {
         case errSecSuccess:
@@ -82,15 +118,6 @@ class KeychainService: @unchecked Sendable {
         case errSecItemNotFound:
             return nil
         default:
-            if status == errSecMissingEntitlement {
-                #if DEBUG && !os(watchOS)
-                if let val = runOnMainSync({ keyStore?.string(forKey: key) }) {
-                    return val
-                }
-                // keyStore 中也不存在该 key，降级返回 nil（表示"不存在"）
-                return nil
-                #endif
-            }
             throw KeychainError.retrieveFailed(status)
         }
     }
@@ -98,22 +125,23 @@ class KeychainService: @unchecked Sendable {
     /// 删除敏感数据
     /// - Parameter key: 键名
     func delete(key: String) throws {
-        let query = KeychainQueryHelper.baseQuery(serviceName: serviceName, key: key)
+        guard let safeKey = normalizedKey(key) else {
+            throw KeychainError.invalidKey
+        }
+        let query = KeychainQueryHelper.baseQuery(serviceName: serviceName, key: safeKey)
         let status = SecItemDelete(query as CFDictionary)
-        #if DEBUG && !os(watchOS)
-        // 在 DEBUG 模式下，无论 Keychain 删除结果如何，都同步清理 KeyStore 回退缓存
-        runOnMainSync { keyStore?.removeObject(forKey: key) }
-        #endif
+        if status == errSecMissingEntitlement {
+            fallbackDefaults.removeObject(forKey: fallbackKey(for: safeKey))
+            return
+        }
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            if status == errSecMissingEntitlement {
-                return
-            }
             throw KeychainError.deleteFailed(status)
         }
     }
 }
 
 enum KeychainError: LocalizedError {
+    case invalidKey
     case encodingFailed
     case storeFailed(OSStatus)
     case retrieveFailed(OSStatus)
@@ -122,6 +150,8 @@ enum KeychainError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .invalidKey:
+            return "Keychain key must not be empty or whitespace"
         case .encodingFailed:
             return "Failed to encode value for Keychain storage"
         case .storeFailed(let status):

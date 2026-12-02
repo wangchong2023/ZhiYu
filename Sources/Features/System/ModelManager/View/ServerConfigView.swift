@@ -47,6 +47,7 @@ public struct ServerConfigView: View {
                 servers.append(server)
                 saveServers()
             })
+            .appDesktopSheetSize(.compact)
         }
         .sheet(item: $editingServer) { server in
             ServerEditSheet(server: server, onSave: { updated in
@@ -55,6 +56,7 @@ public struct ServerConfigView: View {
                     saveServers()
                 }
             })
+            .appDesktopSheetSize(.compact)
         }
         .onAppear {
             loadServers()
@@ -140,7 +142,20 @@ public struct ServerConfigView: View {
 
     private static let storageKey = "com.zhiyu.serverConfigs"
 
+    private enum CredentialStore {
+        static let keyPrefix = "com.zhiyu.serverConfig.credential."
+    }
+
+    private func credentialKey(for id: UUID) -> String {
+        CredentialStore.keyPrefix + id.uuidString
+    }
+
     private func saveServers() {
+        // 密钥单独写入 Keychain，UserDefaults 仅保存不含密钥的配置
+        for server in servers {
+            guard let apiKey = server.apiKey, !apiKey.isEmpty else { continue }
+            try? KeychainService.shared.store(key: credentialKey(for: server.id), value: apiKey)
+        }
         guard let data = try? JSONEncoder().encode(servers) else { return }
         keyStore?.set(data, forKey: Self.storageKey)
     }
@@ -164,7 +179,26 @@ public struct ServerConfigView: View {
             ]
             return
         }
-        servers = saved
+
+        servers = saved.map { server in
+            guard server.apiKey == nil else { return server }
+            let storedKey = (try? KeychainService.shared.retrieve(key: credentialKey(for: server.id))) ?? nil
+            return MockServerConfig(
+                id: server.id,
+                name: server.name,
+                baseURL: server.baseURL,
+                apiKey: storedKey,
+                isDefault: server.isDefault,
+                lastTestedAt: server.lastTestedAt,
+                latencyMs: server.latencyMs,
+                isHealthy: server.isHealthy
+            )
+        }
+
+        // 旧版配置残留明文 apiKey：迁移至 Keychain 并以无密钥结构覆盖
+        if saved.contains(where: { $0.apiKey != nil }) {
+            saveServers()
+        }
     }
 
     private func testConnection(for server: MockServerConfig) {
@@ -196,6 +230,7 @@ public struct ServerConfigView: View {
     }
 
     private func deleteServer(_ server: MockServerConfig) {
+        try? KeychainService.shared.delete(key: credentialKey(for: server.id))
         servers.removeAll { $0.id == server.id }
         saveServers()
     }
@@ -234,7 +269,7 @@ struct ServerEditSheet: View {
     @State private var testResult: String?
 
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(title: server == nil ? L10n.ModelManager.Server.formAddTitle : L10n.ModelManager.Server.formEditTitle) {
             ZStack {
                 themeManager.pageBackground()
                     .ignoresSafeArea()
@@ -243,10 +278,10 @@ struct ServerEditSheet: View {
                     Section {
                         TextField(L10n.ModelManager.Server.formNameLabel, text: $name)
                         TextField(L10n.ModelManager.Server.formURLLabel, text: $baseURL)
-                            .textInputAutocapitalization(.never)
-                            .keyboardType(.URL)
+                            .appAutocapitalizationDisabled()
+                            .appKeyboardType(.url)
                         TextField(L10n.ModelManager.Server.formAPIKeyLabel, text: $apiKey)
-                            .textInputAutocapitalization(.never)
+                            .appAutocapitalizationDisabled()
                     }
                     .appListRowBackground()
 
@@ -274,24 +309,23 @@ struct ServerEditSheet: View {
                     }
                     .appListRowBackground()
                 }
+                .appGroupedFormStyle()
                 .scrollContentBackground(.hidden)
             }
-            .navigationTitle(server == nil ? L10n.ModelManager.Server.formAddTitle : L10n.ModelManager.Server.formEditTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.ModelManager.Server.formCancel) {
-                        dismiss()
-                    }
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.ModelManager.Server.formSave) {
-                        saveServer()
-                    }
+        } headerActions: {
+            PanelCloseButton()
+                .accessibilityLabel(L10n.Common.close)
+                .keyboardShortcut(.cancelAction)
+        } footer: {
+            HStack(spacing: DesignTokens.Spacing.small) {
+                Spacer()
+                Button(L10n.ModelManager.Server.formCancel) { dismiss() }
+                Button(L10n.ModelManager.Server.formSave) { saveServer() }
                     .disabled(name.isEmpty || baseURL.isEmpty)
-                }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
             }
+            .padding(DesignTokens.Spacing.standardPadding)
         }
         .onAppear {
             if let server = server {
@@ -350,11 +384,34 @@ public struct MockServerConfig: Codable, Identifiable {
     public let id: UUID
     public let name: String
     public let baseURL: String
+    /// 运行时密钥，禁止参与 Codable 持久化，统一由 Keychain 按服务器 ID 存取
     public let apiKey: String?
     public var isDefault: Bool
     public let lastTestedAt: Date?
     public let latencyMs: Int?
     public let isHealthy: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, baseURL, isDefault, lastTestedAt, latencyMs, isHealthy
+    }
+
+    private enum LegacyCodingKeys: String, CodingKey {
+        case apiKey
+    }
+
+    /// 解码时兼容旧版明文 apiKey，供一次性迁移至 Keychain 使用
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        baseURL = try container.decode(String.self, forKey: .baseURL)
+        isDefault = try container.decode(Bool.self, forKey: .isDefault)
+        lastTestedAt = try container.decodeIfPresent(Date.self, forKey: .lastTestedAt)
+        latencyMs = try container.decodeIfPresent(Int.self, forKey: .latencyMs)
+        isHealthy = try container.decode(Bool.self, forKey: .isHealthy)
+        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+        apiKey = try legacy.decodeIfPresent(String.self, forKey: .apiKey)
+    }
 
     public init(
         id: UUID,
@@ -385,119 +442,3 @@ public struct MockServerConfig: Codable, Identifiable {
         .environment(ThemeManager())
 }
 #endif
-
-// MARK: - 服务器卡片组件
-
-/// 单个服务器配置卡片视图，展示状态、延迟等细节信息并提供快捷测试及配置动作
-private struct ServerCardView: View {
-    /// 绑定的服务器配置数据
-    let server: MockServerConfig
-    
-    /// 测试连通性动作
-    let onTestConnection: () -> Void
-    
-    /// 编辑服务器配置动作
-    let onEdit: () -> Void
-    
-    /// 删除服务器动作
-    let onDelete: () -> Void
-    
-    /// 设置默认服务器动作
-    let onSetDefault: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
-            HStack {
-                statusIndicator(for: server)
-
-                VStack(alignment: .leading, spacing: DesignTokens.SystemSpacing.tiny) {
-                    Text(server.name)
-                        .font(.headline)
-                        .foregroundStyle(.appText)
-
-                    Text(server.baseURL)
-                        .font(.caption)
-                        .foregroundStyle(.appSecondary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                if server.isDefault {
-                    Image(systemName: DesignTokens.Icons.pinFill)
-                        .foregroundStyle(Color.theme.orange)
-                        .font(.caption)
-                }
-            }
-
-            if let lastTested = server.lastTestedAt, let latency = server.latencyMs {
-                HStack(spacing: DesignTokens.SystemSpacing.tiny) {
-                    Text(L10n.ModelManager.Server.lastTested(formatDate(lastTested)))
-                        .font(.caption2)
-                        .foregroundStyle(.appSecondary)
-
-                    Text(FeatureConstants.Decorator.middleDot)
-                        .foregroundStyle(.appSecondary)
-
-                    Text(L10n.ModelManager.Server.latencyMs(latency))
-                        .font(.caption2)
-                        .foregroundStyle(.appSecondary)
-                }
-            }
-
-            Divider()
-
-            HStack(spacing: DesignTokens.Spacing.medium) {
-                Button(action: onTestConnection) {
-                    Text(L10n.ModelManager.Server.testConnection)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.appAccent)
-                }
-
-                Button(action: onEdit) {
-                    Text(L10n.ModelManager.Server.editAction)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.appAccent)
-                }
-
-                Button(action: onDelete) {
-                        Text(L10n.ModelManager.Server.deleteAction)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.theme.red)
-                }
-
-                Spacer()
-
-                if !server.isDefault {
-                    Button(action: onSetDefault) {
-                        Text(L10n.ModelManager.Server.setDefaultAction)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.theme.orange)
-                    }
-                }
-            }
-        }
-        .cardStyle(horizontalPadding: DesignTokens.Spacing.standardPadding, verticalPadding: DesignTokens.Spacing.standardPadding, backgroundOpacity: DesignTokens.Opacity.solid)
-        .overlay(
-            RoundedRectangle(cornerRadius: DesignTokens.Spacing.mediumRadius)
-                .stroke(server.isDefault ? Color.appAccent : Color.appBorder.opacity(DesignTokens.Opacity.shadow), lineWidth: server.isDefault ? 2 : 1)
-        )
-    }
-
-    private func statusIndicator(for server: MockServerConfig) -> some View {
-        serverStatusIndicator(isHealthy: server.isHealthy)
-    }
-
-    private func formatDate(_ date: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .full
-        return formatter.localizedString(for: date, relativeTo: Date())
-    }
-}
-
-/// 服务器健康状态指示器，消除 ServerConfigView 与 ServerCardView 的重复
-private func serverStatusIndicator(isHealthy: Bool) -> some View {
-    Circle()
-        .fill(isHealthy ? Color.theme.green : Color.theme.red)
-        .frame(width: DesignTokens.Spacing.medium, height: DesignTokens.Spacing.medium)
-}

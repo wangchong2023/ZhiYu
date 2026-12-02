@@ -11,7 +11,8 @@
 //
 
 import XCTest
-@testable import ZhiYu
+import UFPCore
+@testable import ZhiYuUnitTestHost
 
 final class SecureEnclaveCryptoServiceTests: XCTestCase {
 
@@ -155,5 +156,44 @@ final class SecureEnclaveCryptoServiceTests: XCTestCase {
         let encrypted = try service.encrypt(chinesePlaintext)
         let decrypted = try service.decrypt(encrypted)
         XCTAssertEqual(decrypted, chinesePlaintext, "中文/特殊字符加解密环回应正确还原")
+    }
+
+    // MARK: - 缺陷 #344 回归：损坏的 Keychain 密钥材料必须抛错阻断，严禁静默覆盖存量密钥
+
+    func testDecodeStoredSalt_corruptedBase64OrWrongLength_throwsInvalidSalt() {
+        XCTAssertThrowsError(try SecureEnclaveCryptoService.decodeStoredSalt("!!!not_base64!!!")) { error in
+            XCTAssertEqual(error as? SecurityError, .invalidSalt, "损坏的 Base64 盐值必须抛出 SecurityError.invalidSalt")
+        }
+
+        let shortSalt = Data(repeating: 0xAB, count: 16).base64EncodedString()
+        XCTAssertThrowsError(try SecureEnclaveCryptoService.decodeStoredSalt(shortSalt)) { error in
+            XCTAssertEqual(error as? SecurityError, .invalidSalt, "长度不足 32 字节的盐值必须抛出 SecurityError.invalidSalt")
+        }
+
+        let validSaltData = Data(repeating: 0xCD, count: 32)
+        let decoded = try? SecureEnclaveCryptoService.decodeStoredSalt(validSaltData.base64EncodedString())
+        XCTAssertEqual(decoded, validSaltData, "合法 32 字节 Base64 盐值应准确还原")
+    }
+
+    func testDecodeStoredHardwareToken_corruptedOrEmpty_throwsDecodingFailedWithoutOverwriting() {
+        var createCalled = false
+        XCTAssertThrowsError(
+            try SecureEnclaveCryptoService.resolveKeyMaterial(
+                loadExisting: {
+                    try SecureEnclaveCryptoService.decodeStoredHardwareToken("!!!corrupted!!!")
+                },
+                createAndPersist: {
+                    createCalled = true
+                    return Data([0x01])
+                }
+            )
+        ) { error in
+            XCTAssertEqual(error as? SecurityError, .decodingFailed, "损坏的硬件私钥 Token 必须抛出 SecurityError.decodingFailed")
+        }
+        XCTAssertFalse(createCalled, "读取到损坏 Token 时严禁触发 createAndPersist 覆写存量私钥")
+
+        XCTAssertThrowsError(try SecureEnclaveCryptoService.decodeStoredHardwareToken("")) { error in
+            XCTAssertEqual(error as? SecurityError, .decodingFailed, "空硬件私钥 Token 必须抛出 SecurityError.decodingFailed")
+        }
     }
 }

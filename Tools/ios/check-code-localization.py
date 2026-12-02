@@ -41,12 +41,13 @@ ALLOW_NON_ASCII_FILES = {
     'AIContentEnricher.swift',
     'RAGEvaluationService.swift',  # RAG 评价服务的中文硬编码 Prompt
     'ModelLabManager.swift',       # 大模型测试实验室的模拟推理输出 data 源
+    'LabResponseSynthesizer.swift', # 大模型测试实验室离线语义合成器
     'ThinkingProcessor.swift',     # 思维链解析引擎的中文思考标志与分隔符
     'SynthesisProcessor.swift',    # 知识合成柔性自愈引擎与模板文本
     'AISynthesisService.swift',    # AI 合成服务 System Prompt 与 JSON Schema 模板
     'PromptSecuritySanitizer.swift', # AI 提示词安全防护与越狱攻击特征词集
     'NativeMemoryEngine.swift',    # 自研分层对话记忆引擎断言与摘要
-    'SwarmMemoryAdapter.swift',    # 开源 Swarm 框架记忆适配器数据
+    'ChatSwarmMemoryAdapter.swift',    # 开源 Swarm 框架记忆适配器数据
     'PromptConstants.swift',        # Prompt 常量及 JSON Schema 结构描述定义
     'ProcessorConstants.swift',     # 处理器常量集（含 ThinkingProcessor 中文 AI 输出检测关键词）
     'FeatureConstants.swift',       # Features 模块常量集（含 ModelLab Mock 中文演示数据与日志文本）

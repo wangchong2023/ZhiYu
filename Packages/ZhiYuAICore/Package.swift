@@ -34,7 +34,17 @@ let opensrcRoot: String = {
             }
         }
     }
-    return "/Users/constantine/Documents/work/code/opensrc/swift"
+    // 未配置 OPENSRC_ROOT 时回退到与仓库同级的 opensrc 目录（不再硬编码开发者本机绝对路径）；
+    // 路径不存在时由 SwiftPM 给出明确的依赖缺失错误，提示补齐 Config/.env.local。
+    let repositoryRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+    return repositoryRoot
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .appendingPathComponent("opensrc/swift")
+        .path
 }()
 
 let package = Package(
@@ -61,7 +71,8 @@ let package = Package(
         .package(path: "../UFPStorage"),
         .package(path: "../ZhiYuDomain"),
         .package(path: "\(opensrcRoot)/SwiftJSONSanitizer"),
-        .package(path: "\(opensrcRoot)/PartialJSON")
+        .package(path: "\(opensrcRoot)/PartialJSON"),
+        .package(path: "\(opensrcRoot)/LiteRT-LM")
     ],
     targets: [
         .target(
@@ -71,7 +82,8 @@ let package = Package(
                 .product(name: "UFPStorage", package: "UFPStorage"),
                 .product(name: "ZhiYuDomain", package: "ZhiYuDomain"),
                 .product(name: "SwiftJSONSanitizer", package: "SwiftJSONSanitizer"),
-                .product(name: "PartialJSON", package: "PartialJSON")
+                .product(name: "PartialJSON", package: "PartialJSON"),
+                .product(name: "LiteRTLM", package: "LiteRT-LM", condition: .when(platforms: [.iOS, .macOS]))
             ]
         ),
         .target(

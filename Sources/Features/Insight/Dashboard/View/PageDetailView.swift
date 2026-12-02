@@ -23,6 +23,7 @@ struct PageDetailView: View {
     @Environment(AppStore.self) var store
     @Environment(AIWorkflowStore.self) var aiStore
     @Environment(Router.self) var router
+    @Environment(\.interfaceIdiom) private var idiom
     @State private var recommendations: [KnowledgePage] = []
     @State private var copiedUrl: String?
 
@@ -166,8 +167,8 @@ struct PageDetailView: View {
         let content = ScrollViewReader { _ in
             detailScrollView(coordinator: coordinator)
         }
-        .frame(maxWidth: DesignSystem.Layout.maxReadWidth)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: idiom == .mac ? .infinity : DesignSystem.Layout.maxReadWidth, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(PageBackgroundView(accentColor: Color.fromModelColorName(coordinator.page.pageType.colorName)))
         .appSubPageToolbar(title: coordinator.page.title) {
             HStack(spacing: DesignTokens.Spacing.small) {
@@ -193,7 +194,7 @@ struct PageDetailView: View {
                 Color.clear.frame(height: DesignTokens.Spacing.mediumRadius)
                 
                 VStack(alignment: .leading, spacing: 0) {
-                    PageDetailAISection(page: coordinator.page, onLinkTap: navigateToPage)
+                    PageDetailAISection(page: coordinator.page, onLinkTap: navigateToPage, onMerge: coordinator.mergeAIResult)
                         .id("aiResultSection")
                         .padding(.bottom, DesignTokens.Spacing.standardPadding)
                     
@@ -248,8 +249,9 @@ struct PageDetailView: View {
                 .padding(.top, router.navigationHistory.isEmpty ? DesignSystem.Layout.tightPadding : 0)
                 .background(.ultraThinMaterial)
         }
-        .padding(.top, appEnv.screenClass != .compact ? 36 : 0)
-        .frame(maxWidth: DesignSystem.Layout.maxReadWidth)
+        // 36pt 是 iPad 悬浮 TabBar 的避让量；macOS 原生工具栏下会增加无谓留白。
+        .padding(.top, idiom != .mac && appEnv.screenClass != .compact ? FeatureConstants.TaskCenterLayout.iPadDetailTopOffset : 0)
+        .frame(maxWidth: idiom == .mac ? .infinity : DesignSystem.Layout.maxReadWidth, alignment: .leading)
         .overlay(
             Divider().background(Color.appBorder),
             alignment: .bottom
@@ -269,6 +271,7 @@ struct PageDetailView: View {
             }
             .sheet(isPresented: Binding(get: { coordinator.showBacklinks }, set: { coordinator.showBacklinks = $0 })) {
                 BacklinksView(page: coordinator.page)
+                    .appDesktopSheetSize(.standard)
             }
             .sheet(isPresented: Binding(get: { coordinator.showIconPicker }, set: { coordinator.showIconPicker = $0 })) {
                 NavigationStack {
@@ -282,16 +285,18 @@ struct PageDetailView: View {
                         }
                     ))
                 }
+                .appDesktopSheetSize(.standard)
             }
             .sheet(isPresented: Binding(get: { coordinator.showSnapshotHistory }, set: { coordinator.showSnapshotHistory = $0 })) {
                 PageHistoryView(page: coordinator.page)
+                    .appDesktopSheetSize(.large)
             }
     }
 
     private func applyLifecycle<V: View>(_ view: V, coordinator: PageDetailCoordinator) -> some View {
         view
             .onChange(of: coordinator.page) { _, newValue in
-                if !coordinator.isEditing {
+                if !coordinator.isEditing, store.pages.first(where: { $0.id == newValue.id }) != newValue {
                     Task { await store.updatePage(newValue, forceDeepScan: false) }
                 }
             }
@@ -354,7 +359,8 @@ struct PageDetailView: View {
                     self.copiedUrl = url
                 }
                 Task {
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    let copyFeedbackDurationNs: UInt64 = 2_000_000_000
+                    try? await Task.sleep(nanoseconds: copyFeedbackDurationNs)
                     withAnimation(.spring()) {
                         if self.copiedUrl == url {
                             self.copiedUrl = nil

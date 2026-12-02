@@ -18,6 +18,7 @@ import SwiftUI
 struct AdaptiveSidebarView: View {
     @Environment(AppStore.self) var store
     @Environment(Router.self) var router
+    @Environment(\.interfaceIdiom) private var idiom
     @Binding var selectedTab: AppTab
     
     var body: some View {
@@ -41,26 +42,30 @@ struct AdaptiveSidebarView: View {
                 // 挂载 "SidebarTab_taskCenter" 标识符供 UI 自动化测试精准定位
                 Button(action: handleTaskCenterClick) {
                     Label(L10n.AI.Task.centerTitle, systemImage: "arrow.triangle.2.circlepath")
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("SidebarTab_taskCenter")
             }
         }
-        #if !os(watchOS)
         .listStyle(.sidebar)
-        #endif
         .navigationTitle(L10n.Common.appName)
         .toolbar {
-            #if os(watchOS)
-            ToolbarItem(placement: .automatic) {
-                VaultBadge()
+            // macOS 端由 NavigationSplitView 的 appCustomSidebarToggle 统一按「折叠按钮 → VaultBadge」顺序渲染，
+            // 避免重复渲染及位置颠倒。
+            if idiom != .mac {
+                ToolbarItem(placement: .navigation) {
+                    VaultBadge()
+                }
             }
-            #else
-            ToolbarItem(placement: .navigation) {
-                VaultBadge()
-            }
-            #endif
-            ToolbarItem(placement: .automatic) {
-                UserProfileMenu()
+            // macOS 原生 NavigationSplitView 会把各列 toolbar 合并到窗口顶部，
+            // 内容区 appTabToolbar / appSubPageToolbar 已追加头像，此处不再重复注入。
+            if idiom != .mac {
+                ToolbarItem(placement: .automatic) {
+                    UserProfileMenu()
+                }
             }
         }
         .id(router.languageForceUpdate)
@@ -132,6 +137,7 @@ struct AdaptiveDetailView: View {
                 makePageDetailView(for: page)
             }
         }
+        .id(selectedTab)
     }
 
     /// 根据路由构建对应的内容视图，提供单元测试直接调用的入口

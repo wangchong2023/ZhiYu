@@ -70,6 +70,22 @@ public final class InferenceParametersStore {
     /// 全局共享实例
     public static let shared = InferenceParametersStore()
     
+    // MARK: - 参数安全范围常量
+
+    private enum ParameterBounds {
+        static let minTemperature: Double = 0.0
+        static let maxTemperature: Double = 2.0
+        static let defaultTemperature: Double = 0.7
+        static let minTopP: Double = 0.0
+        static let maxTopP: Double = 1.0
+        static let defaultTopP: Double = 0.9
+        static let minTopK: Int = 1
+        static let maxTopK: Int = 100
+        static let minMaxTokens: Int = 1
+        static let maxMaxTokens: Int = 32_768
+        static let defaultPresetName: String = "balanced"
+    }
+
     // MARK: - 私有属性
     
     /// UserDefaults 存储键
@@ -88,12 +104,43 @@ public final class InferenceParametersStore {
     }
     
     // MARK: - 公开方法
+
+    /// 清洗并钳位推理超参：拦截空白 modelId、替换 NaN/Infinity 为默认值并钳位合法范围，防止 JSONEncoder 持久化失败毒化全库缓存
+    internal static func sanitized(_ config: InferenceParametersConfig) -> InferenceParametersConfig? {
+        let trimmedModelId = config.modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedModelId.isEmpty else { return nil }
+
+        let trimmedPreset = config.presetName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safePreset = trimmedPreset.isEmpty ? ParameterBounds.defaultPresetName : trimmedPreset
+        let safeTemperature = config.temperature.isFinite
+            ? min(max(config.temperature, ParameterBounds.minTemperature), ParameterBounds.maxTemperature)
+            : ParameterBounds.defaultTemperature
+        let safeTopP = config.topP.isFinite
+            ? min(max(config.topP, ParameterBounds.minTopP), ParameterBounds.maxTopP)
+            : ParameterBounds.defaultTopP
+        let safeTopK = min(max(config.topK, ParameterBounds.minTopK), ParameterBounds.maxTopK)
+        let safeMaxTokens = min(max(config.maxTokens, ParameterBounds.minMaxTokens), ParameterBounds.maxMaxTokens)
+
+        return InferenceParametersConfig(
+            modelId: trimmedModelId,
+            presetName: safePreset,
+            temperature: safeTemperature,
+            topP: safeTopP,
+            topK: safeTopK,
+            maxTokens: safeMaxTokens,
+            updatedAt: config.updatedAt
+        )
+    }
     
-    /// 保存推理参数配置
+    /// 保存推理参数配置（经安全清洗后写入内存缓存与持久化存储）
     /// - Parameter config: 推理参数配置
     public func saveParameters(_ config: InferenceParametersConfig) {
+        guard let safeConfig = Self.sanitized(config) else {
+            Logger.shared.warning("[InferenceParametersStore] 拒绝保存空白 modelId 的推理参数配置")
+            return
+        }
         // 更新内存缓存
-        cache[config.modelId] = config
+        cache[safeConfig.modelId] = safeConfig
         
         // 持久化到 UserDefaults
         persistCache()
@@ -136,7 +183,12 @@ public final class InferenceParametersStore {
         do {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            cache = try decoder.decode([String: InferenceParametersConfig].self, from: data)
+            let decoded = try decoder.decode([String: InferenceParametersConfig].self, from: data)
+            cache = decoded.values.reduce(into: [:]) { partial, item in
+                if let safeItem = Self.sanitized(item) {
+                    partial[safeItem.modelId] = safeItem
+                }
+            }
         } catch {
             Logger.shared.error("[InferenceParametersStore] Failed to load configuration: \(error.localizedDescription)", error: error)
             // 如果解码失败，清空缓存避免损坏数据

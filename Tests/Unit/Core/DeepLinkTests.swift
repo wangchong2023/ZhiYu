@@ -9,7 +9,10 @@
 //  核心职责：针对 DeepLink 开展自动化单元测试验证。
 //
 import XCTest
-@testable import ZhiYu
+#if canImport(CoreSpotlight)
+import CoreSpotlight
+#endif
+@testable import ZhiYuUnitTestHost
 
 // MARK: - 深度链接与快捷路由单元测试
 @MainActor
@@ -190,5 +193,160 @@ final class DeepLinkTests: XCTestCase {
         
         XCTAssertEqual(allowedCount, 10, "并发环境下应当仅允许 10 次请求")
         XCTAssertEqual(blockedCount, 10, "并发环境下应当拦截并拒绝 10 次请求")
+    }
+
+    // MARK: - 7. 重复查询参数防崩溃、大小写 Scheme 与空白标题防护（缺陷 #108）
+    func testHandleURL_DuplicateQueryKeysUppercaseSchemeAndBlankTitle() throws {
+        IntentRateLimiter.shared.reset()
+
+        // 1. 重复 query key 不得触发 Dictionary(uniqueKeysWithValues:) 致命崩溃，取最后值
+        let dupQueryURL = try XCTUnwrap(URL(string: "zhiyu://search?q=first&q=latest"))
+        XCTAssertTrue(service.handleURL(dupQueryURL))
+        guard case .search(let query) = service.consumeDeepLink() else {
+            XCTFail("重复 query 参数应安全解析为 .search"); return
+        }
+        XCTAssertEqual(query, "latest")
+
+        // 2. RFC 3986 大小写不敏感 Scheme 支持
+        let upperSchemeURL = try XCTUnwrap(URL(string: "ZHIYU://chat"))
+        XCTAssertTrue(service.handleURL(upperSchemeURL))
+        guard case .chat = service.consumeDeepLink() else {
+            XCTFail("大写 Scheme 应被正常路由"); return
+        }
+
+        // 3. 空或纯空白 title 参数应被拦截而非设置空路由
+        let blankTitleURL = try XCTUnwrap(URL(string: "zhiyu://page?title=%20%20"))
+        XCTAssertFalse(service.handleURL(blankTitleURL))
+        XCTAssertNil(service.consumeDeepLink())
+    }
+
+    // MARK: - 8. Widget voice/ocr 快捷入口与 Host 大小写不敏感路由（缺陷 #164）
+    func testHandleURL_WidgetVoiceOCRAndCaseInsensitiveHost() throws {
+        IntentRateLimiter.shared.reset()
+
+        // 1. 桌面小组件 zhiyu://voice 应路由至 .ingest
+        let voiceURL = try XCTUnwrap(URL(string: "zhiyu://voice"))
+        XCTAssertTrue(service.handleURL(voiceURL), "zhiyu://voice 应被成功路由")
+        guard case .ingest = service.consumeDeepLink() else {
+            XCTFail("zhiyu://voice 应解析为 .ingest"); return
+        }
+
+        // 2. 桌面小组件 zhiyu://ocr 应路由至 .ingest
+        let ocrURL = try XCTUnwrap(URL(string: "zhiyu://ocr"))
+        XCTAssertTrue(service.handleURL(ocrURL), "zhiyu://ocr 应被成功路由")
+        guard case .ingest = service.consumeDeepLink() else {
+            XCTFail("zhiyu://ocr 应解析为 .ingest"); return
+        }
+
+        // 3. 大写 Host (RFC 3986 大小写不敏感) 应正常路由
+        let upperHostURL = try XCTUnwrap(URL(string: "ZHIYU://SEARCH?q=Swift"))
+        XCTAssertTrue(service.handleURL(upperHostURL), "大写 Host 应被大小写不敏感解析")
+        guard case .search(let query) = service.consumeDeepLink() else {
+            XCTFail("大写 SEARCH Host 应解析为 .search"); return
+        }
+        XCTAssertEqual(query, "Swift")
+    }
+
+    // MARK: - 9. 缺陷 #220 回归：未知 Scheme 不消耗限流配额、超长搜索词截断与 CoreSpotlight 原生活动兼容
+
+    func testHandleURL_ForeignSchemeDoesNotConsumeRateLimitAndSearchQueryIsBounded() throws {
+        IntentRateLimiter.shared.reset()
+        let foreignURL = try XCTUnwrap(URL(string: "https://example.com/attack"))
+        for _ in 0..<25 {
+            XCTAssertFalse(service.handleURL(foreignURL))
+        }
+
+        // 合法 zhiyu:// 仍应拥有完整限流配额，不被外部 URL 洪泛耗尽
+        let longQuery = String(repeating: "a", count: 400)
+        let validURL = try XCTUnwrap(URL(string: "zhiyu://search?q=%20\(longQuery)%20"))
+        XCTAssertTrue(service.handleURL(validURL), "外部无关 Scheme 不得耗尽 zhiyu:// 限流配额")
+        guard case .search(let parsed) = service.consumeDeepLink() else {
+            XCTFail("应成功解析合法搜索链接"); return
+        }
+        XCTAssertEqual(parsed.count, 256, "超长搜索参数应 trim 后截断至 256 字符")
+    }
+
+    #if canImport(CoreSpotlight)
+    func testHandleSpotlightActivity_RecognizesCoreSpotlightNativeActivityType() {
+        let targetID = UUID()
+        let nativeActivity = NSUserActivity(activityType: CSSearchableItemActionType)
+        nativeActivity.userInfo = [CSSearchableItemActivityIdentifier: targetID.uuidString]
+
+        XCTAssertTrue(service.handleSpotlightActivity(nativeActivity), "必须支持系统原生 CSSearchableItemActionType 回调")
+        guard case .openPage(let parsedID) = service.consumeDeepLink() else {
+            XCTFail("应解析出 Spotlight 卡片对应的页面 UUID"); return
+        }
+        XCTAssertEqual(parsedID, targetID)
+    }
+    #endif
+
+    // MARK: - 10. 缺陷 #259 回归：page title 长度与控制字符清洗、带空白 UUID 容错解析
+
+    func testHandleURL_PageTitleSanitizesControlCharsAndBoundsLength() throws {
+        IntentRateLimiter.shared.reset()
+
+        // 1. 超长 title 且混入换行与控制字符：应剥离控制字符并截断至 256 字符
+        let longTitle = "Hello\r\nWorld\u{0000}" + String(repeating: "x", count: 300)
+        var components = try XCTUnwrap(URLComponents(string: "zhiyu://page"))
+        components.queryItems = [URLQueryItem(name: "title", value: longTitle)]
+        let url = try XCTUnwrap(components.url)
+
+        XCTAssertTrue(service.handleURL(url))
+        guard case .openPageByTitle(let parsedTitle) = service.consumeDeepLink() else {
+            XCTFail("应解析出清洗后的页面标题"); return
+        }
+        XCTAssertEqual(parsedTitle.count, 256, "超长 title 应截断至 256 字符")
+        XCTAssertFalse(parsedTitle.contains("\r") || parsedTitle.contains("\n") || parsedTitle.contains("\0"))
+        XCTAssertTrue(parsedTitle.hasPrefix("HelloWorld"))
+
+        // 2. 纯控制字符 title 清洗后为空，必须被拦截
+        var ctrlComponents = try XCTUnwrap(URLComponents(string: "zhiyu://page"))
+        ctrlComponents.queryItems = [URLQueryItem(name: "title", value: "\r\n\u{0000}\t")]
+        XCTAssertFalse(service.handleURL(try XCTUnwrap(ctrlComponents.url)))
+
+        // 3. 首尾带空白的合法 UUID 参数与 Spotlight pageID 应能容错解析
+        let targetID = UUID()
+        let paddedURL = try XCTUnwrap(URL(string: "zhiyu://page?id=%20\(targetID.uuidString)%0A"))
+        XCTAssertTrue(service.handleURL(paddedURL))
+        guard case .openPage(let parsedID) = service.consumeDeepLink() else {
+            XCTFail("首尾带空白的合法 UUID 应能容错解析"); return
+        }
+        XCTAssertEqual(parsedID, targetID)
+
+        let paddedActivity = NSUserActivity(activityType: "com.zhiyu.app.openPage")
+        paddedActivity.userInfo = ["pageID": "  \(targetID.uuidString)\n"]
+        XCTAssertTrue(service.handleSpotlightActivity(paddedActivity))
+        guard case .openPage(let spotlightID) = service.consumeDeepLink() else {
+            XCTFail("Spotlight 首尾带空白的 pageID 应能容错解析"); return
+        }
+        XCTAssertEqual(spotlightID, targetID)
+    }
+
+    // MARK: - 11. 缺陷 #338 回归：查询参数键大小写不敏感匹配 (?ID= / ?Title= / ?Q=)
+
+    func testHandleURL_CaseInsensitiveQueryParameterKeys() throws {
+        IntentRateLimiter.shared.reset()
+        let targetID = UUID()
+
+        let upperIDURL = try XCTUnwrap(URL(string: "zhiyu://page?ID=\(targetID.uuidString)"))
+        XCTAssertTrue(service.handleURL(upperIDURL))
+        guard case .openPage(let parsedID) = service.consumeDeepLink() else {
+            XCTFail("大写 ID 查询参数应成功解析为 .openPage"); return
+        }
+        XCTAssertEqual(parsedID, targetID)
+
+        let upperTitleURL = try XCTUnwrap(URL(string: "zhiyu://page?Title=SwiftNotes"))
+        XCTAssertTrue(service.handleURL(upperTitleURL))
+        guard case .openPageByTitle(let parsedTitle) = service.consumeDeepLink() else {
+            XCTFail("大写 Title 查询参数应成功解析为 .openPageByTitle"); return
+        }
+        XCTAssertEqual(parsedTitle, "SwiftNotes")
+
+        let upperQueryURL = try XCTUnwrap(URL(string: "zhiyu://search?Q=RAG"))
+        XCTAssertTrue(service.handleURL(upperQueryURL))
+        guard case .search(let parsedQuery) = service.consumeDeepLink() else {
+            XCTFail("大写 Q 查询参数应成功解析为 .search"); return
+        }
+        XCTAssertEqual(parsedQuery, "RAG")
     }
 }

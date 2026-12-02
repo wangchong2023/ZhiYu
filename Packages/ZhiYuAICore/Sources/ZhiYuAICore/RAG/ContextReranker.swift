@@ -10,6 +10,7 @@
 //
 
 import Foundation
+import NaturalLanguage
 import UFPCore
 import ZhiYuDomain
 
@@ -36,6 +37,12 @@ public struct RerankedResult: Sendable {
 }
 
 public struct ContextReranker: Sendable {
+    public enum Defaults {
+        public static let topK: Int = 5
+        public static let minScore: Float = 0.35
+        public static let initialScoreWeight: Float = 0.7
+        public static let crossScoreWeight: Float = 0.3
+    }
 
     public init() {}
 
@@ -43,22 +50,41 @@ public struct ContextReranker: Sendable {
     public func rerank(
         query: String,
         candidates: [(chunk: ContextRerankChunk, initialScore: Float)],
-        topK: Int = 5,
-        minScore: Float = 0.35
+        topK: Int = Defaults.topK,
+        minScore: Float = Defaults.minScore
     ) -> [RerankedResult] {
-        let queryTokens = Set(query.lowercased().split(separator: " ").map(String.init))
+        guard topK > 0, minScore.isFinite else { return [] }
+        let queryTokens = Self.tokenize(query)
 
         let reranked = candidates.compactMap { candidate -> RerankedResult? in
-            let chunkTokens = Set(candidate.chunk.content.lowercased().split(separator: " ").map(String.init))
+            guard candidate.initialScore.isFinite else { return nil }
+            let chunkTokens = Self.tokenize(candidate.chunk.content)
             let overlap = Float(queryTokens.intersection(chunkTokens).count)
             let crossScore = queryTokens.isEmpty ? 0.0 : (overlap / Float(queryTokens.count))
 
-            let finalScore = candidate.initialScore * 0.7 + crossScore * 0.3
-            guard finalScore >= minScore else { return nil }
+            let finalScore = candidate.initialScore * Defaults.initialScoreWeight + crossScore * Defaults.crossScoreWeight
+            guard finalScore.isFinite, finalScore >= minScore else { return nil }
 
             return RerankedResult(chunk: candidate.chunk, score: finalScore)
         }
 
         return Array(reranked.sorted(by: { $0.score > $1.score }).prefix(topK))
+    }
+
+    /// 基于 NaturalLanguage 分词器提取中英文混合词元并剥离标点空白，解决 CJK 无空格文本及标点黏连分词失效问题
+    internal static func tokenize(_ text: String) -> Set<String> {
+        let normalized = text.lowercased()
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = normalized
+
+        var tokens = Set<String>()
+        tokenizer.enumerateTokens(in: normalized.startIndex..<normalized.endIndex) { range, _ in
+            let token = String(normalized[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !token.isEmpty {
+                tokens.insert(token)
+            }
+            return true
+        }
+        return tokens
     }
 }

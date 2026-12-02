@@ -11,7 +11,7 @@
 
 import Foundation
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class ZIPFoundationArchiverTests: XCTestCase {
 
@@ -174,5 +174,69 @@ final class ZIPFoundationArchiverTests: XCTestCase {
         try await archiver.zip(directory: sourceDir, to: destZip)
         XCTAssertTrue(FileManager.default.fileExists(atPath: destZip.path),
                       "协议转型后压缩应成功")
+    }
+
+    // MARK: - 缺陷 #212 回归：Zip Bomb 解压预算（条目数上限、累计字节上限与防溢出）
+
+    func testValidateExtractionBudget_enforcesEntryCountByteLimitAndOverflow() throws {
+        let validTotal = try ZIPFoundationArchiver.validateExtractionBudget(
+            entryCount: 1,
+            totalBytes: 0,
+            nextEntryBytes: 1024
+        )
+        XCTAssertEqual(validTotal, 1024)
+
+        XCTAssertThrowsError(
+            try ZIPFoundationArchiver.validateExtractionBudget(
+                entryCount: 5001,
+                totalBytes: 0,
+                nextEntryBytes: 1
+            ),
+            "超出最大条目数预算必须抛错拦截"
+        )
+
+        XCTAssertThrowsError(
+            try ZIPFoundationArchiver.validateExtractionBudget(
+                entryCount: 2,
+                totalBytes: 256 * 1024 * 1024,
+                nextEntryBytes: 1
+            ),
+            "超出累计解压字节上限必须抛错拦截 Zip Bomb"
+        )
+
+        XCTAssertThrowsError(
+            try ZIPFoundationArchiver.validateExtractionBudget(
+                entryCount: 2,
+                totalBytes: UInt64.max - 10,
+                nextEntryBytes: 100
+            ),
+            "字节数累加溢出必须抛错拦截"
+        )
+    }
+
+    // MARK: - 缺陷 #371 回归：控制字符/NUL 路径拦截与二次覆盖解压幂等成功
+
+    func testSafeDestinationURL_rejectsControlCharsAndExtractContentsOverwritesExistingFiles() async throws {
+        let destDir = try makeDestinationDirectory()
+        let sourceDir = try makeSourceDirectory()
+        let destZip = makeDestinationZipURL()
+        defer { cleanup(destDir, sourceDir, destZip) }
+
+        XCTAssertNil(
+            ZIPFoundationArchiver.safeDestinationURL(for: "normal\u{0000}../../evil.txt", in: destDir),
+            "含 NUL 字节的路径必须被拦截"
+        )
+        XCTAssertNil(
+            ZIPFoundationArchiver.safeDestinationURL(for: "dir\n/file.txt", in: destDir),
+            "含换行控制字符的路径必须被拦截"
+        )
+
+        let archiver = ZIPFoundationArchiver()
+        try await archiver.zip(directory: sourceDir, to: destZip)
+        try archiver.extractContents(from: destZip, to: destDir)
+        // 二次覆盖解压同一归档不得因目标文件已存在而抛错
+        try archiver.extractContents(from: destZip, to: destDir)
+        let extractedFile = try findFile(named: TestConstants.sampleFileName, in: destDir)
+        XCTAssertEqual(try String(contentsOf: extractedFile, encoding: .utf8), TestConstants.sampleFileContent)
     }
 }

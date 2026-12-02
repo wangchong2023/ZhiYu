@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 import UFPCore
 import CommonCrypto
 
@@ -15,6 +15,13 @@ import CommonCrypto
 
 /// 覆盖 ModelDownloadManager 未测试的 public actor 方法
 final class ModelDownloadManagerDeepTests: XCTestCase {
+
+    /// 验证生产单例 ModelDownloadManager.shared 的底层 URLSession 已绑定 Delegate，
+    /// 杜绝 sessionFactory 遗漏 delegate 导致下载进度与完成回调完全静默丢失的缺陷。
+    func testSharedInstanceHasSessionDelegate() async {
+        let hasDelegate = await ModelDownloadManager.shared.hasSessionDelegate
+        XCTAssertTrue(hasDelegate, "ModelDownloadManager.shared 的底层 session 必须绑定 delegate")
+    }
 
     /// updateState 分发状态到 continuation — 验证 yield 行为
     func testUpdateStateYieldsToContinuation() async {
@@ -434,6 +441,39 @@ final class DocumentExtractionServiceDeepTests: XCTestCase {
     func testProcessorErrorFileNotFound() {
         let error = ProcessorError.fileNotFound
         XCTAssertNotNil(error)
+    }
+
+    /// 验证畸形 XLSX 包含负数共享字符串索引时安全跳过而不触发数组负索引越界崩溃
+    func testExtractTextFromXlsxWithNegativeSharedStringIndexDoesNotCrash() async throws {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("XlsxNegIdx_\(UUID().uuidString)")
+        let xlDir = tempDir.appendingPathComponent("xl")
+        let worksheetsDir = xlDir.appendingPathComponent("worksheets")
+        try fm.createDirectory(at: worksheetsDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let sharedStringsXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <sst><si><t>SafeCellText</t></si></sst>
+        """
+        let sheetXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <worksheet><sheetData><row>
+            <c t="s"><v>-1</v></c>
+            <c t="s"><v>0</v></c>
+            <c t="s"><v>999</v></c>
+        </row></sheetData></worksheet>
+        """
+        try sharedStringsXML.write(to: xlDir.appendingPathComponent("sharedStrings.xml"), atomically: true, encoding: .utf8)
+        try sheetXML.write(to: worksheetsDir.appendingPathComponent("sheet1.xml"), atomically: true, encoding: .utf8)
+
+        let xlsxURL = tempDir.appendingPathComponent("malformed.xlsx")
+        let archiver = ZIPFoundationArchiver()
+        // 将 xl 目录打包进 xlsx 根路径
+        try await archiver.zip(directory: xlDir, to: xlsxURL)
+
+        let extracted = try await service.extractText(from: xlsxURL)
+        XCTAssertEqual(extracted, "SafeCellText", "负数与越界共享字符串索引必须安全跳过，仅保留合法单元格文本")
     }
 }
 

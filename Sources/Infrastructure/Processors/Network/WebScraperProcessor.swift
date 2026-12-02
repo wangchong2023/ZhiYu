@@ -67,26 +67,46 @@ final class WebScraperProcessor: Sendable {
 
     private let chain: WebScraperHandler
 
-    init() {
-        // 构建抓取责任链: Mock -> Jina -> Googlebot -> Archive -> DumbExtractor
+    /// 初始化网页抓取处理器。
+    /// - Parameter chainHead: 责任链首节点。默认 nil 构建真实抓取链（Jina → Googlebot → Archive → DumbExtractor）；
+    ///   测试环境可注入测试专用链首（如 MockScraperHandler，定义于 Tests/Shared/Mocks/），避免生产代码内嵌测试逻辑。
+    init(chainHead: WebScraperHandler? = nil) {
+        // 构建抓取责任链: Jina -> Googlebot -> Archive -> DumbExtractor
         let dumbExtractor = DumbExtractorHandler(next: nil)
         let archive = ArchiveScraperHandler(next: dumbExtractor)
         let googlebot = GooglebotScraperHandler(next: archive)
         let jina = JinaScraperHandler(next: googlebot)
-        let mock = MockScraperHandler(next: jina)
-        self.chain = mock
+        self.chain = chainHead ?? jina
     }
 
-    /// 责任链遍历入口：按 Mock → Jina → Googlebot → Archive → DumbExtractor 顺序尝试抓取。
-    /// 自动补全 https:// 前缀，标准化 URL 后交给链首节点处理。
+    private enum URLValidationConstants {
+        static let schemeDelimiter = "://"
+        static let allowedSchemes: Set<String> = ["http", "https"]
+        static let blockedSchemePrefixes: [String] = ["javascript:", "data:", "file:"]
+    }
+
+    /// 责任链遍历入口：按 Jina → Googlebot → Archive → DumbExtractor 顺序尝试抓取。
+    /// 自动补全 https:// 前缀，拒绝空输入与非 http/https 危险协议（如 file://、javascript:）。
     func fetchMarkdown(from urlString: String) async throws -> (markdown: String, title: String) {
+        try Task.checkCancellation()
         let startTime = Date()
         var normalizedString = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !normalizedString.lowercased().hasPrefix(SystemConstants.URLScheme.http) && !normalizedString.lowercased().hasPrefix(SystemConstants.URLScheme.https) {
+        guard !normalizedString.isEmpty else {
+            throw ScraperError.invalidURL
+        }
+
+        let lowercased = normalizedString.lowercased()
+        let hasExplicitScheme = lowercased.contains(URLValidationConstants.schemeDelimiter)
+            || URLValidationConstants.blockedSchemePrefixes.contains(where: { lowercased.hasPrefix($0) })
+        if !hasExplicitScheme {
             normalizedString = SystemConstants.URLScheme.https + normalizedString
         }
 
-        guard let url = URL(string: normalizedString) else {
+        guard let url = URL(string: normalizedString),
+              let scheme = url.scheme?.lowercased(),
+              URLValidationConstants.allowedSchemes.contains(scheme),
+              let host = url.host,
+              !host.isEmpty else {
             throw ScraperError.invalidURL
         }
 
@@ -101,43 +121,6 @@ final class WebScraperProcessor: Sendable {
 }
 
 // MARK: - Handlers
-
-/// 专用于单元测试和绕过检查的 Mock 节点
-struct MockScraperHandler: WebScraperHandler {
-    var next: WebScraperHandler?
-
-    /// 处理
-    /// /// - Parameter url: url
-    /// /// - Parameter startTime: 启动Time
-    /// /// - Returns: 返回值
-    func handle(url: URL, startTime: Date) async throws -> (markdown: String, title: String) {
-        if url.host == ProcessorConstants.Module.paywallTestDomain || url.absoluteString.contains(ProcessorConstants.Module.paywallTestMarker) {
-            let mockPaywallHTML = MockScraperFixtures.decodeHTML(ProcessorConstants.Module.paywallMockBase64)
-            return DumbExtractorHandler.extractFromHTML(mockPaywallHTML)
-        }
-
-        if url.host == ProcessorConstants.WebScraper.invalidHostTestDomain {
-            let recoveryHTML = MockScraperFixtures.decodeHTML(ProcessorConstants.WebScraper.recoveryMockBase64)
-            return DumbExtractorHandler.extractFromHTML(recoveryHTML)
-        }
-
-        guard let next = next else { throw WebScraperProcessor.ScraperError.chainExhausted }
-        return try await next.handle(url: url, startTime: startTime)
-    }
-}
-
-/// Mock 抓取测试夹具：封装 Base64 解码与 UTF-8 还原的共享辅助，消除 MockScraperHandler 中的重复解码样板。
-private enum MockScraperFixtures {
-    /// 将 Base64 编码的 HTML 字符串解码为 UTF-8 字符串
-    /// - Parameter base64String: Base64 编码的 HTML
-    /// - Returns: 解码后的 HTML 字符串
-    static func decodeHTML(_ base64String: String) -> String {
-        // swiftlint:disable:next force_unwrapping
-        let data = Data(base64Encoded: base64String)!
-        // swiftlint:disable:next force_unwrapping
-        return String(data: data, encoding: .utf8)!
-    }
-}
 
 /// Level 1: 通过 r.jina.ai 获取干净的 Markdown 内容。
 /// Jina Reader 直接返回语义化 Markdown，是首选的高质量抓取方案。
@@ -161,8 +144,15 @@ struct JinaScraperHandler: WebScraperHandler {
             let content = try await fetchUTF8Content(for: request)
 
             let lines = content.components(separatedBy: .newlines)
-            let title = lines.first(where: { $0.hasPrefix(ProcessorConstants.MarkdownSyntax.h1Prefix) })?.replacingOccurrences(of: ProcessorConstants.MarkdownSyntax.h1Prefix, with: "")
-                        ?? url.host ?? ""
+            let extractedTitle = lines
+                .first(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix(ProcessorConstants.MarkdownSyntax.h1Prefix) })
+                .map { line -> String in
+                    let trimmed = line.trimmingCharacters(in: .whitespaces)
+                    return String(trimmed.dropFirst(ProcessorConstants.MarkdownSyntax.h1Prefix.count))
+                        .trimmingCharacters(in: .whitespaces)
+                }
+                .flatMap { $0.isEmpty ? nil : $0 }
+            let title = extractedTitle ?? url.host ?? ""
 
             logScraper(url: url, msg: L10n.Ingest.Status.webscraperLevel1Success, length: content.count, startTime: startTime)
             return (content, title)
@@ -249,14 +239,14 @@ struct DumbExtractorHandler: WebScraperHandler {
     /// - Parameter html: 原始 HTML 字符串
     /// - Returns: (markdown文本, 标题)
     static func extractFromHTML(_ html: String) -> (markdown: String, title: String) {
-        // Step 1: 提取 <title>
+        // Step 1: 提取 <title> 并清洗 HTML 实体与嵌套标签
         let titleRegex = try? NSRegularExpression(pattern: ProcessorConstants.HTMLRegex.titleTag, options: [.caseInsensitive, .dotMatchesLineSeparators])
         var title = ""
 
         if let regex = titleRegex,
            let match = regex.firstMatch(in: html, options: [], range: NSRange(html.startIndex..., in: html)) {
             if let titleRange = Range(match.range(at: 1), in: html) {
-                title = String(html[titleRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+                title = cleanHTMLTags(String(html[titleRange]))
             }
         }
 
@@ -273,9 +263,17 @@ struct DumbExtractorHandler: WebScraperHandler {
             contentToParse = String(html[mainRange])
         }
 
-        // Step 3: 去除 <script> 和 <style> 标签
-        contentToParse = contentToParse.replacingOccurrences(of: ProcessorConstants.SanitizationRegex.scriptBlock, with: "", options: .regularExpression)
-        contentToParse = contentToParse.replacingOccurrences(of: ProcessorConstants.SanitizationRegex.styleBlockCaseInsensitive, with: "", options: .regularExpression)
+        // Step 3: 去除 <script> 和 <style> 标签（不区分大小写，防止大写 <SCRIPT> 逃逸）
+        contentToParse = contentToParse.replacingOccurrences(
+            of: ProcessorConstants.SanitizationRegex.scriptBlock,
+            with: "",
+            options: [.regularExpression, .caseInsensitive]
+        )
+        contentToParse = contentToParse.replacingOccurrences(
+            of: ProcessorConstants.SanitizationRegex.styleBlockCaseInsensitive,
+            with: "",
+            options: [.regularExpression, .caseInsensitive]
+        )
 
         // Step 4: 提取所有 <p> 段落并清洗 HTML 标签
         let pRegex = try? NSRegularExpression(pattern: ProcessorConstants.HTMLRegex.paragraphTag, options: [.caseInsensitive, .dotMatchesLineSeparators])
@@ -304,11 +302,18 @@ struct DumbExtractorHandler: WebScraperHandler {
         return (markdown, title)
     }
 
-    /// 清洗 HTML 标签与字符实体：去除所有尖括号标签，解码 &quot; / &amp; / &lt; 等 HTML 实体。
+    private enum HTMLEntityOrder {
+        static let ampersandEntity = "&amp;"
+    }
+
+    /// 清洗 HTML 标签与字符实体：去除所有尖括号标签，按确定性顺序解码 HTML 实体（&amp; 最后解码，防止 &amp;lt; 双重解码）。
     static func cleanHTMLTags(_ text: String) -> String {
         var clean = text.replacingOccurrences(of: ProcessorConstants.SanitizationRegex.allTags, with: "", options: .regularExpression)
-        for (entity, char) in ProcessorConstants.HTMLEntity.decodeMap {
+        for (entity, char) in ProcessorConstants.HTMLEntity.decodeMap where entity != HTMLEntityOrder.ampersandEntity {
             clean = clean.replacingOccurrences(of: entity, with: char)
+        }
+        if let ampChar = ProcessorConstants.HTMLEntity.decodeMap[HTMLEntityOrder.ampersandEntity] {
+            clean = clean.replacingOccurrences(of: HTMLEntityOrder.ampersandEntity, with: ampChar)
         }
         return clean.trimmingCharacters(in: .whitespacesAndNewlines)
     }

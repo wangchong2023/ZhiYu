@@ -10,6 +10,7 @@
 //           4. Swift 内部修饰符（"(unknown context at ...)"）截断
 //
 
+import UFPCoreTestMocks
 import XCTest
 @testable import UFPCore
 
@@ -63,7 +64,7 @@ final class ServiceContainerKeyGenerationTests: XCTestCase {
         let container = ServiceContainer.shared
 
         let v1 = KeyTestImpl()
-        v1.value // 1
+        _ = v1.value // 1
         container.register(v1 as KeyTestProtocol, for: KeyTestProtocol.self)
 
         struct KeyTestImpl2: KeyTestProtocol { let value = 2 }

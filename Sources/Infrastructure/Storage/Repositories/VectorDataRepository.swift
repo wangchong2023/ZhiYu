@@ -11,13 +11,6 @@
 import Foundation
 @preconcurrency import UFPStorage
 
-/// 通用 @unchecked Sendable 包装器，用于在 @Sendable 闭包中安全捕获非 Sendable 的值类型（如 GRDB 的 QueryInterfaceRequest）。
-/// 值类型在闭包内只读使用，无数据竞争风险。
-private struct UnsafeSendableBox<T>: @unchecked Sendable {
-    let value: T
-    init(_ value: T) { self.value = value }
-}
-
 /// [Infra] 向量存储实现
 final class VectorDataRepository: VectorRepository, DatabaseWriterProvider, Sendable {
     init(dbWriter _: any DatabaseWriter) {
@@ -57,22 +50,26 @@ final class VectorDataRepository: VectorRepository, DatabaseWriterProvider, Send
     /// 拉取Chunks
     /// - Returns: 列表
     func fetchChunks(for pageID: UUID) async throws -> [PageChunk] {
-        try await fetchChunksFiltered(PageChunk.filter(PageChunk.Columns.pageID == pageID))
+        try await fetchChunksFiltered { type in
+            type.filter(PageChunk.Columns.pageID == pageID)
+        }
     }
 
     /// 拉取AllChunksWithEmbeddings
     /// - Returns: 列表
     func fetchAllChunksWithEmbeddings() async throws -> [PageChunk] {
-        try await fetchChunksFiltered(PageChunk.filter(PageChunk.Columns.embedding != nil))
+        try await fetchChunksFiltered { type in
+            type.filter(PageChunk.Columns.embedding != nil)
+        }
     }
 
-    /// 共享的分块查询辅助：按指定过滤请求查询 PageChunk 列表，消除 fetchChunks 与 fetchAllChunksWithEmbeddings 间的样板重复。
-    private func fetchChunksFiltered(_ request: QueryInterfaceRequest<PageChunk>) async throws -> [PageChunk] {
+    /// 共享的分块查询辅助：在 writer.read 闭包内直接构造过滤请求，避免外部 QueryInterfaceRequest 跨 actor 捕获。
+    private func fetchChunksFiltered(
+        _ queryBuilder: @escaping @Sendable (PageChunk.Type) -> QueryInterfaceRequest<PageChunk>
+    ) async throws -> [PageChunk] {
         let writer = try await dbWriter
-        // QueryInterfaceRequest 不是 Sendable，用 @unchecked Sendable 包装器安全跨 actor 边界
-        let box = UnsafeSendableBox(request)
         return try await writer.read { db in
-            try box.value.fetchAll(db)
+            try queryBuilder(PageChunk.self).fetchAll(db)
         }
     }
 

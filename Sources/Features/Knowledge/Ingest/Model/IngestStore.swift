@@ -109,22 +109,36 @@ final class IngestStore {
         await pdfService.extractText(from: url, pageRange: pageRange) ?? ""
     }
 
-    /// 确认并完成智能摄入
+    /// 确认并完成智能摄入（过滤空白标签、单次拉取页面表大小写归一化匹配关联页并去重）
     func finalizeSmartIngest(title: String, result: SmartIngestResult, customIcon: String?) async -> KnowledgePage {
         let type: PageType = PageType(rawValue: result.suggestedType) ?? .concept
 
-        // 我们需要一种方式来创建页面，而不依赖 AppStore
-        // 这里我们直接模拟 createPage 逻辑，或者调用底层 Repository
         var page = KnowledgePage(title: title, content: result.compiledContent)
         page.pageType = type
         page.customIcon = customIcon
-        page.tags = result.suggestedTags
 
-        // 自动建立关联
+        var seenTags: Set<String> = []
+        page.tags = result.suggestedTags.compactMap { raw in
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seenTags.insert(trimmed).inserted else { return nil }
+            return trimmed
+        }
+
+        // 单次拉取页面构建大小写不敏感索引，自动建立关联并去重/排除自引用
+        let existingPages = await pageStore.pages
+        let titleIndex = Dictionary(
+            existingPages.compactMap { existing -> (String, UUID)? in
+                let key = existing.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return key.isEmpty ? nil : (key, existing.id)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var seenRelated: Set<UUID> = []
         var relatedIDs: [UUID] = []
-        for t in result.relatedTitles {
-            if let linked = await pageStore.pages.first(where: { $0.title == t }) {
-                relatedIDs.append(linked.id)
+        for rawTitle in result.relatedTitles {
+            let key = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !key.isEmpty, let targetID = titleIndex[key], targetID != page.id, seenRelated.insert(targetID).inserted {
+                relatedIDs.append(targetID)
             }
         }
         page.relatedPageIDs = relatedIDs
@@ -156,17 +170,17 @@ final class IngestStore {
         fileSize: Int64? = nil,
         sourceType: String? = nil
     ) async throws -> KnowledgePage {
+        try Task.checkCancellation()
         let taskID = taskCenter.addTask(type: .ingest, name: L10n.Ingest.manualEntry, target: title)
 
         do {
             var page: KnowledgePage
             if useSmart && llmService.isEnabled {
                 let result = try await llmService.smartIngest(title: title, rawContent: content, pages: await pageStore.pages)
-                let pageType = PageType(rawValue: result.suggestedType) ?? type
+                try Task.checkCancellation()
 
-                // 借用 finalizeSmartIngest 的 logic 进行创建
+                // 复用 finalizeSmartIngest 统一完成持久化、日志与缓存刷新
                 page = await finalizeSmartIngest(title: title, result: result, customIcon: customIcon)
-                logger.addLog(action: .smartIngest, target: title, details: L10n.Ingest.smartIngestDoneDesc(pageType.displayName))
             } else {
                 // 使用 IngestService 的 standard 流程
                 page = try await ingestWithFolding(
@@ -183,11 +197,11 @@ final class IngestStore {
                 updatedPage.customIcon = customIcon
                 _ = try? await pageStore.updatePage(updatedPage)
                 page = updatedPage
+                HapticFeedback.shared.trigger(.success)
+                await pageStore.reloadFromDisk() // 确保数据同步
             }
 
             taskCenter.updateTask(taskID, status: .completed, associatedPageID: page.id)
-            HapticFeedback.shared.trigger(.success)
-            await pageStore.reloadFromDisk() // 确保数据同步
             return page
         } catch {
             taskCenter.updateTask(taskID, status: .failed(error: error.localizedDescription))

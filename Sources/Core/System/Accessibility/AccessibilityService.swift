@@ -42,13 +42,20 @@ final class AccessibilityService: ObservableObject {
         wordCount: Int
     ) -> String {
         var parts: [String] = []
-        parts.append(title)
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTitle.isEmpty {
+            parts.append(trimmedTitle)
+        }
         parts.append(pageTypeDisplay)
         parts.append(statusDisplay)
-        if !tags.isEmpty {
-            parts.append(L10n.Accessibility.tags + ": " + tags.joined(separator: ", "))
+        let validTags = tags
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if !validTags.isEmpty {
+            parts.append(L10n.Accessibility.tags + ": " + validTags.joined(separator: ", "))
         }
-        let wordStr = "\(wordCount) " + L10n.Accessibility.words
+        let safeWordCount = max(0, wordCount)
+        let wordStr = "\(safeWordCount) " + L10n.Accessibility.words
         parts.append(wordStr)
         return parts.joined(separator: ", ")
     }
@@ -58,14 +65,17 @@ final class AccessibilityService: ObservableObject {
     /// - Parameter linkCount: 链接计数
     /// - Returns: 字符串
     static func graphNodeAnnouncement(_ node: GraphNode, linkCount: Int) -> String {
-        "\(node.title), \(node.pageType.displayName), \(linkCount) " + L10n.Accessibility.links
+        let safeLinkCount = max(0, linkCount)
+        return "\(node.title), \(node.pageType.displayName), \(safeLinkCount) " + L10n.Accessibility.links
     }
     
     // MARK: - Post Announcement
-    /// 主动向 VoiceOver 系统发送语音公告，提升视障用户的即时状态感知能力
+    /// 主动向 VoiceOver 系统发送语音公告（拦截纯空白文案防止打断视障用户朗读焦点）
     /// - Parameter text: 公告文案
     public static func postAnnouncement(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
         @Dependency(\.accessibility) var platformService: any AccessibilityServiceProtocol
-        platformService.postAnnouncement(text)
+        platformService.postAnnouncement(trimmed)
     }
 }

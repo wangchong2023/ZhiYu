@@ -154,11 +154,18 @@ protocol LLMServiceProtocol: ObservableObject, LLMChatServiceProtocol, LLMKnowle
     /// 大语言模型的具体代号规格。
     var model: String { get set }
     
+    /// 当前配置能否执行需要模型的操作。
+    var isReady: Bool { get }
+
     /// 是否开启后台自动化知识扫描与标签提取。
     var autoScan: Bool { get set }
     
     /// 是否使能后台智能重构分析与自动化双链链接发现。
     var autoRefactor: Bool { get set }
+}
+
+extension LLMServiceProtocol {
+    var isReady: Bool { isEnabled && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 // MARK: - LLMChatServiceProtocol 默认参数

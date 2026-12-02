@@ -10,7 +10,7 @@
 //
 import XCTest
 import CryptoKit
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 @testable import UFPCore
 
 private final class PluginMarketMockURLProtocol: URLProtocol {
@@ -250,6 +250,30 @@ final class PluginMarketServiceTests: XCTestCase {
         XCTAssertTrue(downloadURL.hasSuffix("/test"))
     }
 
+    // MARK: - 缺陷 #374 回归：sanitizeMarketPlugins 过滤非法路径 ID 并按 ID 保序去重
+
+    func testSanitizeMarketPlugins_filtersUnsafeIDsAndDeduplicates() {
+        let base = URL(string: "https://example.com/plugins")!
+        let makeEntry: (String) -> MarketPlugin = { id in
+            MarketPlugin(
+                from: CommunityPluginEntry(
+                    id: id, name: id, author: "A", description: "D", repo: "r/r",
+                    version: nil, icon: nil, names: nil, descriptions: nil, category: nil
+                ),
+                downloadBase: base
+            )
+        }
+        let input = [
+            makeEntry("valid-a"),
+            makeEntry("../evil"),
+            makeEntry("valid-a"),
+            makeEntry("dir/sub"),
+            makeEntry("valid-b")
+        ]
+        let sanitized = PluginMarketService.sanitizeMarketPlugins(input)
+        XCTAssertEqual(sanitized.map(\.id), ["valid-a", "valid-b"], "应过滤路径穿越 ID 并按 ID 保序去重")
+    }
+
     func testEmptyCommunityPluginsList() async throws {
         PluginMarketMockURLProtocol.requestHandler = { request in
             // swiftlint:disable:next force_unwrapping
@@ -345,11 +369,7 @@ final class PluginMarketServiceTests: XCTestCase {
     func testDownloadPluginSuccess() async throws {
         // 创建临时沙盒 Plugins 目录路径
         let fileManager = FileManager.default
-        guard let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            XCTFail("无法定位本地 Documents 目录")
-            return
-        }
-        let pluginsDir = documentsURL.appendingPathComponent("Plugins")
+        let pluginsDir = ApplicationStorageLocation.dataDirectory(named: StorageConstants.Subdirectory.plugins)
         let destFolder = pluginsDir.appendingPathComponent("com.test.plugin.success")
         
         // 预先清理可能残留的文件，保证测试隔离性
@@ -433,11 +453,7 @@ final class PluginMarketServiceTests: XCTestCase {
     /// 安装之后逻辑层是否能够通过自适应后缀匹配识别到已安装状态，并且卸载时能完美卸载。
     func testDownloadPluginWithIDMismatchSuccess() async throws {
         let fileManager = FileManager.default
-        guard let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            XCTFail("无法定位本地 Documents 目录")
-            return
-        }
-        let pluginsDir = documentsURL.appendingPathComponent("Plugins")
+        let pluginsDir = ApplicationStorageLocation.dataDirectory(named: StorageConstants.Subdirectory.plugins)
         
         // 简短的市场插件 ID 
         let marketID = "toc-generator"
@@ -548,5 +564,206 @@ final class PluginMarketServiceTests: XCTestCase {
         // 5. 验证是否自动物理删除了磁盘文件夹以绝后患，如果此物理文件依然存在，则说明系统物理清理失败
         let folderExists = fileManager.fileExists(atPath: destFolder.path)
         XCTAssertFalse(folderExists, "卸载后应该自动在物理层删除该插件以简短 ID 命名的子文件夹，实际目录仍存在: \(destFolder.path)")
+    }
+
+    // MARK: - ApiResponse 包装格式解析
+
+    /// 验证后端 ApiResponse 包装格式（code/message/data）能正确解析为插件列表
+    func testFetchPlugins_ApiResponseWrappedFormat() async throws {
+        let jsonString = """
+        {
+            "code": 0,
+            "message": "ok",
+            "data": [
+                {
+                    "id": "api-wrapped-plugin",
+                    "version": "2.0.0",
+                    "author": "ZhiYu API",
+                    "downloads": "42",
+                    "rating": 4.5,
+                    "icon": "wrench",
+                    "downloadURL": "https://example.com/plugins/api-wrapped-plugin",
+                    "names": { "en": "API Wrapped Plugin", "zh-Hans": "API 包装插件" },
+                    "descriptions": { "en": "Wrapped desc" }
+                }
+            ],
+            "requestId": "req-1",
+            "timestamp": 0
+        }
+        """
+        PluginMarketMockURLProtocol.requestHandler = { request in
+            // swiftlint:disable:next force_unwrapping
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(jsonString.utf8))
+        }
+
+        await service.fetchPlugins()
+
+        XCTAssertEqual(service.availablePlugins.count, 1, "ApiResponse 包装格式应解析出 1 个插件")
+        XCTAssertEqual(service.availablePlugins.first?.id, "api-wrapped-plugin")
+        XCTAssertEqual(service.availablePlugins.first?.version, "2.0.0")
+        XCTAssertNil(service.errorMessage)
+    }
+
+    // MARK: - 无法解析的无效载荷
+
+    /// 验证当返回的载荷无法以任何已知格式（CommunityPluginEntry / ApiResponse / MarketPlugin）解析时，
+    /// 应返回失败、清空列表并设置连接错误提示（不崩溃）
+    func testFetchPlugins_unparseablePayload_setsError() async throws {
+        // 返回既非合法 JSON 数组也非 ApiResponse 的原始文本
+        PluginMarketMockURLProtocol.requestHandler = { request in
+            // swiftlint:disable:next force_unwrapping
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data("not-a-valid-json-payload".utf8))
+        }
+
+        await service.fetchPlugins()
+
+        XCTAssertTrue(service.availablePlugins.isEmpty, "无法解析的载荷应使插件列表为空")
+        XCTAssertNotNil(service.errorMessage, "无法解析的载荷应设置连接错误提示")
+        XCTAssertFalse(service.isLoading, "解析失败后 isLoading 应复位")
+    }
+
+    // MARK: - 安全边界（缺陷 #161：插件 ID 路径穿越与下载协议白名单校验）
+
+    /// 验证非法 plugin.id（如 `../`、`..`、`.`、`/`、`\`、空串）与非 http/https 协议下载链接均被阻断
+    func testDownloadPluginBlocksPathTraversalAndDisallowedSchemes() async throws {
+        // 1. 静态路径安全校验
+        let maliciousIDs = ["", " ", ".", "..", "../Documents", "a/b", "a\\b", "foo..bar", "bad\nid"]
+        for badID in maliciousIDs {
+            XCTAssertFalse(PluginMarketService.isSafePluginID(badID), "非法插件 ID 应被拦截: \(badID)")
+        }
+        XCTAssertTrue(PluginMarketService.isSafePluginID("com.zhiyu.plugin.demo-1_0"))
+
+        // 2. 恶意 plugin.id 发起 downloadPlugin 必须直接返回 false，绝不触发沙盒目录删除
+        let traversalPlugin = MarketPlugin(
+            id: "../Documents",
+            version: "1.0.0",
+            author: "Attacker",
+            downloads: "0",
+            rating: 0,
+            icon: "wrench",
+            downloadURL: "https://example.com/plugins/evil",
+            minAppVersion: nil,
+            requiredPermissions: nil,
+            monetization: nil,
+            reviewCount: nil,
+            category: nil,
+            source: nil,
+            names: ["en": "Evil"],
+            descriptions: ["en": "Evil"]
+        )
+        let traversalResult = await service.downloadPlugin(traversalPlugin)
+        XCTAssertFalse(traversalResult, "包含路径穿越字符的 plugin.id 应被拒绝下载")
+
+        // 3. file:// 等非 HTTP(S) 协议下载链接必须被阻断
+        let fileSchemePlugin = MarketPlugin(
+            id: "com.zhiyu.plugin.valid",
+            version: "1.0.0",
+            author: "Attacker",
+            downloads: "0",
+            rating: 0,
+            icon: "wrench",
+            downloadURL: "file:///etc/passwd",
+            minAppVersion: nil,
+            requiredPermissions: nil,
+            monetization: nil,
+            reviewCount: nil,
+            category: nil,
+            source: nil,
+            names: ["en": "FileScheme"],
+            descriptions: ["en": "FileScheme"]
+        )
+        let fileSchemeResult = await service.downloadPlugin(fileSchemePlugin)
+        XCTAssertFalse(fileSchemeResult, "file:// 协议下载链接应被拒绝")
+
+        // 4. readmeCandidateURLs 对非法 ID 或非 HTTP(S) 协议应返回空数组
+        XCTAssertTrue(service.readmeCandidateURLs(forID: "../secret", downloadURLString: "https://example.com/p/a").isEmpty)
+        XCTAssertTrue(service.readmeCandidateURLs(forID: "valid-id", downloadURLString: "file:///tmp/a").isEmpty)
+    }
+
+    /// 缺陷 #225 回归：isAllowedDownloadURL 与 downloadPlugin 必须拦截内网 SSRF 地址并阻止并发重入
+    func testDownloadPlugin_blocksSSRFHostsAndConcurrentReentry() async throws {
+        let localhostURL = try XCTUnwrap(URL(string: "http://127.0.0.1:8080/plugins/evil"))
+        let metadataURL = try XCTUnwrap(URL(string: "http://169.254.169.254/latest/meta-data"))
+        let publicURL = try XCTUnwrap(URL(string: "https://raw.githubusercontent.com/org/repo/main/plugins/demo"))
+
+        XCTAssertFalse(PluginMarketService.isAllowedDownloadURL(localhostURL), "环回地址必须被 SSRF 拦截")
+        XCTAssertFalse(PluginMarketService.isAllowedDownloadURL(metadataURL), "云元数据链路本地地址必须被 SSRF 拦截")
+        XCTAssertTrue(PluginMarketService.isAllowedDownloadURL(publicURL))
+
+        let ssrfPlugin = MarketPlugin(
+            id: "com.zhiyu.plugin.ssrf",
+            version: "1.0.0",
+            author: "Attacker",
+            downloads: "0",
+            rating: 0,
+            icon: "wrench",
+            downloadURL: localhostURL.absoluteString,
+            minAppVersion: nil,
+            requiredPermissions: nil,
+            monetization: nil,
+            reviewCount: nil,
+            category: nil,
+            source: nil,
+            names: ["en": "SSRF"],
+            descriptions: ["en": "SSRF"]
+        )
+        let ssrfAllowed = await service.downloadPlugin(ssrfPlugin)
+        XCTAssertFalse(ssrfAllowed, "指向内网地址的插件下载必须被阻断")
+
+        // 并发重入守卫：已有下载任务进行时，第二次下载调用应立即拒绝
+        service.downloadingPluginID = "com.zhiyu.plugin.other"
+        let validPlugin = MarketPlugin(
+            id: "com.zhiyu.plugin.demo",
+            version: "1.0.0",
+            author: "Author",
+            downloads: "0",
+            rating: 0,
+            icon: "wrench",
+            downloadURL: publicURL.absoluteString,
+            minAppVersion: nil,
+            requiredPermissions: nil,
+            monetization: nil,
+            reviewCount: nil,
+            category: nil,
+            source: nil,
+            names: ["en": "Demo"],
+            descriptions: ["en": "Demo"]
+        )
+        let reentryResult = await service.downloadPlugin(validPlugin)
+        XCTAssertFalse(reentryResult, "正在下载其他插件时应拒绝并发重入")
+        service.downloadingPluginID = nil
+    }
+
+    // MARK: - 缺陷 #265 回归：隐藏目录 ID、语言路径穿越与 fetchPlugins 防重入
+
+    func testSecurityGuards_BlockHiddenPluginIDLanguageTraversalAndFetchReentry() async {
+        XCTAssertFalse(PluginMarketService.isSafePluginID(".hidden"), "前导点号隐藏目录 ID 必须被拦截")
+        XCTAssertFalse(PluginMarketService.isSafePluginID("bad:id"), "含冒号 ID 必须被拦截")
+        XCTAssertTrue(PluginMarketService.isSafePluginID("com.zhiyu.valid-plugin"))
+
+        let urls = service.readmeCandidateURLs(
+            forID: "demo",
+            downloadURLString: "https://example.com/plugins/demo",
+            preferredLanguages: ["../../etc/passwd"]
+        )
+        for url in urls {
+            XCTAssertFalse(url.absoluteString.contains(".."), "README 候选 URL 不得包含路径穿越: \(url.absoluteString)")
+        }
+
+        // fetchPlugins 防重入：isLoading == true 时立即早退，不触发网络请求
+        var requestTriggered = false
+        PluginMarketMockURLProtocol.requestHandler = { request in
+            requestTriggered = true
+            guard let response = HTTPURLResponse(url: request.url ?? URL(fileURLWithPath: "/"), statusCode: 200, httpVersion: nil, headerFields: nil) else {
+                throw URLError(.badServerResponse)
+            }
+            return (response, Data("[]".utf8))
+        }
+        service.isLoading = true
+        await service.fetchPlugins()
+        XCTAssertFalse(requestTriggered, "isLoading 为 true 时 fetchPlugins 必须防重入跳过网络请求")
+        service.isLoading = false
     }
 }

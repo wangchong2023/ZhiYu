@@ -11,7 +11,7 @@
 
 import XCTest
 import CryptoKit
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class MediaStoreTests: XCTestCase {
 
@@ -161,5 +161,70 @@ final class MediaStoreTests: XCTestCase {
 
         // 再读应失败
         XCTAssertThrowsError(try mediaStore.loadMedia(fileName: fileName))
+    }
+
+    // MARK: - 安全边界（缺陷 #162：路径穿越读/删/写防护）
+
+    /// 验证 loadMedia 与 deleteMedia 拦截 `../`、`/`、`\`、`.`、空字符串等路径穿越输入，不泄露也不误删 Vault 根目录文件
+    func testPathTraversalBlockedForLoadAndDelete() throws {
+        // 在 Vault 根目录放置一个敏感哨兵文件（位于 Attachments 目录之外）
+        let sentinelURL = tempDir.appendingPathComponent("vault_secret.sqlite")
+        let sentinelData = Data("SENSITIVE_VAULT_DATA".utf8)
+        try sentinelData.write(to: sentinelURL)
+
+        let maliciousNames = [
+            "../vault_secret.sqlite",
+            "../../etc/passwd",
+            ".",
+            "..",
+            "",
+            "   ",
+            "sub/file.png",
+            "sub\\file.png"
+        ]
+
+        for badName in maliciousNames {
+            XCTAssertThrowsError(try mediaStore.loadMedia(fileName: badName), "loadMedia 应拦截非法路径: \(badName)")
+            XCTAssertThrowsError(try mediaStore.deleteMedia(fileName: badName), "deleteMedia 应拦截非法路径: \(badName)")
+        }
+
+        // 哨兵文件与 Attachments 目录必须完好无损
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sentinelURL.path), "Vault 根目录哨兵文件不得被越权删除")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: mediaStore.attachmentsDirectoryURL.path), "Attachments 目录不得被 `.` 或空路径删除")
+    }
+
+    /// 验证 saveMedia 清洗恶意扩展名（含 `../` 或空扩展名不拼尾随点）
+    func testSaveMediaSanitizesMaliciousExtension() throws {
+        let data = Data("safe_payload".utf8)
+
+        let traversalName = try mediaStore.saveMedia(data: data, fileExtension: "../evil/png")
+        XCTAssertFalse(traversalName.contains("/"), "清洗后的文件名不得包含斜杠")
+        XCTAssertFalse(traversalName.contains(".."), "清洗后的文件名不得包含父目录穿越")
+        XCTAssertTrue(traversalName.hasSuffix(".evilpng"))
+
+        let emptyExtName = try mediaStore.saveMedia(data: data, fileExtension: "   ")
+        XCTAssertFalse(emptyExtName.hasSuffix("."), "空扩展名不得生成尾随点")
+    }
+
+    // MARK: - 缺陷 #311 回归：附件目录被删后 saveMedia 自动重建 & 拦截前导点/控制字符
+
+    /// 验证运行期 Attachments 目录被外部删除后，saveMedia 能自动重建目录并成功落盘
+    func testSaveMedia_recreatesAttachmentsDirectoryIfDeletedAtRuntime() throws {
+        try FileManager.default.removeItem(at: mediaStore.attachmentsDirectoryURL)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mediaStore.attachmentsDirectoryURL.path))
+
+        let payload = Data("recovered_media".utf8)
+        let fileName = try mediaStore.saveMedia(data: payload, fileExtension: "bin")
+        let loaded = try mediaStore.loadMedia(fileName: fileName)
+        XCTAssertEqual(loaded, payload, "目录被删后 saveMedia 必须自动重建目录并完整落盘")
+    }
+
+    /// 验证 loadMedia / deleteMedia 拦截前导点隐藏文件与控制字符文件名
+    func testLoadAndDeleteMedia_rejectsHiddenFilesAndControlCharacters() {
+        let invalidNames = [".hidden", ".DS_Store", "file\tname.png", "file\u{0007}.png"]
+        for name in invalidNames {
+            XCTAssertThrowsError(try mediaStore.loadMedia(fileName: name), "loadMedia 必须拦截隐藏/控制字符文件名: \(name)")
+            XCTAssertThrowsError(try mediaStore.deleteMedia(fileName: name), "deleteMedia 必须拦截隐藏/控制字符文件名: \(name)")
+        }
     }
 }

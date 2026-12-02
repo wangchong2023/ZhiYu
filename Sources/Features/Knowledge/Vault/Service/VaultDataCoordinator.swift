@@ -45,9 +45,18 @@ extension VaultService {
                 }
                 loadedVaults = cleanedVaults
 
-                // 串行删除冗余的脏笔记本数据，避免遍历中启动未结构化 Task 导致竞态
+                // 串行删除冗余的脏笔记本数据：同步物理擦除专属库目录，避免仅删元数据留下不可达页面
                 for vaultID in vaultsToDelete {
-                    try? await vaultRepository.deleteVault(id: vaultID)
+                    do {
+                        let dbURL = getVaultDatabaseURL(for: vaultID)
+                        let folderURL = dbURL.deletingLastPathComponent()
+                        if FileManager.default.fileExists(atPath: folderURL.path) {
+                            try FileManager.default.removeItem(at: folderURL)
+                        }
+                        try await vaultRepository.deleteVault(id: vaultID)
+                    } catch {
+                        Logger.shared.error(" [VaultService] 冗余笔记本清理失败，保留元数据避免孤儿数据：\(vaultID.uuidString)", error: error)
+                    }
                 }
 
                 // 2. 通过 englishName（locale-independent）确保 2 个内置笔记本始终存在，
@@ -63,15 +72,15 @@ extension VaultService {
 
                 self.vaults = loadedVaults
                 await refreshAllPageCounts()
+                autoRestoreActiveVault()
                 applyDefaultVaultSelectionPolicy()
             } catch {
                 Logger.shared.error(" [VaultService] Failed to asynchronously load notebook metadata: \(error)", error: error)
                 self.vaults = buildFallbackDemoVaults()
+                autoRestoreActiveVault()
                 applyDefaultVaultSelectionPolicy()
             }
         }
-
-        autoRestoreActiveVault()
     }
 
     /// 构建初始化的默认演示笔记本
@@ -108,7 +117,8 @@ extension VaultService {
         )
     }
 
-    /// 自动从持久化偏好中恢复最近一次使用的笔记本并执行底层 SQLite 物理热重载联接
+    /// 自动从持久化偏好中恢复最近一次使用的笔记本并执行底层 SQLite 物理热重载联接；
+    /// 若持久化 ID 已失效或指向已删除笔记本，则清理脏持久化键并重置失效选中态以便默认策略接管。
     func autoRestoreActiveVault() {
         if let idString = keyStore?.string(forKey: AppConstants.Keys.Storage.vaultsSelectedID),
            let id = UUID(uuidString: idString),
@@ -127,6 +137,16 @@ extension VaultService {
                     Logger.shared.error(" [VaultService] Failed to auto-connect to the recently used physical database: \(error)", error: error)
                 }
             }
+            return
+        }
+
+        // 持久化键指向不存在或非法的笔记本 ID：清理脏键并复位失效的 selectedVaultID，确保默认选择策略可平滑兜底
+        if keyStore?.string(forKey: AppConstants.Keys.Storage.vaultsSelectedID) != nil {
+            keyStore?.removeObject(forKey: AppConstants.Keys.Storage.vaultsSelectedID)
+            keyStore?.removeObject(forKey: AppConstants.Keys.Storage.vaultSelectedEnglishName)
+        }
+        if let currentSelected = selectedVaultID, !vaults.contains(where: { $0.id == currentSelected }) {
+            self.selectedVaultID = nil
         }
     }
 

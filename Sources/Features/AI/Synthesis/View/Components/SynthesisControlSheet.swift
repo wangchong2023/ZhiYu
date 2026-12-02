@@ -10,6 +10,7 @@
 //
 
 import SwiftUI
+import UFPDesignSystem
 
 struct SynthesisControlSheet: View {
     let type: SynthesisStore.SynthesisType
@@ -19,7 +20,7 @@ struct SynthesisControlSheet: View {
     @State private var options = SynthesisControlOptions()
 
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(title: L10n.AI.Synthesis.Control.title) {
             Form {
                 Section(header: Text(L10n.AI.Synthesis.Control.describeSynthesisType(type.title))) {
                     TextField(type.customPromptPlaceholder, text: $options.customPrompt, axis: .vertical)
@@ -49,31 +50,30 @@ struct SynthesisControlSheet: View {
                         Text(L10n.AI.Synthesis.Control.Tone.professional).tag(SynthesisControlOptions.Tone.professional)
                         Text(L10n.AI.Synthesis.Control.Tone.casual).tag(SynthesisControlOptions.Tone.casual)
                     }
-                    .pickerStyle(.segmented)
                 }
             }
+            .tint(Color.appAccent)
+            .appGroupedFormStyle()
             .scrollContentBackground(.hidden)
-            .background(Color.appBackground)
-            .navigationTitle(L10n.AI.Synthesis.Control.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.AI.Synthesis.Control.startSynthesis) {
-                        onConfirm(options)
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Color.appAccent)
+        } headerActions: {
+            PanelCloseButton()
+                .accessibilityLabel(L10n.Common.close)
+                .keyboardShortcut(.cancelAction)
+        } footer: {
+            HStack(spacing: DesignTokens.Spacing.small) {
+                Spacer()
+                Button(L10n.Common.cancel) {
+                    dismiss()
                 }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.Common.cancel) {
-                        dismiss()
-                    }
-                    .foregroundStyle(Color.appSecondary)
+                Button(L10n.AI.Synthesis.Control.startSynthesis) {
+                    onConfirm(options)
+                    dismiss()
                 }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
             }
+            .padding(DesignTokens.Spacing.standardPadding)
         }
-        .tint(Color.appAccent)
     }
 
     /// 分段选择器（消除重复的 Picker + .pickerStyle(.segmented) 链）
@@ -83,6 +83,7 @@ struct SynthesisControlSheet: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         Picker(header, selection: selection, content: content)
+            .labelsHidden()
             .pickerStyle(.segmented)
     }
 }

@@ -125,6 +125,8 @@ public final class SynthesisStore {
 
     let maxSynthesisDocsPerType = 5
 
+    /// 多 Vault 切换代次计数器（防止旧 Vault 异步合成结果落盘污染新 Vault 状态）
+    @ObservationIgnored private var vaultGeneration: UInt64 = 0
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
 
     public init() {
@@ -133,6 +135,23 @@ public final class SynthesisStore {
         AppEventBus.shared.subscribeClearAllData { [weak self] in
             self?.clearAll()
         }.store(in: &cancellables)
+
+        // 多 Vault 切换时重置进行中或报错的合成状态，避免旧笔记本状态串扰新笔记本
+        NotificationCenter.default.publisher(for: .vaultWillSwitch)
+            .sink { [weak self] _ in
+                self?.resetTransientStatesForVaultSwitch()
+            }
+            .store(in: &cancellables)
+    }
+
+    /// 切换 Vault 时复位所有瞬态合成状态并推进代次（不抹除持久化文档）
+    private func resetTransientStatesForVaultSwitch() {
+        vaultGeneration &+= 1
+        withMutation(keyPath: \.synthesisStates) {
+            for type in SynthesisType.allCases {
+                _synthesisStates[type] = .idle
+            }
+        }
     }
 
     /// 加载SynthesisResults
@@ -184,20 +203,20 @@ public final class SynthesisStore {
     }
 
     /// 核心分派执行不同类型的 AI 合成任务
-    private func dispatchSynthesis(type: SynthesisType, content: String) async throws -> String {
+    private func dispatchSynthesis(type: SynthesisType, content: String, sourceContent: String) async throws -> String {
         switch type {
         case .mindmap:
-            return try await AISynthesisService.shared.generateMindMap(content: content)
+            return try await AISynthesisService.shared.generateMindMap(content: content, requireResult: true)
         case .slides:
-            return try await AISynthesisService.shared.generatePresentation(content: content)
+            return try await AISynthesisService.shared.generatePresentation(content: content, fallbackSource: sourceContent, propagateErrors: true)
         case .quiz:
-            return try await AISynthesisService.shared.generateQuiz(content: content)
+            return try await AISynthesisService.shared.generateQuiz(content: content, fallbackSource: sourceContent, propagateErrors: true)
         case .report:
-            return try await AISynthesisService.shared.generateReport(content: content)
+            return try await AISynthesisService.shared.generateReport(content: content, fallbackSource: sourceContent, propagateErrors: true)
         case .infographic:
-            return try await AISynthesisService.shared.generateInfographic(content: content)
+            return try await AISynthesisService.shared.generateInfographic(content: content, fallbackSource: sourceContent, propagateErrors: true)
         case .expansion:
-            return try await AISynthesisService.shared.expandKnowledge(content: content)
+            return try await AISynthesisService.shared.expandKnowledge(content: content, fallbackSource: sourceContent, propagateErrors: true)
         }
     }
 
@@ -217,6 +236,7 @@ public final class SynthesisStore {
             throw AppError.synthesis(L10n.AI.Synthesis.Error.limitReached, code: -2)
         }
 
+        let capturedVaultGeneration = vaultGeneration
         withMutation(keyPath: \.synthesisStates) {
             _synthesisStates[type] = SynthesisStatus.generating
         }
@@ -238,7 +258,11 @@ public final class SynthesisStore {
         Logger.shared.addLog(action: .ingest, target: type.title, details: "[TraceID: \(traceID)] Starting synthesis")
 
         do {
-            let content = try await dispatchSynthesis(type: type, content: augmentedContent)
+            let content = try await dispatchSynthesis(type: type, content: augmentedContent, sourceContent: combinedContent)
+            guard vaultGeneration == capturedVaultGeneration else {
+                taskCenter.failTask(id: taskID, error: L10n.AI.Synthesis.Error.invalidResult)
+                throw CancellationError()
+            }
             let strategy = SynthesisStrategyFactory.strategy(for: type)
             let processedContent = strategy.process(rawContent: content, sourceContent: combinedContent)
             
@@ -258,23 +282,35 @@ public final class SynthesisStore {
             return savedDoc
         } catch {
             Logger.shared.addLog(action: .ingest, target: type.title, details: "[TraceID: \(traceID)] [SynthesisStatus: Error] \(error.localizedDescription)")
-            withMutation(keyPath: \.synthesisStates) {
-                self._synthesisStates[type] = SynthesisStatus.error(error.localizedDescription)
+            if vaultGeneration == capturedVaultGeneration {
+                withMutation(keyPath: \.synthesisStates) {
+                    self._synthesisStates[type] = SynthesisStatus.error(error.localizedDescription)
+                }
             }
             taskCenter.failTask(id: taskID, error: error.localizedDescription)
             throw error
         }
     }
 
-    /// 重命名SynthesisDoc
+    /// 重命名SynthesisDoc（拦截纯空白名称并完整保留 sourcePageIDs 溯源引用）
     /// - Parameter type: type
     /// - Parameter docID: docID
     /// - Parameter newName: newName
     public func renameSynthesisDoc(type: SynthesisType, docID: UUID, newName: String) {
-        guard var docs = _synthesisResults[type],
+        let trimmedName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty,
+              var docs = _synthesisResults[type],
               let idx = docs.firstIndex(where: { $0.id == docID }) else { return }
         let original = docs[idx]
-        docs[idx] = SynthesisDocument(id: original.id, type: original.type, name: newName, content: original.content, createdAt: original.createdAt, size: original.size)
+        docs[idx] = SynthesisDocument(
+            id: original.id,
+            type: original.type,
+            name: trimmedName,
+            content: original.content,
+            createdAt: original.createdAt,
+            size: original.size,
+            sourcePageIDs: original.sourcePageIDs
+        )
         synthesisResults[type] = docs
         persistResults(for: type)
     }
@@ -310,12 +346,33 @@ public final class SynthesisStore {
         persistResults(for: type)
     }
 
+    private enum ExportSanitizeConstants {
+        static let unsafeTokens = ["..", "/", "\\", ":"]
+        static let replacement = "-"
+    }
+
+    /// 清洗合成文档导出文件名：剥离控制字符/换行、替换路径穿越与分隔符并移除前导隐藏点号
+    internal static func sanitizedExportFileName(from rawName: String, fallback: String) -> String {
+        let disallowed = CharacterSet.controlCharacters.union(.newlines)
+        let withoutControl = String(String.UnicodeScalarView(rawName.unicodeScalars.filter { !disallowed.contains($0) }))
+        var trimmed = withoutControl.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasPrefix(SystemConstants.Character.dot) {
+            trimmed.removeFirst()
+        }
+        var cleaned = ExportSanitizeConstants.unsafeTokens.reduce(trimmed) { partial, token in
+            partial.replacingOccurrences(of: token, with: ExportSanitizeConstants.replacement)
+        }
+        while cleaned.hasPrefix(SystemConstants.Character.dot) {
+            cleaned.removeFirst()
+        }
+        return cleaned.isEmpty ? fallback : cleaned
+    }
+
     /// 导出SynthesisDocument
     /// - Parameter doc: doc
     /// - Returns: 链接
     public func exportSynthesisDocument(_ doc: SynthesisDocument) async throws -> URL {
-        let fileName = doc.name.replacingOccurrences(of: "/", with: "-")
-                               .replacingOccurrences(of: ":", with: "-")
+        let fileName = Self.sanitizedExportFileName(from: doc.name, fallback: doc.type.rawValue)
         let url: URL
         switch doc.type {
         case .mindmap:
@@ -336,8 +393,9 @@ public final class SynthesisStore {
         return url
     }
 
-    /// 清除All
+    /// 清除All（同步递增 vaultGeneration，防止进行中异步合成任务完成后幽灵回写）
     public func clearAll() {
+        vaultGeneration &+= 1
         withMutation(keyPath: \.synthesisResults) {
             _synthesisResults.removeAll()
         }

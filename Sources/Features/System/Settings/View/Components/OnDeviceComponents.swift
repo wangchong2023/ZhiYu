@@ -27,9 +27,6 @@ public struct OnDeviceTestView: View {
     
     /// 推理输出的完整文本（含错误信息，独立于 service.generatedText）
     @State private var result = ""
-    
-    /// 触发 Haptic 触感反馈的局部状态
-    @State private var feedbackGenerator = UINotificationFeedbackGenerator()
 
     public init(onDeviceService: OnDeviceLLMService) {
         self.onDeviceService = onDeviceService
@@ -64,7 +61,7 @@ public struct OnDeviceTestView: View {
             Text(L10n.AI.OnDevice.testPrompt)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.appSecondary)
-                .tracking(DesignTokens.Reference.Spacing.one)
+                .tracking(DesignTokens.SystemSpacing.divider)
             
             AdaptiveTextEditor(text: $prompt)
             .font(.body)
@@ -100,8 +97,10 @@ public struct OnDeviceTestView: View {
                 )
             )
             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius))
-            .shadow(color: Color.appAccent.opacity(onDeviceService.isGenerating ? 0 : 0.2), radius: DesignTokens.SystemShadow.radiusMedium, y: DesignTokens.SystemShadow.offsetSmall)
+            .shadow(color: Color.appAccent.opacity(onDeviceService.isGenerating ? 0 : DesignTokens.Opacity.glass), radius: DesignTokens.SystemShadow.radiusMedium, y: DesignTokens.SystemShadow.offsetSmall)
         }
+        // 自绘渐变胶囊按钮需关闭 macOS 默认 bezel，避免双层外框。
+        .buttonStyle(.plain)
         .disabled(onDeviceService.isGenerating || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
     
@@ -139,7 +138,7 @@ public struct OnDeviceTestView: View {
                     
                     Button(action: {
                         AppPasteboard.string = result
-                        feedbackGenerator.notificationOccurred(.success)
+                        HapticFeedback.shared.trigger(.success)
                     }) {
                         Label(L10n.Common.copy, systemImage: DesignTokens.Icons.docOnDocFill)
                             .font(.caption2.weight(.medium))
@@ -171,12 +170,11 @@ public struct OnDeviceTestView: View {
         guard !prompt.isEmpty else { return }
         
         result = ""
-        feedbackGenerator.prepare()
         
         Task {
             do {
                 let generated = try await onDeviceService.generate(prompt: prompt)
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                withAnimation(.appStandard) {
                     result = generated
                 }
             } catch {
@@ -273,7 +271,7 @@ public struct OnDeviceModelRow: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            withAnimation(.appStandard) {
                 onSelect()
             }
         }

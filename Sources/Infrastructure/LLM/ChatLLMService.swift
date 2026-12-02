@@ -9,6 +9,7 @@
 //  核心职责：实现 ChatLLM 模块的核心业务逻辑服务。
 //
 import Foundation
+import ZhiYuDomain
 import UFPCore
 import Combine
 import Dependencies
@@ -131,9 +132,10 @@ public final class ChatLLMService: NSObject, LLMChatServiceProtocol {
 
         let (stream, continuation) = AsyncThrowingStream<String, Error>.makeStream()
 
-        // 1. 使用后台异步任务生成上下文与启动流式返回
-        Task {
+        // 1. 使用后台异步任务生成上下文与启动流式返回，并绑定 onTermination 取消上游请求
+        let streamTask = Task {
             do {
+                try Task.checkCancellation()
                 let contextBuilder = contextBuilderFactory()
                 let anonResult = await buildAnonymizedContext(
                     sanitizedQuery: sanitizedQuery,
@@ -141,20 +143,80 @@ public final class ChatLLMService: NSObject, LLMChatServiceProtocol {
                     pages: pages,
                     contextBuilder: contextBuilder
                 )
+                try Task.checkCancellation()
 
+                var streamDeanonymizer = StreamDeanonymizer(
+                    mapping: anonResult.currentMapping,
+                    deanonymize: { contextBuilder.deanonymize($0, mapping: $1) }
+                )
                 let sseStream = chatService.streamChat(systemPrompt: anonResult.anonSystemPrompt, query: anonResult.anonQuery, history: anonResult.anonHistory)
                 for try await chunk in sseStream {
-                    // 🔓 端侧还原 (SR-12)：流式逐 chunk 还原占位符
-                    let deanonymizedChunk = contextBuilder.deanonymize(chunk, mapping: anonResult.currentMapping)
-                    continuation.yield(deanonymizedChunk)
+                    try Task.checkCancellation()
+                    // 🔓 端侧还原 (SR-12)：跨 chunk 安全缓冲还原占位符，避免 `[ENTITY` + `_A]` 被拆分泄露
+                    let output = streamDeanonymizer.process(chunk)
+                    if !output.isEmpty {
+                        continuation.yield(output)
+                    }
                 }
+                let remaining = streamDeanonymizer.flush()
+                if !remaining.isEmpty {
+                    continuation.yield(remaining)
+                }
+                continuation.finish()
+            } catch is CancellationError {
                 continuation.finish()
             } catch {
                 continuation.finish(throwing: error)
             }
         }
 
+        continuation.onTermination = { _ in
+            streamTask.cancel()
+        }
+
         return stream
+    }
+
+    /// 流式占位符跨 chunk 安全还原器：
+    /// 若 chunk 尾部包含未闭合的 `[` 且可能是脱敏占位符前缀，暂存至下一 chunk 拼接后再还原，流结束时 flush。
+    internal struct StreamDeanonymizer {
+        private let mapping: [String: String]
+        private let deanonymize: (String, [String: String]) -> String
+        private let maxPlaceholderLength: Int
+        private var pendingBuffer: String = ""
+
+        init(mapping: [String: String], deanonymize: @escaping (String, [String: String]) -> String) {
+            self.mapping = mapping
+            self.deanonymize = deanonymize
+            self.maxPlaceholderLength = mapping.keys.map(\.count).max() ?? 0
+        }
+
+        mutating func process(_ chunk: String) -> String {
+            guard !mapping.isEmpty else { return chunk }
+            let combined = pendingBuffer + chunk
+            pendingBuffer = ""
+
+            // 查找最后一个 '['，若其后无闭合 ']' 且长度在可能占位符范围内，暂存该尾部等待下一 chunk
+            if let openIndex = combined.lastIndex(of: "["),
+               !combined[openIndex...].contains("]") {
+                let tail = String(combined[openIndex...])
+                if tail.count < maxPlaceholderLength,
+                   mapping.keys.contains(where: { $0.hasPrefix(tail) }) {
+                    pendingBuffer = tail
+                    let safePrefix = String(combined[..<openIndex])
+                    return safePrefix.isEmpty ? "" : deanonymize(safePrefix, mapping)
+                }
+            }
+
+            return deanonymize(combined, mapping)
+        }
+
+        mutating func flush() -> String {
+            guard !pendingBuffer.isEmpty else { return "" }
+            let tail = pendingBuffer
+            pendingBuffer = ""
+            return deanonymize(tail, mapping)
+        }
     }
 
     // MARK: - 辅助方法

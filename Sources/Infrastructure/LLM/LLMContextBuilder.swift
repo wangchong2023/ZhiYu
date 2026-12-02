@@ -9,13 +9,14 @@
 //  核心职责：大语言模型客户端：多提供商适配、流式响应解析、端侧推理。
 //
 import Foundation
+import ZhiYuDomain
 import UFPCore
 import Dependencies
 import NaturalLanguage
 
 // MARK: - LLM Context Builder
 /// 构建系统提示词并为 LLM 查询检索相关知识库上下文。
-final class LLMContextBuilder: @unchecked Sendable {
+struct LLMContextBuilder: Sendable {
 
     // MARK: - 依赖注入
     @Dependency(\.embeddingProvider) private var embeddingProvider: any EmbeddingProvider
@@ -128,30 +129,15 @@ final class LLMContextBuilder: @unchecked Sendable {
         return prompt
     }
 
-    /// 使用多路召回与二阶段重排序 (Two-Stage Rerank) 获取高度相关的知识片段，并完成 XML 沙箱化隔离。
-    /// - Returns: (格式化后的 Prompt 字符串, 提取出的信源数据对象列表)
-    func buildRelevantContext(query: String) async -> (context: String, sources: [KnowledgeSource]) {
-        // 0. 越狱注入攻击扫描——检测到越狱时中断流程，返回空上下文
-        do {
-            try sanitizer.scanJailbreakAttempt(in: query)
-        } catch {
-            Logger.shared.warning("[LLMContextBuilder] 拦截越狱攻击，返回空上下文: \(error)")
-            return ("\(L10n.AI.LLM.Prompt.relevantPages)\n\(L10n.Common.Global.noData)\n", [])
-        }
+    /// 空上下文统一返回结果（消除多处重复拼接）
+    private var emptyContextResult: (context: String, sources: [KnowledgeSource]) {
+        ("\(L10n.AI.LLM.Prompt.relevantPages)\n\(L10n.Common.Global.noData)\n", [])
+    }
 
-        let embeddingProvider = self.embeddingProvider
-
-        // 1. 执行多路召回
-        let rawResults = await embeddingProvider.multiQuerySearch(query: query, topK: AppConfig.AI.topKResults)
-
-        guard !rawResults.isEmpty else {
-            return ("\(L10n.AI.LLM.Prompt.relevantPages)\n\(L10n.Common.Global.noData)\n", [])
-        }
-
-        // 2. 执行二阶段重排序 (Two-Stage Rerank)
-        let searchResults = reranker.rerank(query: query, candidates: rawResults, topK: PromptConstants.RAGPrompt.maxContextPages)
-
-        // 3. 智能压缩逻辑 (Compression)
+    /// 按字符预算对重排后的候选分块执行智能压缩，保留高分与摘要块
+    private func compressSearchResults(
+        _ searchResults: [(chunk: PageChunk, score: Float)]
+    ) -> [(chunk: PageChunk, score: Float)] {
         let maxContextLength = AppConfig.AI.maxContextLength
         var currentLength = 0
         var compressedResults: [(chunk: PageChunk, score: Float)] = []
@@ -169,13 +155,55 @@ final class LLMContextBuilder: @unchecked Sendable {
                 currentLength += chunkLen
             }
         }
+        return compressedResults
+    }
 
-        // 4. 聚合分块上下文并提取 Source 模型
+    /// 使用多路召回与二阶段重排序 (Two-Stage Rerank) 获取高度相关的知识片段，并完成 XML 沙箱化隔离。
+    /// - Returns: (格式化后的 Prompt 字符串, 提取出的信源数据对象列表)
+    func buildRelevantContext(query: String) async -> (context: String, sources: [KnowledgeSource]) {
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedQuery.isEmpty else {
+            return emptyContextResult
+        }
+
+        // 0. 越狱注入攻击扫描——检测到越狱时中断流程，返回空上下文
+        do {
+            try sanitizer.scanJailbreakAttempt(in: trimmedQuery)
+        } catch {
+            Logger.shared.warning("[LLMContextBuilder] 拦截越狱攻击，返回空上下文: \(error)")
+            return emptyContextResult
+        }
+
+        let embeddingProvider = self.embeddingProvider
+
+        // 1. 执行多路召回
+        let rawResults = await embeddingProvider.multiQuerySearch(query: trimmedQuery, topK: AppConfig.AI.topKResults)
+
+        guard !rawResults.isEmpty else {
+            return emptyContextResult
+        }
+
+        // 2. 执行二阶段重排序 (Two-Stage Rerank)
+        let searchResults = reranker.rerank(query: trimmedQuery, candidates: rawResults, topK: PromptConstants.RAGPrompt.maxContextPages)
+        guard !searchResults.isEmpty else {
+            return emptyContextResult
+        }
+
+        // 3. 智能压缩逻辑 (Compression)
+        let compressedResults = compressSearchResults(searchResults)
+
+        // 4. 聚合分块上下文并提取 Source 模型（按每页最高相关分降序、pageID 升序稳定排序，消除 Dictionary 随机序）
         var rawContext = "\(L10n.AI.LLM.Prompt.relevantPages)\n"
         var sources: [KnowledgeSource] = []
         let groupedResults = Dictionary(grouping: compressedResults) { $0.chunk.pageID }
+        let sortedGroups = groupedResults.sorted { lhs, rhs in
+            let lhsMax = lhs.value.map(\.score).max() ?? -.greatestFiniteMagnitude
+            let rhsMax = rhs.value.map(\.score).max() ?? -.greatestFiniteMagnitude
+            if lhsMax != rhsMax { return lhsMax > rhsMax }
+            return lhs.key.uuidString < rhs.key.uuidString
+        }
 
-        for (pageID, results) in groupedResults {
+        for (pageID, results) in sortedGroups {
             let store = self.pageRepository
             if let page = try? await store.fetch(id: pageID) {
                 rawContext += "\n---\n## \(page.title) [\(L10n.AI.LLM.Prompt.typeLabel): \(page.pageType.displayName)]\n"
@@ -287,14 +315,17 @@ final class LLMContextBuilder: @unchecked Sendable {
         // 通过可注入的实体识别器获取实体列表
         let entities = entityRecognizer(text)
         for original in entities {
-            // 仅对有效长度的敏感实体进行遮掩，避免过短噪音，且避免重复分配
+            // 仅对有效长度的敏感实体进行遮掩，避免过短噪音，且避免重复分配与已有占位符键碰撞
             if original.count >= LLMConstants.Anonymization.minEntityLength, reversedMapping[original] == nil {
-                let character = Character(UnicodeScalar(UInt8(LLMConstants.Anonymization.asciiUppercaseA) + UInt8(count % LLMConstants.Anonymization.alphabetSize)))
-                let suffix = count >= LLMConstants.Anonymization.alphabetSize ? "\(count / LLMConstants.Anonymization.alphabetSize)" : ""
-                let placeholder = "\(LLMConstants.Anonymization.placeholderPrefix)\(character)\(suffix)\(LLMConstants.Anonymization.placeholderSuffix)"
+                var placeholder: String
+                repeat {
+                    let character = Character(UnicodeScalar(UInt8(LLMConstants.Anonymization.asciiUppercaseA) + UInt8(count % LLMConstants.Anonymization.alphabetSize)))
+                    let suffix = count >= LLMConstants.Anonymization.alphabetSize ? "\(count / LLMConstants.Anonymization.alphabetSize)" : ""
+                    placeholder = "\(LLMConstants.Anonymization.placeholderPrefix)\(character)\(suffix)\(LLMConstants.Anonymization.placeholderSuffix)"
+                    count += 1
+                } while mapping[placeholder] != nil
                 mapping[placeholder] = original
                 reversedMapping[original] = placeholder
-                count += 1
             }
         }
 
@@ -370,7 +401,8 @@ final class ChatHistoryStore: ObservableObject {
 
     /// Returns the last N messages (typically for LLM context window).
     func recent(_ count: Int) -> ArraySlice<ChatMessageDTO> {
-        messages.suffix(count)
+        guard count > 0 else { return [] }
+        return messages.suffix(count)
     }
 
     private func load() {

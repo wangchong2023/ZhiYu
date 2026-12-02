@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class OnDeviceLLMServiceTests: XCTestCase {
@@ -199,5 +199,39 @@ final class OnDeviceLLMServiceTests: XCTestCase {
 
     func testConfig_contentPreviewChars_is200() {
         XCTAssertEqual(OnDeviceLLMService.Config.contentPreviewChars, 200)
+    }
+
+    // MARK: - 速度边界与取消传播回归 (#318)
+
+    func testSafeInferenceSpeed_zeroOrNegativeOrNaNElapsedProducesFiniteSpeed() {
+        let zeroSpeed = OnDeviceLLMService.safeInferenceSpeed(tokenCount: 100, elapsed: 0)
+        let negativeSpeed = OnDeviceLLMService.safeInferenceSpeed(tokenCount: 100, elapsed: -5.0)
+        let nanSpeed = OnDeviceLLMService.safeInferenceSpeed(tokenCount: 100, elapsed: .nan)
+        let emptyTokenSpeed = OnDeviceLLMService.safeInferenceSpeed(tokenCount: 0, elapsed: 0.5)
+
+        XCTAssertTrue(zeroSpeed.isFinite && zeroSpeed > 0, "0 耗时不应产生 Infinity")
+        XCTAssertEqual(zeroSpeed, 100_000.0, accuracy: 0.1)
+        XCTAssertEqual(negativeSpeed, 100_000.0, accuracy: 0.1)
+        XCTAssertEqual(nanSpeed, 100_000.0, accuracy: 0.1)
+        XCTAssertEqual(emptyTokenSpeed, 0.0)
+    }
+
+    func testGenerate_cancelledTaskPropagatesCancellationError() async {
+        let llmService = OnDeviceLLMService.shared
+        let task = Task { @MainActor in
+            try await llmService.generate(prompt: "hello", maxTokens: 16)
+        }
+        task.cancel()
+
+        do {
+            _ = try await task.value
+            XCTFail("已取消的生成任务应抛出 CancellationError")
+        } catch is CancellationError {
+            // 预期抛出 CancellationError
+        } catch {
+            XCTFail("取消不应被吞掉或转为其他错误: \(error)")
+        }
+
+        XCTAssertFalse(llmService.isGenerating, "取消退出后 isGenerating 必须复位为 false")
     }
 }

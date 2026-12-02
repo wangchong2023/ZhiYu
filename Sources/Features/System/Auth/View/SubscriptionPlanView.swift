@@ -30,6 +30,7 @@ struct PlanFeature {
 @MainActor
 public struct SubscriptionPlanView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.interfaceIdiom) private var idiom
     @Environment(AuthService.self) private var authService
     @Environment(ThemeManager.self) var themeManager
     @Dependency(\.pluginRegistry) var registry
@@ -120,6 +121,7 @@ public struct SubscriptionPlanView: View {
                     }
                 }
                 .padding(DesignTokens.Spacing.medium)
+                .appDesktopReadableWidth(DesignTokens.Metrics.macReadableContentWidth)
             }
 
             // 全屏购买 Loading 覆盖
@@ -128,20 +130,23 @@ public struct SubscriptionPlanView: View {
             }
         }
         .navigationTitle(L10n.Auth.subscription)
-        .navigationBarTitleDisplayMode(.inline)
+        .appNavigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
+            appToolbarLeading {
                 Button(action: { isQuotaExpanded.toggle() }) {
                     Image(systemName: DesignTokens.Icons.chartBarDoc)
                         .font(.body.bold())
                 }
+                .appToolbarButtonStyle()
                 .popover(isPresented: $isQuotaExpanded) {
                     quotaPopoverContent
                         .presentationCompactAdaptation(.popover)
                 }
             }
-            ToolbarItem(placement: .confirmationAction) {
-                Button(L10n.Common.done) { dismiss() }
+            if idiom != .mac {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.Common.done) { dismiss() }
+                }
             }
         }
     }
@@ -231,7 +236,7 @@ public struct SubscriptionPlanView: View {
         AppCard {
             VStack(spacing: DesignTokens.Spacing.medium) {
                 Image(systemName: DesignTokens.Icons.crown)
-                    .font(.system(size: DesignTokens.Reference.FontSize.mega)) // Dynamic Type
+                    .font(.system(size: DesignTokens.SystemFontSize.mega)) // Dynamic Type
                     .foregroundStyle(
                         LinearGradient(
                             colors: [Color.theme.yellow, Color.theme.orange],

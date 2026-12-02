@@ -11,12 +11,9 @@
 import Foundation
 import UFPCore
 import Dependencies
-#if os(iOS)
-import UIKit
-#endif
 
 /// 网页/PDF/Office 图片提取 + OCR 处理器
-final class ImageExtractor: @unchecked Sendable {
+struct ImageExtractor: Sendable {
 
     private let maxImageSize = AppConstants.Keys.ImportLimits.maxImageSizeBytes
     private let maxImages = AppConstants.Keys.ImportLimits.maxImagesPerPage
@@ -34,8 +31,10 @@ final class ImageExtractor: @unchecked Sendable {
         var okCount = 0
 
         for url in urls {
+            if Task.isCancelled { break }
             guard let data = await downloadImage(url) else { continue }
             if data.count > maxImageSize { continue }
+            if Task.isCancelled { break }
             await ocrAndAppend(data: data, okCount: &okCount, results: &results, template: ProcessorConstants.OCRAnnotation.htmlImageTemplate)
         }
 
@@ -58,7 +57,11 @@ final class ImageExtractor: @unchecked Sendable {
         var allData: [Data] = []
 
         guard let archive = ZipUtility.readZipArchive(at: url) else { return "" }
-        for (path, data) in archive {
+        let sortedEntries = archive.sorted {
+            $0.key.localizedStandardCompare($1.key) == .orderedAscending
+        }
+        for (path, data) in sortedEntries {
+            if Task.isCancelled { break }
             let lower = path.lowercased()
             guard imageFolders.contains(where: { lower.hasPrefix($0) }) else { continue }
             guard AppConstants.Keys.ImportLimits.imageExtensions.contains(where: { lower.hasSuffix($0) }) else { continue }
@@ -79,6 +82,7 @@ final class ImageExtractor: @unchecked Sendable {
         var okCount = 0
 
         for data in dataList {
+            if Task.isCancelled { break }
             await ocrAndAppend(data: data, okCount: &okCount, results: &results, template: ProcessorConstants.OCRAnnotation.prefixedImageTemplate, prefixArgs: prefix)
         }
         return Self.formatOCRResults(results)
@@ -114,20 +118,25 @@ final class ImageExtractor: @unchecked Sendable {
 
     // MARK: - HTML 解析
 
-    /// 从 HTML 中提取所有 <img> 标签的 src 属性
+    /// 从 HTML 中提取所有 <img> 标签的 src 属性（去重并保持原始顺序）
     func parseImageURLs(from html: String, baseURL: URL?) -> [URL] {
         guard let pattern = try? Regex(ProcessorConstants.HTMLRegex.imgSrcTag) else { return [] }
         var urls: [URL] = []
+        var seen: Set<URL> = []
         for match in html.matches(of: pattern) {
             let output = match.output
             guard let src = output[output.startIndex.advanced(by: 1)].substring else { continue }
-            guard let url = resolveURL(String(src), baseURL: baseURL) else { continue }
+            let trimmedSrc = String(src).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedSrc.isEmpty,
+                  let url = resolveURL(trimmedSrc, baseURL: baseURL) else { continue }
             // 过滤明显不是图片的 URL（SVG 跳过，图标太小）
             let ext = url.pathExtension.lowercased()
             guard ext != ProcessorConstants.FileFormat.svg else { continue }
             // VULN-007 修复：SSRF 防护 — 拒绝内网/环回/链路本地图片地址
             guard SSRFGuard.isSafeURL(url) else { continue }
-            urls.append(url)
+            if seen.insert(url).inserted {
+                urls.append(url)
+            }
         }
         return urls
     }
@@ -139,9 +148,19 @@ final class ImageExtractor: @unchecked Sendable {
         guard SSRFGuard.isSafeURL(url) else { return nil }
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForResource = AppConstants.Keys.ImportLimits.imageDownloadTimeoutSeconds
-        let session = URLSession(configuration: config)
+        // VULN-290 修复：逐跳校验重定向目标，禁止跳到内网地址
+        let session = URLSession(
+            configuration: config,
+            delegate: SSRFRedirectGuardDelegate(),
+            delegateQueue: nil
+        )
+        defer { session.finishTasksAndInvalidate() }
         do {
-            let (data, _) = try await session.data(from: url)
+            let (data, response) = try await session.data(from: url)
+            // VULN-290 修复：校验 HTTP 响应状态码，4xx/5xx 错误页面直接拒绝
+            guard let http = response as? HTTPURLResponse,
+                  SystemConstants.HTTPStatusCode.isSuccess(http.statusCode),
+                  !data.isEmpty else { return nil }
             return data
         } catch {
             return nil
@@ -151,31 +170,53 @@ final class ImageExtractor: @unchecked Sendable {
     // MARK: - OCR
 
     private func ocrImage(_ data: Data) async -> String? {
-        #if os(iOS)
         guard let image = AppImage(data: data) else { return nil }
         return try? await ocrService.recognizeText(from: image)
-        #else
-        return nil
-        #endif
     }
 
     // MARK: - Helpers
 
+    /// 下载重定向守卫：对每一跳目标重新执行 SSRF 校验，不安全则取消重定向
+    private final class SSRFRedirectGuardDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping @Sendable (URLRequest?) -> Void
+        ) {
+            guard let url = request.url, SSRFGuard.isSafeURL(url) else {
+                completionHandler(nil)
+                return
+            }
+            completionHandler(request)
+        }
+    }
+
+    private enum SchemeConstants {
+        static let allowedSchemes: Set<String> = ["http", "https"]
+    }
+
     private func resolveURL(_ src: String, baseURL: URL?) -> URL? {
-        if src.hasPrefix(SystemConstants.URLScheme.http) || src.hasPrefix(SystemConstants.URLScheme.https) {
-            return URL(string: src)
+        let lowerSrc = src.lowercased()
+        let resolved: URL?
+        if lowerSrc.hasPrefix(SystemConstants.URLScheme.http) || lowerSrc.hasPrefix(SystemConstants.URLScheme.https) {
+            resolved = URL(string: src)
+        } else if src.hasPrefix(ProcessorConstants.MarkdownSyntax.doubleSlash) {
+            resolved = URL(string: "\(ProcessorConstants.WebScraper.httpsPrefix)\(src)")
+        } else if let base = baseURL {
+            // 原生相对解析，保留 query string（?w=800）与 fragment
+            resolved = URL(string: src, relativeTo: base)?.absoluteURL
+        } else {
+            resolved = nil
         }
-        if src.hasPrefix(ProcessorConstants.MarkdownSyntax.doubleSlash) {
-            return URL(string: "\(ProcessorConstants.WebScraper.httpsPrefix)\(src)")
+
+        // 协议白名单：仅允许 HTTP/HTTPS，拦截 javascript:/data:/file: 等非网络协议
+        guard let candidate = resolved,
+              let scheme = candidate.scheme?.lowercased(),
+              SchemeConstants.allowedSchemes.contains(scheme) else {
+            return nil
         }
-        if src.hasPrefix(ProcessorConstants.MarkdownSyntax.slash), let base = baseURL {
-            var components = URLComponents(url: base, resolvingAgainstBaseURL: true)
-            components?.path = ""
-            return components?.url?.appendingPathComponent(String(src.dropFirst()))
-        }
-        if let base = baseURL {
-            return URL(string: src, relativeTo: base)?.absoluteURL
-        }
-        return nil
+        return candidate
     }
 }

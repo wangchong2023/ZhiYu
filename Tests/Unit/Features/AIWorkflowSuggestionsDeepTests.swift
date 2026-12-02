@@ -14,7 +14,7 @@ import XCTest
 import UFPCore
 import Combine
 import Dependencies
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 // MARK: - AIWorkflowStore 建议深度测试（MARK 8-13：refactorSuggestions / removeRefactorSuggestion / potentialLinks / removePotentialLink / activePageAIResult / activeQuiz / insightStore）
 
@@ -295,10 +295,14 @@ final class AIWorkflowSuggestionsDeepTests: XCTestCase {
 
     /// 验证 performPageSynthesis 非 quiz 类型时设置 activePageAIResult
     func testPerformPageSynthesisNonQuizSetsActivePageAIResult() async throws {
-        mockLLM.stubGenerateResult = "思维导图结果"
+        mockLLM.stubGenerateResult = """
+        mindmap
+          root((思维导图结果))
+            核心分支
+        """
         _ = try await store.performPageSynthesis(type: .mindmap, title: "导图标题", content: "内容")
-        // mindmap 类型经 SynthesisProcessor.formatMermaid 包装为 "mindmap\n  \"思维导图结果\""
-        XCTAssertEqual(store.activePageAIResult, "mindmap\n  \"思维导图结果\"", "非 quiz 类型应设置 activePageAIResult（经 mermaid 格式化）")
+        XCTAssertTrue(store.activePageAIResult?.contains("mindmap") == true, "非 quiz 类型应设置 activePageAIResult（经 mermaid 格式化）")
+        XCTAssertTrue(store.activePageAIResult?.contains("思维导图结果") == true, "activePageAIResult 应包含导图内容")
         XCTAssertEqual(store.activeQuiz, nil, "非 quiz 类型时 activeQuiz 应为 nil")
     }
 

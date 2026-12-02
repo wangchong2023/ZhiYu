@@ -8,7 +8,7 @@
 
 import XCTest
 import Foundation
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 #if !os(watchOS)
 import EventKit
@@ -65,6 +65,45 @@ final class IOSReminderServiceAuthorizationTests: XCTestCase {
 
         try await service.createReminder(title: "Test", notes: "Notes")
         XCTAssertTrue(saveCalled.value, "save 应被调用")
+    }
+
+    // MARK: - 缺陷 #372 回归：标题/备注空白裁剪与取消任务不再写入系统提醒
+
+    func testCreateReminder_trimsTitleAndNotesAndHonorsCancellation() async throws {
+        let capturedTitle = MutableBox("")
+        let capturedNotes = MutableBox("")
+        let service = iOSReminderService(
+            requestAccess: { true },
+            defaultCalendar: { EKCalendar(for: .reminder, eventStore: EKEventStore()) },
+            calendars: { _ in [] },
+            save: { reminder, _ in
+                capturedTitle.value = reminder.title ?? ""
+                capturedNotes.value = reminder.notes ?? ""
+            }
+        )
+
+        try await service.createReminder(title: "  复习图谱  \n", notes: "  重点章节  ")
+        XCTAssertEqual(capturedTitle.value, "复习图谱")
+        XCTAssertEqual(capturedNotes.value, "重点章节")
+
+        let saveCalledAfterCancel = MutableBox(false)
+        let cancelService = iOSReminderService(
+            requestAccess: { true },
+            defaultCalendar: { EKCalendar(for: .reminder, eventStore: EKEventStore()) },
+            calendars: { _ in [] },
+            save: { _, _ in saveCalledAfterCancel.value = true }
+        )
+
+        let task = Task {
+            try await cancelService.createReminder(title: "Canceled", notes: "")
+        }
+        task.cancel()
+        do {
+            try await task.value
+            XCTFail("已取消任务应抛出 CancellationError")
+        } catch is CancellationError {
+            XCTAssertFalse(saveCalledAfterCancel.value, "任务取消后严禁继续保存系统提醒")
+        }
     }
 }
 #endif

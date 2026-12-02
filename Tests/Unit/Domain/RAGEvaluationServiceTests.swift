@@ -10,7 +10,7 @@
 //
 import XCTest
 import UFPCore
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class RAGEvaluationServiceTests: XCTestCase {
@@ -710,5 +710,139 @@ final class RAGEvaluationServiceTests: XCTestCase {
         XCTAssertEqual(map, 0.0)
         XCTAssertEqual(lat.sampleCount, 0)
         XCTAssertEqual(tok.totalTokens, 0)
+    }
+
+    // MARK: - 缺陷 #117 回归：Markdown 包裹 JSON 兼容与越界/NaN 评分钳位
+
+    func testEvaluationClampsOutOfRangeScoresAndHandlesMarkdownFence() async {
+        XCTAssertEqual(RAGEvaluationService.sanitizeScore(85.0), 1.0)
+        XCTAssertEqual(RAGEvaluationService.sanitizeScore(-0.5), 0.0)
+        XCTAssertEqual(RAGEvaluationService.sanitizeScore(Double.nan), 0.0)
+        XCTAssertEqual(RAGEvaluationService.sanitizeScore(Double.infinity), 0.0)
+
+        mockLLM.generateHandler = { _, _ in
+            return """
+            ```json
+            {
+                "faithfulness": 1.5,
+                "relevance": -0.2,
+                "context_precision": 0.8,
+                "hallucination_rate": 2.0,
+                "citation_accuracy": -1.0
+            }
+            ```
+            """
+        }
+
+        let report = await evaluationService.evaluate(query: "越界评分测试", answer: "回答", context: "上下文")
+        XCTAssertEqual(report.faithfulness, 1.0, accuracy: 0.001)
+        XCTAssertEqual(report.relevance, 0.0, accuracy: 0.001)
+        XCTAssertEqual(report.precision, 0.8, accuracy: 0.001)
+        XCTAssertEqual(report.hallucinationRate, 1.0, accuracy: 0.001)
+        XCTAssertEqual(report.citationAccuracy, 0.0, accuracy: 0.001)
+        XCTAssertEqual(report.status, L10n.AI.Eval.Status.pass)
+    }
+
+    // MARK: - 缺陷 #198 回归：字符串数值评分兼容与 Bool 误桥接拦截
+
+    func testSanitizeScore_parsesNumericStringsAndRejectsBooleans() async {
+        XCTAssertEqual(RAGEvaluationService.sanitizeScore("0.88"), 0.88, accuracy: 0.001)
+        XCTAssertEqual(RAGEvaluationService.sanitizeScore(" 1.4 "), 1.0, accuracy: 0.001)
+        XCTAssertEqual(RAGEvaluationService.sanitizeScore(1), 1.0, accuracy: 0.001)
+        XCTAssertEqual(RAGEvaluationService.sanitizeScore(true), 0.0, accuracy: 0.001, "JSON Bool true 不得被 NSNumber 误桥接为 1.0")
+        XCTAssertEqual(RAGEvaluationService.sanitizeScore("NaN"), 0.0, accuracy: 0.001)
+
+        mockLLM.generateHandler = { _, _ in
+            return """
+            好的，以下是本次问答的评估结果：
+            ```json
+            {
+                "faithfulness": "0.92",
+                "relevance": "0.85",
+                "context_precision": 1,
+                "hallucination_rate": false,
+                "citation_accuracy": "0.90"
+            }
+            ```
+            希望以上评估对您有帮助！
+            """
+        }
+
+        let report = await evaluationService.evaluate(query: "字符串评分测试", answer: "回答", context: "上下文")
+        XCTAssertEqual(report.faithfulness, 0.92, accuracy: 0.001)
+        XCTAssertEqual(report.relevance, 0.85, accuracy: 0.001)
+        XCTAssertEqual(report.precision, 1.0, accuracy: 0.001)
+        XCTAssertEqual(report.hallucinationRate, 0.0, accuracy: 0.001)
+        XCTAssertEqual(report.citationAccuracy, 0.90, accuracy: 0.001)
+        XCTAssertEqual(report.status, L10n.AI.Eval.Status.pass)
+    }
+
+    // MARK: - 缺陷 #208 回归：rank<=0 不产生 Inf/NaN，且 0 命中查询计入 F1 均值避免虚高
+
+    func testGovernanceMetrics_zeroRankSafeAndZeroHitCountsInF1Average() async throws {
+        // 1. 写入两条评估记录：第一条命中 100%（含异常 rank = 0），第二条 0 命中
+        let eval1 = RAGEvaluation(query: "q1", answer: "a1", faithfulness: 0.9, relevance: 0.9, precision: 0.9, evaluatorModel: "test")
+        let eval2 = RAGEvaluation(query: "q2", answer: "a2", faithfulness: 0.2, relevance: 0.2, precision: 0.2, evaluatorModel: "test")
+        try await governanceStore.saveRAGEvaluation(eval1)
+        try await governanceStore.saveRAGEvaluation(eval2)
+
+        let saved = try await governanceStore.fetchRAGEvaluations(limit: 10)
+        guard let id1 = saved.first(where: { $0.query == "q1" })?.id,
+              let id2 = saved.first(where: { $0.query == "q2" })?.id else {
+            return XCTFail("应能取回刚保存的两条评估记录 ID")
+        }
+
+        // 查询 1：异常 rank == 0 且命中相关文档（F1 = 1.0）
+        try await governanceStore.saveRetrievalSnapshots([
+            RetrievalSnapshot(evaluationID: id1, rank: 0, sourceID: "src-hit", pageTitle: "Hit", snippet: "s", score: 0.9)
+        ])
+        try await governanceStore.saveRelevanceJudgments([
+            RelevanceJudgment(queryHash: "h1", query: "q1", sourceID: "src-hit", relevanceLevel: 2, judgeSource: "llm-auto", evaluationID: id1)
+        ])
+
+        // 查询 2：存在相关文档但 Top-K 完全未命中（F1 应为 0.0 并计入均值）
+        try await governanceStore.saveRetrievalSnapshots([
+            RetrievalSnapshot(evaluationID: id2, rank: 1, sourceID: "src-miss", pageTitle: "Miss", snippet: "s", score: 0.1)
+        ])
+        try await governanceStore.saveRelevanceJudgments([
+            RelevanceJudgment(queryHash: "h2", query: "q2", sourceID: "src-expected", relevanceLevel: 2, judgeSource: "llm-auto", evaluationID: id2)
+        ])
+
+        let mrr = try await governanceStore.calculateMRR(days: 30)
+        let ndcg = try await governanceStore.calculateNDCG(days: 30, k: 5)
+        let f1 = try await governanceStore.calculateF1Score(days: 30, k: 5)
+
+        XCTAssertTrue(mrr.isFinite && mrr <= 1.0, "rank=0 时 MRR 必须有限且 <= 1.0，实际: \(mrr)")
+        XCTAssertTrue(ndcg.isFinite && ndcg <= 1.0, "rank=0 时 NDCG 必须有限且 <= 1.0，实际: \(ndcg)")
+        XCTAssertEqual(f1, 0.5, accuracy: 0.001, "1 条满分(1.0) + 1 条零命中(0.0) 的 F1 均值必须为 0.5，不得跳过零命中查询导致虚高为 1.0")
+    }
+
+    // MARK: - 缺陷 #253 回归：宽容 relevance_scores 解析与短数组启发式来源精准标注
+
+    func testParseRelevanceScores_supportsDoubleStringFiltersBoolAndClamps() {
+        let raw: [Any] = [2.0, "1", true, 9, -2, "bad"]
+        let parsed = RAGEvaluationService.parseRelevanceScores(raw)
+        XCTAssertEqual(parsed, [2, 1, 2, 0], "应兼容浮点/字符串、跳过 Bool/非法串并钳位至 [0, 2]")
+        XCTAssertNil(RAGEvaluationService.parseRelevanceScores([]))
+    }
+
+    func testMakeRelevanceJudgments_shortLLMArrayMarksFallbackAsHeuristic() {
+        let sources = [
+            KnowledgeSource(pageID: UUID(), title: "S1", snippet: "a", score: 0.9),
+            KnowledgeSource(pageID: UUID(), title: "S2", snippet: "b", score: 0.8),
+            KnowledgeSource(pageID: UUID(), title: "S3", snippet: "c", score: 0.1)
+        ]
+        let judgments = RAGEvaluationService.makeRelevanceJudgments(
+            evalID: 1,
+            query: "测试查询",
+            sources: sources,
+            relevanceScoresJSON: [2]
+        )
+
+        XCTAssertEqual(judgments.count, 3)
+        XCTAssertEqual(judgments[0].judgeSource, "llm-auto")
+        XCTAssertEqual(judgments[0].relevanceLevel, 2)
+        XCTAssertEqual(judgments[1].judgeSource, "heuristic", "LLM 评分数组未覆盖的源必须标记为 heuristic")
+        XCTAssertEqual(judgments[2].judgeSource, "heuristic", "LLM 评分数组未覆盖的源必须标记为 heuristic")
     }
 }

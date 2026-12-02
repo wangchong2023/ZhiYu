@@ -19,6 +19,7 @@ import MachO
 @MainActor
 final class PerformanceService: ObservableObject {
     @Published var metrics: PerformanceMetrics = PerformanceMetrics()
+    private var aiSuccessCount: Int = 0
     
     /// 性能指标类型
     enum MetricType: Sendable {
@@ -76,7 +77,7 @@ final class PerformanceService: ObservableObject {
         return result
     }
 
-    /// 异步测量支持
+    /// 异步测量支持（仅对 AI/LLM/RAG 标签更新 aiSuccessRate 与 llmCallCount，非 AI 失败不污染 AI 成功率）
     func measureAsync<T>(_ label: String, operation: () async throws -> T) async throws -> T {
         let start = CFAbsoluteTimeGetCurrent()
         do {
@@ -84,8 +85,11 @@ final class PerformanceService: ObservableObject {
             recordDuration(label, start: start)
             return result
         } catch {
-            // 记录失败率
-            metrics.aiSuccessRate = (metrics.aiSuccessRate * Double(metrics.llmCallCount) + 0.0) / Double(metrics.llmCallCount + 1)
+            if isAILabel(label) {
+                metrics.llmCallCount += 1
+                metrics.aiSuccessRate = Double(aiSuccessCount) / Double(metrics.llmCallCount)
+                metrics.lastUpdated = Date()
+            }
             throw error
         }
     }
@@ -96,19 +100,28 @@ final class PerformanceService: ObservableObject {
         updateMetric(label, duration: duration)
     }
 
+    private func isAILabel(_ label: String) -> Bool {
+        label.contains(CoreConstants.PerformanceLabel.ai)
+            || label.contains(CoreConstants.PerformanceLabel.llm)
+            || label == CoreConstants.PerformanceLabel.ragChain
+    }
+
     private func updateMetric(_ label: String, duration: TimeInterval) {
+        let safeDuration: TimeInterval = (duration.isFinite && duration >= 0) ? duration : 0
         switch label {
-        case "save": metrics.saveDuration = duration
-        case "load": metrics.loadDuration = duration
-        case "lint": metrics.lintDuration = duration
-        case "graphLayout": metrics.graphLayoutDuration = duration
-        case "search": metrics.searchDuration = duration
-        case "ragChain": metrics.ragChainDuration = duration
+        case "save": metrics.saveDuration = safeDuration
+        case "load": metrics.loadDuration = safeDuration
+        case "lint": metrics.lintDuration = safeDuration
+        case "graphLayout": metrics.graphLayoutDuration = safeDuration
+        case "search": metrics.searchDuration = safeDuration
+        case "ragChain": metrics.ragChainDuration = safeDuration
         default: break
         }
         
-        if label.contains(CoreConstants.PerformanceLabel.ai) || label.contains(CoreConstants.PerformanceLabel.llm) || label == CoreConstants.PerformanceLabel.ragChain {
+        if isAILabel(label) {
+            aiSuccessCount += 1
             metrics.llmCallCount += 1
+            metrics.aiSuccessRate = Double(aiSuccessCount) / Double(metrics.llmCallCount)
         }
         
         metrics.lastUpdated = Date()
@@ -135,8 +148,8 @@ final class PerformanceService: ObservableObject {
     /// - Parameter pageCount: 页面总数
     /// - Parameter totalWords: 总字数
     func updatePageMetrics(pageCount: Int, totalWords: Int) {
-        metrics.pageCount = pageCount
-        metrics.totalWords = totalWords
+        metrics.pageCount = max(0, pageCount)
+        metrics.totalWords = max(0, totalWords)
         metrics.lastUpdated = Date()
     }
     
@@ -145,8 +158,8 @@ final class PerformanceService: ObservableObject {
     /// - Parameter nodes: nodes
     /// - Parameter edges: edges
     func updateGraphMetrics(nodes: Int, edges: Int) {
-        metrics.graphNodeCount = nodes
-        metrics.graphEdgeCount = edges
+        metrics.graphNodeCount = max(0, nodes)
+        metrics.graphEdgeCount = max(0, edges)
         metrics.lastUpdated = Date()
     }
     

@@ -26,9 +26,9 @@ struct ContentView: View {
     @Environment(AppEnvironment.self) var appEnvironment
     @Environment(SettingsStore.self) var settingsStore
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.interfaceIdiom) internal var idiom
     
     @StateObject internal var tooltipManager = TooltipManager.shared
-    @State internal var showCommandPalette = false
     @Namespace internal var heroNamespace
     @EnvironmentObject var onboardingService: OnboardingService
     @EnvironmentObject var medalService: MedalService
@@ -40,6 +40,8 @@ struct ContentView: View {
     @Dependency(\.autoLoginPolicy) internal var autoLoginPolicy: any AutoLoginPolicyProtocol
 
     @State internal var showSidebar = false
+    @State internal var splitColumnVisibility: NavigationSplitViewVisibility = .all
+    @State internal var isKnowledgeSidebarVisible = true
     // Bug #71 修复：AuthSession 是 @Observable，@State 包装单例语义错误且不保证
     // 内部属性变化触发重绘。改为直接引用单例，@Observable 会自动追踪。
     internal var authSession = AuthSession.shared
@@ -61,7 +63,13 @@ struct ContentView: View {
             // 主内容层
             mainContainer(tintColor: tintColor)
                 .onToggleSidebar {
-                    showSidebar.toggle()
+                    if appEnv.screenClass == .compact {
+                        showSidebar.toggle()
+                    } else {
+                        withAnimation(DesignTokens.Animation.Config.prominentSpring) {
+                            splitColumnVisibility = (splitColumnVisibility == .detailOnly) ? .all : .detailOnly
+                        }
+                    }
                 }
             
             // 数据库损坏或降级警告横幅
@@ -89,63 +97,19 @@ struct ContentView: View {
                     .zIndex(DesignTokens.ZIndex.lockOverlay)
             }
         }
-        .fullScreenCover(isPresented: $router.isShowingSettingsSheet) {
-            SettingsView()
-                .environment(store)
-                .environment(router)
-                .environment(appEnvironment)
-                .environment(settingsStore)
-                .environmentObject(onboardingService)
-                .environment(themeManager)
-                .environment(\.locale, router.currentLocale)
-                .preferredColorScheme(themeManager.colorSchemeMode.preferredColorScheme)
-        }
-        .fullScreenCover(isPresented: $router.isShowingAISettingsSheet) {
-            NavigationStack {
-                AISettingsView()
-            }
-            .environment(store)
-            .environment(router)
-            .environment(themeManager)
-            .preferredColorScheme(themeManager.colorSchemeMode.preferredColorScheme)
-            .applyPagePresentationSizing()
-        }
-
-        .fullScreenCover(isPresented: $router.isShowingProfileSheet) {
-            NavigationStack {
-                UserProfileView()
-            }
-            .environment(authService)
-            .globalSheetTheme()
-            .applyPresentationSizing()
-        }
-        .fullScreenCover(isPresented: $router.isShowingPlanSheet) {
-            NavigationStack {
-                SubscriptionPlanView()
-            }
-            .environment(authService)
-            .globalSheetTheme()
-            .applyPagePresentationSizing()
-        }
-        .fullScreenCover(isPresented: $router.isShowingPluginsSheet) {
-            NavigationStack {
-                PluginCenterView()
-            }
-            // Bug #70 修复：PluginCenterView 依赖 Router，缺失注入会导致 fatalError。
-            .environment(router)
-            .globalSheetTheme()
-            .applyPagePresentationSizing()
-        }
-        .fullScreenCover(isPresented: $router.isShowingAboutSheet) {
-            NavigationStack {
-                AboutView()
-            }
-            .environment(store)
-            .globalSheetTheme()
-            .applyPresentationSizing()
-        }
+        // macOS 原生场景由 openWindow/SettingsLink 提供设置等入口，不再挂载全屏弹窗（iOS/watchOS 保留 sheet 路径）。
+        .modifier(MainOverlayCoversModifier(
+            idiom: idiom,
+            router: router,
+            store: store,
+            appEnvironment: appEnvironment,
+            settingsStore: settingsStore,
+            onboardingService: onboardingService,
+            themeManager: themeManager,
+            authService: authService
+        ))
         .animation(DesignTokens.Animation.Config.prominentSpring, value: authSession.isLoggedIn || authSession.isGuest)
-        .animation(DesignTokens.Animation.Config.prominentSpring, value: vaultService.selectedVaultID)
+        .animation(DesignTokens.Animation.Config.prominentSpring, value: vaultService.selectedVaultID != nil)
         .environmentObject(MedalService.shared)
         .environment(\.locale, router.currentLocale)
         .onReceive(NotificationCenter.default.publisher(for: .databaseStateDidChange)) { _ in
@@ -167,15 +131,7 @@ struct ContentView: View {
                 }
             }
             
-            #if targetEnvironment(macCatalyst)
-            for scene in UIApplication.shared.connectedScenes {
-                if let windowScene = scene as? UIWindowScene {
-                    windowScene.titlebar?.titleVisibility = .hidden
-                    windowScene.titlebar?.toolbar = nil
-                }
             }
-            #endif
-        }
     }
     
     // MARK: - Sub-layers
@@ -219,26 +175,21 @@ extension View {
     /// 在 iPad/Mac 大屏使用 `.form` 级别尺寸（约 540×680pt）
     @ViewBuilder
     func applyPresentationSizing() -> some View {
-        #if os(iOS)
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *) {
             self.presentationSizing(.form)
         } else {
             self
                 .frame(minWidth: 540, minHeight: 680)
                 .presentationDetents([.large])
         }
-        #else
-        self.frame(minWidth: 540, minHeight: 680)
-        #endif
     }
 
     /// 大页面弹窗尺寸适配修饰符（内容丰富页面，如插件中心、开发者设置）
     /// 在 iPad/Mac 大屏使用 `.page` 级别尺寸，充分利用可用空间
     @ViewBuilder
     func applyPagePresentationSizing() -> some View {
-        #if os(iOS)
-        if #available(iOS 18.0, *) {
-            // iOS 18+ 使用 .page 撑满更大区域，比 .form 更宽更高
+        if #available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *) {
+            // iOS 18+ / macOS 15+ 使用 .page 撑满更大区域，比 .form 更宽更高
             applyPageSizing()
         } else {
             // iOS 17 及以下：设定足够大的最小尺寸以近似 .page 效果
@@ -246,10 +197,6 @@ extension View {
                 .frame(minWidth: 680, minHeight: 780)
                 .presentationDetents([.large])
         }
-        #else
-        // macOS Catalyst：固定宽高以适配桌面窗口比例
-        self.frame(minWidth: 720, minHeight: 820)
-        #endif
     }
     
     /// 设置页面专用的自适应宽屏弹窗尺寸修饰符
@@ -264,10 +211,6 @@ extension View {
             self
         } else {
             // iPad 与 Mac 大屏下，差异化控制尺寸，为双栏左右分栏提供完美的自适应呈现空间
-            #if targetEnvironment(macCatalyst)
-            // Mac Catalyst 运行模式下，指定适合 macOS 系统的固定宽屏尺寸
-            self.frame(width: DesignTokens.Metrics.minWindowWidth, height: DesignTokens.Metrics.minWindowHeight)
-            #else
             // iPad 设备运行模式下：防止强设 minWidth 导致系统默认的 sheet 内容发生截断。
             if #available(iOS 18.0, *) {
                 // iOS 18+ 利用 .page 级别的大宽度撑开 sheet，使其直接展开为双栏，消除多一级菜单的体验
@@ -278,7 +221,6 @@ extension View {
                     .frame(minHeight: 650)
                     .presentationDetents([.large])
             }
-            #endif
         }
     }
 
@@ -397,6 +339,82 @@ struct DatabaseCorruptedBanner: View {
                 Logger.shared.error("[DatabaseCorruptedBanner] Reverification" + " failed: \(error)", error: error)
             }
             isRetrying = false
+        }
+    }
+}
+
+// MARK: - 主场景全屏覆盖弹窗修饰符
+/// 针对 iOS/watchOS 挂载设置、AI设置、用户中心、订阅与插件等全屏 Sheet；
+/// macOS 原生场景由 openWindow/SettingsLink 提供对应入口，不在此挂载全屏弹窗。
+private struct MainOverlayCoversModifier: ViewModifier {
+    let idiom: InterfaceIdiom
+    @Bindable var router: Router
+    let store: AppStore
+    let appEnvironment: AppEnvironment
+    let settingsStore: SettingsStore
+    let onboardingService: OnboardingService
+    let themeManager: ThemeManager
+    let authService: AuthService
+
+    /// 非 macOS 平台挂载全屏设置与登录覆盖层，macOS 平台透传原内容由独立窗口承载
+    func body(content: Content) -> some View {
+        if idiom == .mac {
+            content
+        } else {
+            content
+                .appFullScreenCover(isPresented: $router.isShowingSettingsSheet) {
+                    SettingsView()
+                        .environment(store)
+                        .environment(router)
+                        .environment(appEnvironment)
+                        .environment(settingsStore)
+                        .environmentObject(onboardingService)
+                        .environment(themeManager)
+                        .environment(\.locale, router.currentLocale)
+                        .preferredColorScheme(themeManager.colorSchemeMode.preferredColorScheme)
+                }
+                .appFullScreenCover(isPresented: $router.isShowingAISettingsSheet) {
+                    NavigationStack {
+                        AISettingsView()
+                    }
+                    .environment(store)
+                    .environment(router)
+                    .environment(themeManager)
+                    .preferredColorScheme(themeManager.colorSchemeMode.preferredColorScheme)
+                    .applyPagePresentationSizing()
+                }
+                .appFullScreenCover(isPresented: $router.isShowingProfileSheet) {
+                    NavigationStack {
+                        UserProfileView()
+                    }
+                    .environment(authService)
+                    .globalSheetTheme()
+                    .applyPresentationSizing()
+                }
+                .appFullScreenCover(isPresented: $router.isShowingPlanSheet) {
+                    NavigationStack {
+                        SubscriptionPlanView()
+                    }
+                    .environment(authService)
+                    .globalSheetTheme()
+                    .applyPagePresentationSizing()
+                }
+                .appFullScreenCover(isPresented: $router.isShowingPluginsSheet) {
+                    NavigationStack {
+                        PluginCenterView()
+                    }
+                    .environment(router)
+                    .globalSheetTheme()
+                    .applyPagePresentationSizing()
+                }
+                .appFullScreenCover(isPresented: $router.isShowingAboutSheet) {
+                    NavigationStack {
+                        AboutView()
+                    }
+                    .environment(store)
+                    .globalSheetTheme()
+                    .applyPresentationSizing()
+                }
         }
     }
 }

@@ -9,6 +9,7 @@
 //  核心职责：知识摄入：文档导入、URL 抓取、OCR 扫描、PDF 解析。
 //
 import SwiftUI
+import ZhiYuDomain
 #if canImport(PDFKit)
 import PDFKit
 import UFPDesignSystem
@@ -118,6 +119,7 @@ struct PDFIngestSheet: View {
                 Text(L10n.Ingest.PDF.pageRange).tag(PDFIngestMode.pageRange)
                 Text(L10n.Ingest.PDF.highlightsOnly).tag(PDFIngestMode.highlights)
             }
+            .labelsHidden()
             .segmentedPickerStyleIfAvailable()
 
             if ingestMode == .pageRange {
@@ -195,9 +197,15 @@ struct PDFIngestSheet: View {
                     previewText = ""
                     return
                 }
-                let start = max(0, pageStart - 1)
-                let end = min(pdfDoc.pageCount, pageEnd)
-                let text = await ingestStore.extractPDFText(from: url, pageRange: start..<end)
+                guard let range = PDFPageRangeCalculator.calculateSafeRange(
+                    pageStart: pageStart,
+                    pageEnd: pageEnd,
+                    pageCount: pdfDoc.pageCount
+                ) else {
+                    previewText = ""
+                    return
+                }
+                let text = await ingestStore.extractPDFText(from: url, pageRange: range)
                 previewText = String(text.prefix(PDFConstants.previewTextLength))
                 #else
                 previewText = ""
@@ -223,9 +231,16 @@ struct PDFIngestSheet: View {
         case .pageRange:
             #if canImport(PDFKit)
             if let pdfDoc = pdfDocument, let url = pdfDoc.documentURL {
-                let start = max(0, pageStart - 1)
-                let end = min(pdfDoc.pageCount, pageEnd)
-                content = await ingestStore.extractPDFText(from: url, pageRange: start..<end)
+                if let range = PDFPageRangeCalculator.calculateSafeRange(
+                    pageStart: pageStart,
+                    pageEnd: pageEnd,
+                    pageCount: pdfDoc.pageCount
+                ) {
+                    content = await ingestStore.extractPDFText(from: url, pageRange: range)
+                } else {
+                    // 非法页码范围回退全文，避免构造非法 Range 崩溃
+                    content = await ingestStore.extractPDFText(from: url)
+                }
             }
             #endif
         case .highlights:
@@ -314,26 +329,23 @@ struct PDFDocumentRow: View {
 // MARK: - PDF Preview Wrapper
 /// PDF 预览包装器组件
 /// 负责在 SwiftUI 中嵌入原生 PDFView 渲染引擎，支持文档加载与自动缩放
-struct PDFPreviewWrapper: UIViewRepresentable {
+struct PDFPreviewWrapper: View {
     let url: URL
-    
-    /// 创建UIView
-    /// - Parameter context: context
-    /// - Returns: 返回值
-    func makeUIView(context: Context) -> PDFView {
-        let pdfView = PDFView()
-        pdfView.document = PDFKit.PDFDocument(url: url)
-        pdfView.autoScales = true
-        return pdfView
-    }
-    
-    /// 更新UIView
-    /// - Parameter uiView: uiView
-    /// - Parameter context: context
-    func updateUIView(_ uiView: PDFView, context: Context) {
-        if uiView.document?.documentURL != url {
-            uiView.document = PDFKit.PDFDocument(url: url)
-        }
+
+    var body: some View {
+        PlatformViewBridge(
+            make: { () -> PDFKit.PDFView in
+                let pdfView = PDFKit.PDFView()
+                pdfView.document = PDFKit.PDFDocument(url: url)
+                pdfView.autoScales = true
+                return pdfView
+            },
+            update: { (pdfView: PDFKit.PDFView) in
+                if pdfView.document?.documentURL != url {
+                    pdfView.document = PDFKit.PDFDocument(url: url)
+                }
+            }
+        )
     }
 }
 #endif

@@ -10,7 +10,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class ActivityServiceTests: XCTestCase {
@@ -173,5 +173,23 @@ final class ActivityServiceTests: XCTestCase {
         await service.updateProgress(id: taskID, progress: TestConstants.progressHalf,
                                      message: TestConstants.message)
         await service.endActivity(id: taskID)
+    }
+
+    // MARK: - 缺陷 #306 回归：非有限与越界进度安全钳位，防止 Int(progress * 100) 运行时崩溃
+
+    /// 验证 sanitizedProgress 与 sanitizedPercent 对 NaN/Infinity/负值/超 1 值安全钳位至 [0, 1] / [0, 100]
+    func testSanitizedProgressAndPercent_clampsNonFiniteAndOutOfRangeValues() {
+        XCTAssertEqual(ActivityService.sanitizedProgress(.nan), 0.0)
+        XCTAssertEqual(ActivityService.sanitizedProgress(.infinity), 0.0)
+        XCTAssertEqual(ActivityService.sanitizedProgress(-.infinity), 0.0)
+        XCTAssertEqual(ActivityService.sanitizedProgress(-0.5), 0.0)
+        XCTAssertEqual(ActivityService.sanitizedProgress(1.8), 1.0)
+        XCTAssertEqual(ActivityService.sanitizedProgress(0.45), 0.45)
+
+        XCTAssertEqual(ActivityService.sanitizedPercent(.nan), 0, "NaN 进度不得触发 Int(Double.nan) 崩溃")
+        XCTAssertEqual(ActivityService.sanitizedPercent(.infinity), 0, "Infinity 进度不得触发崩溃")
+        XCTAssertEqual(ActivityService.sanitizedPercent(-0.2), 0)
+        XCTAssertEqual(ActivityService.sanitizedPercent(1.5), 100)
+        XCTAssertEqual(ActivityService.sanitizedPercent(0.756), 76)
     }
 }

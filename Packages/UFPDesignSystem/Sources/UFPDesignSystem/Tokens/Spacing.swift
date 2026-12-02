@@ -154,6 +154,7 @@ public enum DesignTokens {
             public static let badgeOffset: CGFloat = 28
             public static let itemRadius: CGFloat = 16
             public static let displayIconSize: CGFloat = 120
+            public static let rewardPopupWidth: CGFloat = 320
             public static let splashIconSize: CGFloat = 80
             public static let blurRadius: CGFloat = 40
             public static let mainIconSize: CGFloat = 64

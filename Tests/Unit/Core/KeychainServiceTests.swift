@@ -8,7 +8,7 @@
 
 import XCTest
 import UFPCore
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class KeychainServiceTests: XCTestCase {
@@ -139,5 +139,76 @@ final class KeychainServiceTests: XCTestCase {
     func testRetrieveNonexistentKeyReturnsNil() throws {
         let retrieved = try service.retrieve(key: "batch6b_nonexistent_\(UUID().uuidString)")
         XCTAssertNil(retrieved)
+    }
+
+    // MARK: - 并发覆盖写入稳定性（缺陷 #166）
+
+    func testConcurrentStoreSameKeySucceedsWithoutDuplicateItemFailure() async throws {
+        let key = "concurrent_store_\(UUID().uuidString)"
+        defer { try? service.delete(key: key) }
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for idx in 0..<12 {
+                group.addTask { [service] in
+                    try service?.store(key: key, value: "val_\(idx)")
+                }
+            }
+            try await group.waitForAll()
+        }
+
+        let finalValue = try service.retrieve(key: key)
+        XCTAssertNotNil(finalValue, "并发写入同一 Key 后应保留有效值且不因 errSecDuplicateItem 报错")
+    }
+
+    // MARK: - 缺陷 #281 回归：原子覆盖写入不先删除旧凭据
+
+    func testOverwriteExistingKeyNeverLeavesNilWindowDuringConcurrentReads() async throws {
+        let key = "atomic_overwrite_\(UUID().uuidString)"
+        defer { try? service.delete(key: key) }
+
+        try service.store(key: key, value: "initial_token")
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { [service] in
+                for idx in 1...20 {
+                    try service?.store(key: key, value: "token_\(idx)")
+                }
+            }
+            group.addTask { [service] in
+                for _ in 0..<40 {
+                    let value = try service?.retrieve(key: key)
+                    XCTAssertNotNil(value, "原子覆盖更新期间绝不应出现先删后写导致的 nil 空窗期")
+                }
+            }
+            try await group.waitForAll()
+        }
+
+        let finalValue = try service.retrieve(key: key)
+        XCTAssertEqual(finalValue, "token_20", "所有覆盖写入完成后应保留最新值")
+    }
+
+    // MARK: - 缺陷 #341 回归：拦截空/纯空白 Keychain 键名
+
+    func testBlankOrWhitespaceKeyRejectedByStoreAndDeleteAndReturnsNilOnRetrieve() throws {
+        XCTAssertThrowsError(try service.store(key: "", value: "secret")) { error in
+            guard case KeychainError.invalidKey = error else {
+                XCTFail("空 key 应抛出 KeychainError.invalidKey，实际：\(error)")
+                return
+            }
+        }
+        XCTAssertThrowsError(try service.store(key: "   \n\t ", value: "secret")) { error in
+            guard case KeychainError.invalidKey = error else {
+                XCTFail("纯空白 key 应抛出 KeychainError.invalidKey，实际：\(error)")
+                return
+            }
+        }
+        XCTAssertThrowsError(try service.delete(key: "   ")) { error in
+            guard case KeychainError.invalidKey = error else {
+                XCTFail("删除纯空白 key 应抛出 KeychainError.invalidKey，实际：\(error)")
+                return
+            }
+        }
+        XCTAssertNil(try service.retrieve(key: "   \n "), "读取纯空白 key 应安全返回 nil")
+        XCTAssertFalse(KeychainError.invalidKey.errorDescription?.isEmpty ?? true)
     }
 }

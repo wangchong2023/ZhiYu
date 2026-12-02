@@ -53,10 +53,24 @@ final class CollaborationService: NSObject, ObservableObject {
     /// 数据应用代理
     weak var delegate: CollaborationDelegate?
 
-    private let maxRecentEdits = 100
+    private enum SyncConstants {
+        static let maxRecentEdits: Int = 100
+        static let initialSessionGeneration: UInt64 = 0
+        static let generationStep: UInt64 = 1
+    }
+
+    /// 会话代际令牌：每次启停或切换会话递增，阻断 stop() 后陈旧异步任务回写本地数据或污染状态文案
+    private var sessionGeneration: UInt64 = SyncConstants.initialSessionGeneration
+    /// 串行化远端页面落盘任务链，防止高频到达的同 ID 页面同步触发重复插入或 LWW 乱序覆盖
+    private var pendingRemoteSyncTask: Task<Void, Never>?
 
     private var userName: String {
-        keyStore?.string(forKey: AppConstants.Keys.Storage.userName) ?? appEnv.deviceName
+        if let stored = keyStore?.string(forKey: AppConstants.Keys.Storage.userName)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !stored.isEmpty {
+            return stored
+        }
+        return appEnv.deviceName
     }
 
     // MARK: - Init
@@ -95,10 +109,15 @@ final class CollaborationService: NSObject, ObservableObject {
     /// - Parameter roomName: roomName
     func startHosting(roomName: String) {
         guard isAvailable else { return }
-        self.roomName = roomName
+        let trimmedRoomName = roomName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedRoomName.isEmpty else { return }
+        sessionGeneration &+= SyncConstants.generationStep
+        pendingRemoteSyncTask?.cancel()
+        pendingRemoteSyncTask = nil
+        self.roomName = trimmedRoomName
         self.role = .owner
         connectionError = nil
-        provider.startHosting(roomName: roomName, userName: userName)
+        provider.startHosting(roomName: trimmedRoomName, userName: userName)
         isHosting = true
         isJoined = true
         // host 启动后自身已"连接"到房间，不需要等待 peer 连入
@@ -117,6 +136,9 @@ final class CollaborationService: NSObject, ObservableObject {
     /// - Parameter room: room
     func joinRoom(_ room: DiscoveredRoom) {
         guard isAvailable else { return }
+        sessionGeneration &+= SyncConstants.generationStep
+        pendingRemoteSyncTask?.cancel()
+        pendingRemoteSyncTask = nil
         self.role = .editor
         isConnecting = true
         provider.joinRoom(room)
@@ -124,6 +146,9 @@ final class CollaborationService: NSObject, ObservableObject {
 
     /// 停止
     func stop() {
+        sessionGeneration &+= SyncConstants.generationStep
+        pendingRemoteSyncTask?.cancel()
+        pendingRemoteSyncTask = nil
         provider.stop()
         isHosting = false
         isJoined = false
@@ -141,13 +166,18 @@ final class CollaborationService: NSObject, ObservableObject {
     /// setUserName
     /// - Parameter name: name
     func setUserName(_ name: String) {
-        keyStore?.set(name, forKey: AppConstants.Keys.Storage.userName)
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            keyStore?.removeObject(forKey: AppConstants.Keys.Storage.userName)
+        } else {
+            keyStore?.set(trimmed, forKey: AppConstants.Keys.Storage.userName)
+        }
     }
 
     private func appendEdit(_ edit: CollabEdit) {
         recentEdits.append(edit)
         // 超限时移除最早的记录，保持上限
-        if recentEdits.count > maxRecentEdits {
+        if recentEdits.count > SyncConstants.maxRecentEdits {
             recentEdits.removeFirst()
         }
     }
@@ -227,21 +257,34 @@ extension CollaborationService {
         guard let idString = pageData["id"] as? String,
               let pageID = UUID(uuidString: idString),
               let title = pageData["title"] as? String,
+              !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let content = pageData["content"] as? String,
               let typeRaw = pageData["type"] as? String,
               let pageType = PageType(rawValue: typeRaw),
               let tags = pageData["tags"] as? [String],
               let statusRaw = pageData["status"] as? String,
               let status = PageStatus(rawValue: statusRaw),
-              let updatedTs = pageData["updated"] as? TimeInterval
+              let updatedTs = pageData["updated"] as? TimeInterval,
+              updatedTs.isFinite
         else { return }
 
         let remoteUpdated = Date(timeIntervalSince1970: updatedTs)
-        guard let delegate = self.delegate else { return }
+        let capturedGeneration = sessionGeneration
+        let previousTask = pendingRemoteSyncTask
 
-        if let existingPage = delegate.pages.first(where: { $0.id == pageID }) {
-            // 使用 >= 而非 >，确保相同时间戳的远程更新也能应用（多端并发编辑场景）
-            if remoteUpdated >= existingPage.updatedAt {
+        pendingRemoteSyncTask = Task { @MainActor [weak self] in
+            // 串行等待前序同步任务结束，避免同 ID 连续到达导致重复插入或 LWW 乱序覆盖
+            await previousTask?.value
+            guard let self,
+                  !Task.isCancelled,
+                  self.sessionGeneration == capturedGeneration,
+                  let delegate = self.delegate else {
+                return
+            }
+
+            if let existingPage = delegate.pages.first(where: { $0.id == pageID }) {
+                // 使用 >= 而非 >，确保相同时间戳的远程更新也能应用（多端并发编辑场景）
+                guard remoteUpdated >= existingPage.updatedAt else { return }
                 var updated = existingPage
                 updated.title = title
                 updated.content = content
@@ -249,21 +292,18 @@ extension CollaborationService {
                 updated.tags = tags
                 updated.status = status
                 updated.updatedAt = remoteUpdated
-                Task { @MainActor in
-                    await delegate.applyRemoteUpdate(updated)
-                    self.statusMessage = L10n.Collaboration.Status.pageReceived
-                }
-            }
-        } else {
-            let newPage = KnowledgePage(
-                id: pageID, title: title, pageType: pageType, content: content, aliases: [], tags: tags,
-                status: status, confidence: .medium, sources: [], relatedPageIDs: [], isPinned: false,
-                contentHash: nil, createdAt: remoteUpdated, updatedAt: remoteUpdated
-            )
-            Task { @MainActor in
+                await delegate.applyRemoteUpdate(updated)
+            } else {
+                let newPage = KnowledgePage(
+                    id: pageID, title: title, pageType: pageType, content: content, aliases: [], tags: tags,
+                    status: status, confidence: .medium, sources: [], relatedPageIDs: [], isPinned: false,
+                    contentHash: nil, createdAt: remoteUpdated, updatedAt: remoteUpdated
+                )
                 await delegate.insertRemotePage(newPage)
-                self.statusMessage = L10n.Collaboration.Status.pageReceived
             }
+
+            guard !Task.isCancelled, self.sessionGeneration == capturedGeneration else { return }
+            self.statusMessage = L10n.Collaboration.Status.pageReceived
         }
     }
 }

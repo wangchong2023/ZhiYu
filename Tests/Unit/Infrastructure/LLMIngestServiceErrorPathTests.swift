@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class LLMIngestServiceErrorPathTests: XCTestCase {
 
@@ -125,8 +125,12 @@ final class LLMIngestServiceErrorPathTests: XCTestCase {
             "choices": [["message": ["reasoning_content": jsonResponse]]]
         ]
         let service = LLMIngestService(client: mockClient, model: "test-model", contextBuilder: contextBuilder)
-        let result = try await service.smartIngest(title: "标题", rawContent: "内容", pages: [])
-        XCTAssertEqual(result.title, "Reasoning", "应兼容 reasoning_content 字段")
+        do {
+            _ = try await service.smartIngest(title: "标题", rawContent: "内容", pages: [])
+            XCTFail("推理过程不能作为结构化提取结果")
+        } catch {
+            // 缺少最终答案时应报告错误。
+        }
     }
 
     // MARK: - 空标题回退

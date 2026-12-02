@@ -26,18 +26,23 @@ final class PluginStorage {
 
     @Dependency(\.keyStore) private var keyStore: (any KeyStoreProtocol)?
 
-    /// 从持久化存储加载已挂起的插件 ID 集合
+    /// 从持久化存储加载已挂起的插件 ID 集合（过滤空白与非法 ID）
     func loadSuspendedPluginIDs() -> Set<String> {
         guard let keyStore else { return [] }
         let saved = keyStore.object(forKey: AppConstants.Keys.Storage.suspendedPlugins) as? [String] ?? []
-        return Set(saved)
+        return Set(sanitizePluginIDs(saved))
     }
 
-    /// 持久化已挂起的插件 ID 集合
+    /// 持久化已挂起的插件 ID 集合（过滤空白与非法 ID 并按字典序稳定排序）
     func saveSuspendedPluginIDs(_ ids: Set<String>) {
         guard let keyStore else { return }
-        let array = Array(ids)
-        keyStore.set(array, forKey: AppConstants.Keys.Storage.suspendedPlugins)
+        let sanitizedSorted = sanitizePluginIDs(Array(ids)).sorted()
+        keyStore.set(sanitizedSorted, forKey: AppConstants.Keys.Storage.suspendedPlugins)
+    }
+
+    private func sanitizePluginIDs(_ ids: [String]) -> [String] {
+        ids.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && PluginMarketService.isSafePluginID($0) }
     }
 
     /// 清除封禁列表持久化
@@ -61,5 +66,10 @@ final class PluginStorage {
     /// 获取插件的所有持久化数据（解密后）
     func loadAllPluginData(pluginID: String) -> [String: String] {
         dataStore.loadAllPluginData(pluginID: pluginID)
+    }
+
+    /// 删除指定插件的全部持久化私有数据文件（卸载清理）
+    func removeAllPluginData(pluginID: String) {
+        dataStore.removeAllPluginData(pluginID: pluginID)
     }
 }

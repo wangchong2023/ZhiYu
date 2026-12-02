@@ -11,7 +11,7 @@
 
 import XCTest
 import UFPCore
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class ChatStoreStreamErrorTests: XCTestCase {
@@ -45,9 +45,18 @@ final class ChatStoreStreamErrorTests: XCTestCase {
 
     // MARK: - 2. 历史回滚与重新生成
 
-    func testRegenerateLastMessageRollsBackHistory() async {
+    func testRegenerateLastMessageRollsBackHistory() async throws {
         let chatService = ServiceContainer.shared.resolve((any ChatServiceProtocol).self)
         chatService.clearHistory()
+        let mockLLM = try XCTUnwrap(ServiceContainer.shared.resolveOptional((any LLMServiceProtocol).self) as? MockLLMService)
+        let streamInvocationBox = StreamCounterBox()
+        mockLLM.chatStreamHandler = { _, _, _ in
+            let count = streamInvocationBox.increment()
+            return AsyncThrowingStream { continuation in
+                continuation.yield("第\(count)次流式回复内容")
+                continuation.finish()
+            }
+        }
 
         // 模拟一问一答
         await coordinator.sendMessage(query: "第一个问题", pages: [])
@@ -55,6 +64,7 @@ final class ChatStoreStreamErrorTests: XCTestCase {
         XCTAssertEqual(coordinator.chatHistory.count, 2)
         XCTAssertEqual(coordinator.chatHistory[0].role, .user)
         XCTAssertEqual(coordinator.chatHistory[1].role, .assistant)
+        XCTAssertEqual(coordinator.chatHistory[1].content, "第1次流式回复内容")
 
         // 触发重新生成
         await coordinator.regenerateLastMessage(pages: [])
@@ -62,6 +72,7 @@ final class ChatStoreStreamErrorTests: XCTestCase {
         // 重新生成后应仍是一问一答，但重新执行了流式
         XCTAssertEqual(coordinator.chatHistory.count, 2)
         XCTAssertEqual(coordinator.chatHistory[0].content, "第一个问题")
+        XCTAssertEqual(coordinator.chatHistory[1].content, "第2次流式回复内容")
     }
 
     // MARK: - 3. 历史清理与选中态管理
@@ -81,5 +92,17 @@ final class ChatStoreStreamErrorTests: XCTestCase {
         XCTAssertTrue(coordinator.selectedMessageIDs.isEmpty)
         XCTAssertFalse(coordinator.isSelectionMode)
         XCTAssertTrue(coordinator.predictedQuestions.isEmpty)
+    }
+}
+
+private final class StreamCounterBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func increment() -> Int {
+        lock.withLock {
+            count += 1
+            return count
+        }
     }
 }

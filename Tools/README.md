@@ -44,6 +44,9 @@ Tools/
 | `ios-check-arch-dependency-registry.py` | 校验 `opensource_dependencies.yml` 与 Package.swift/project.yml 三层一致性 |
 | `ios-check-arch-opensource-internal-deps.py` | 审计开源库自身 Package.swift 内部依赖是否已全部本地化（禁止远端 URL，必须 path: ../<name> 且已注册） |
 | `ios-check-arch-opensource-placement.py` | 审计开源适配层在 SPM 包中的物理归位与残留清理状态 |
+| `audit-cross-platform-isolation.py` | 审计 iOS/macOS 物理隔离、Watch 轻量化依赖与 macOS 弹窗防塌缩规范 |
+| `audit-concurrency-escapes.py` | 审计生产源码中 `@unchecked Sendable` 与 `nonisolated(unsafe)` 水位线（只减不增） |
+| `audit-cross-package-symbol-collisions.py` | 审计 Sources 与 Packages 跨包顶层类型同名冲突、非 Shim 重名文件与豁免白名单僵尸路径 |
 
 ### Compliance (规范守卫)
 | 脚本 | 功能说明 |
@@ -66,6 +69,7 @@ Tools/
 | 脚本 | 功能说明 |
 |------|------|
 | `ios-check-code-absolute-paths.py` | 阻断代码、配置及脚本中出现的硬编码绝对路径 |
+| `ios-check-code-storage-directory.py` | 阻断绕过 `ApplicationStorageLocation` 直写 Documents/Application Support/Caches 的路径 |
 | `scripts-audit-quality-scripts.py` | 校验 Tools/ 脚本圈复杂度 (<=10)、Docstring 函数头及规范性 |
 |------|------|
 | `scripts-check-dev-root-hygiene.py` | 拦截临时文件及根目录非标结构，维护工作区整洁 |

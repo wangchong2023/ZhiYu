@@ -53,10 +53,26 @@ struct NotebookCard: View {
                 
                 Spacer(minLength: DesignTokens.Spacing.small)
                 
-                // 4. 元数据底部说明（采用强类型相对时间表达，保持跨语言的国际化适配）
-                Text("\(L10n.Vault.lastEdited) \(notebook.updatedAt.formatted(.relative(presentation: .numeric)))")
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary.opacity(DesignTokens.Opacity.dim))
+                // 4. 元数据底部说明（页面数量胶囊 + 强类型相对编辑时间）
+                HStack(spacing: DesignTokens.Spacing.small) {
+                    Label(
+                        "\(notebook.pageCount) \(L10n.Vault.pageCountSuffix)",
+                        systemImage: DesignTokens.Icons.document
+                    )
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(colorForVault)
+                    .padding(.horizontal, DesignTokens.Spacing.small)
+                    .padding(.vertical, DesignTokens.Spacing.atomic)
+                    .background(colorForVault.opacity(DesignTokens.Opacity.subtle))
+                    .clipShape(Capsule())
+
+                    Spacer(minLength: DesignTokens.Spacing.tiny)
+
+                    Text("\(L10n.Vault.lastEdited) \(notebook.updatedAt.formatted(.relative(presentation: .numeric)))")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary.opacity(DesignTokens.Opacity.dim))
+                        .lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: DesignTokens.Metrics.notebookCardHeight)
@@ -85,10 +101,10 @@ struct NotebookCard: View {
         .accessibilityHint("\(L10n.Vault.lastEdited) \(notebook.updatedAt.formatted(.relative(presentation: .numeric)))\(L10n.Accessibility.notebookCardHint)")
     }
     
-    /// 根据笔记本名称的哈希值自动计算底座主色调，确保不同笔记本具有差异化的视觉令牌颜色
+    /// 根据笔记本名称的稳定哈希自动计算底座主色调，确保不同笔记本具有差异化且跨进程一致的颜色
     private var colorForVault: Color {
         let colors: [Color] = [Color.theme.blue, Color.theme.purple, Color.theme.orange, Color.theme.green, Color.theme.pink, Color.theme.teal]
-        let index = abs(notebook.name.hashValue) % colors.count
+        let index = NotebookStableHash.index(for: notebook.name, count: colors.count)
         return colors[index]
     }
     

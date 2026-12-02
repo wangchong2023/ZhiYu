@@ -26,6 +26,9 @@ public final class MaintenanceService {
     @ObservationIgnored @Dependency(\.logger) private var logger: any LoggerProtocol
     @ObservationIgnored @Dependency(\.undoService) private var undoService: UndoService?
 
+    /// 防重入标志：防止并发重复触发初始笔记本生成导致多 Vault 交替切库串写
+    private var isGeneratingInitialNotebooks = false
+
     private var activeLogger: any LoggerProtocol {
         logger
     }
@@ -39,24 +42,18 @@ public final class MaintenanceService {
 
     /// 生成初始笔记本
     /// - Returns: 数值
-    /// 生成演示数据，返回总数和每个笔记本的注入详情
+    /// 生成演示数据，返回总数和每个笔记本的注入详情（带并发重入守卫、取消检查与原选中 Vault 恢复）
     public func generateInitialNotebooks() async -> (total: Int, details: [(name: String, count: Int)]) {
-        struct VaultConfig { let name: String; let icon: String; let description: String }
-        let demoVaultConfigs: [VaultConfig] = [
-            VaultConfig(name: L10n.Vault.defaultName, icon: DesignTokens.Icons.Notebook.defaultBook, description: L10n.Vault.defaultDescription),
-            VaultConfig(name: L10n.Vault.researchName, icon: DesignTokens.Icons.Notebook.defaultResearch, description: L10n.Vault.researchDescription)
-        ]
-
-        var existingVaults = vaultService.vaults
-        for config in demoVaultConfigs {
-            let targetEnglishName = Vault(name: config.name).englishName
-            if !existingVaults.contains(where: { $0.englishName == targetEnglishName }) {
-                vaultService.createVault(name: config.name, icon: config.icon, description: config.description)
-                activeLogger.addLog(action: .create, target: config.name, details: StorageConstants.LogDetails.initialNotebookVaultCreated, module: StorageConstants.LogModule.maintenance)
-            }
+        guard !isGeneratingInitialNotebooks else {
+            return (total: 0, details: [])
         }
+        isGeneratingInitialNotebooks = true
+        defer { isGeneratingInitialNotebooks = false }
 
-        existingVaults = vaultService.vaults
+        let originalVault = vaultService.currentVault
+        ensureDemoVaultsExist()
+
+        let existingVaults = vaultService.vaults
         guard !existingVaults.isEmpty else {
             do {
                 let count = try await InitialNotebookGenerator.generate(in: pageStore)
@@ -69,17 +66,12 @@ public final class MaintenanceService {
         var totalCount = 0
         var vaultDetails: [(name: String, count: Int)] = []
         for vault in existingVaults {
+            if Task.isCancelled { break }
             do {
                 try await vaultService.selectVaultAndWait(vault)
-                
-                // 根据笔记本名称注入相应的数据源，彻底解决出厂预置数据归属混乱的问题
-                let count: Int
-                if vault.name == L10n.Vault.researchName || vault.name == L10n.Vault.researchNameZh || vault.name == L10n.Vault.researchNameEn || vault.name == L10n.InitialNotebook.Log.projectResearch {
-                    count = try await InitialNotebookGenerator.generateResearchNotebook(in: pageStore)
-                } else {
-                    count = try await InitialNotebookGenerator.generate(in: pageStore)
-                }
-                
+                if Task.isCancelled { break }
+
+                let count = try await generateDemoPages(for: vault)
                 totalCount += count
                 vaultDetails.append((name: vault.name, count: count))
                 await vaultService.refreshPageCount(for: vault.id)
@@ -88,32 +80,61 @@ public final class MaintenanceService {
                 activeLogger.addLog(action: .error, target: vault.name, details: StorageConstants.LogDetails.initialNotebookFailed, module: StorageConstants.LogModule.maintenance)
             }
         }
+
+        if let originalVault, vaultService.currentVault?.id != originalVault.id {
+            try? await vaultService.selectVaultAndWait(originalVault)
+        }
         return (total: totalCount, details: vaultDetails)
+    }
+
+    private func ensureDemoVaultsExist() {
+        struct VaultConfig { let name: String; let icon: String; let description: String }
+        let demoVaultConfigs: [VaultConfig] = [
+            VaultConfig(name: L10n.Vault.defaultName, icon: DesignTokens.Icons.Notebook.defaultBook, description: L10n.Vault.defaultDescription),
+            VaultConfig(name: L10n.Vault.researchName, icon: DesignTokens.Icons.Notebook.defaultResearch, description: L10n.Vault.researchDescription)
+        ]
+
+        let existingVaults = vaultService.vaults
+        for config in demoVaultConfigs {
+            let targetEnglishName = Vault(name: config.name).englishName
+            if !existingVaults.contains(where: { $0.englishName == targetEnglishName }) {
+                vaultService.createVault(name: config.name, icon: config.icon, description: config.description)
+                activeLogger.addLog(action: .create, target: config.name, details: StorageConstants.LogDetails.initialNotebookVaultCreated, module: StorageConstants.LogModule.maintenance)
+            }
+        }
+    }
+
+    private func generateDemoPages(for vault: Vault) async throws -> Int {
+        if vault.name == L10n.Vault.researchName
+            || vault.name == L10n.Vault.researchNameZh
+            || vault.name == L10n.Vault.researchNameEn
+            || vault.name == L10n.InitialNotebook.Log.projectResearch {
+            return try await InitialNotebookGenerator.generateResearchNotebook(in: pageStore)
+        }
+        return try await InitialNotebookGenerator.generate(in: pageStore)
     }
 
     /// 填充默认引导内容
     public func seedDefaultContent(pages: [KnowledgePage], vaultName: String? = nil) async {
         guard pages.isEmpty else { return }
-        
-        // 是否处于自动化 UI 测试模式，用于自愈保护
-        let isTesting = ProcessInfo.processInfo.arguments.contains(StorageConstants.LaunchEnvironment.uitestingLaunchArg) || ProcessInfo.processInfo.environment[StorageConstants.LaunchEnvironment.uitestingEnvKey] == StorageConstants.OperationStatus.true
-        
-        // 尝试获取当前选中笔记本名称（当 vaultName 为 nil 时兜底）
-        let resolvedName: String? = vaultName ?? VaultService.shared.currentVault?.name
-        
+
+        let rawName = vaultName ?? vaultService.currentVault?.name
+        let trimmedName = rawName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let resolvedName = trimmedName, !resolvedName.isEmpty else { return }
+
         do {
-            if resolvedName == L10n.Vault.defaultName || resolvedName == L10n.Vault.defaultNameZh || resolvedName == L10n.Vault.defaultNameEn || (isTesting && (vaultName == nil || vaultName?.contains(StorageConstants.TestName.vaultMarker) == true)) {
+            if resolvedName == L10n.Vault.defaultName || resolvedName == L10n.Vault.defaultNameZh || resolvedName == L10n.Vault.defaultNameEn {
                 // 默认知识管理笔记本 — 注入 AI 概念与 API 日志演示数据
                 try await seedNotebook(generator: { _ = try await InitialNotebookGenerator.generate(in: pageStore) },
                                       logTarget: L10n.InitialNotebook.Log.defaultDemoData,
                                       logDetails: StorageConstants.LogDetails.seededDefaultContent)
-            } else if resolvedName == L10n.Vault.researchName || resolvedName == L10n.Vault.researchNameZh || resolvedName == L10n.Vault.researchNameEn || resolvedName == L10n.InitialNotebook.Log.projectResearch || (isTesting && vaultName?.contains(StorageConstants.TestName.researchMarker) == true) {
+            } else if resolvedName == L10n.Vault.researchName || resolvedName == L10n.Vault.researchNameZh || resolvedName == L10n.Vault.researchNameEn || resolvedName == L10n.InitialNotebook.Log.projectResearch {
                 // 项目调研笔记本 — 注入行业分析演示数据
                 try await seedNotebook(generator: { _ = try await InitialNotebookGenerator.generateResearchNotebook(in: pageStore) },
                                       logTarget: L10n.InitialNotebook.Log.researchDemoData,
                                       logDetails: StorageConstants.LogDetails.seededResearchContent)
-            } else if isTesting || resolvedName != nil {
-                // 兜底：不为空的笔记本都尝试注入默认数据
+            } else {
+                // 兜底：非空白笔记本注入默认演示数据
                 try await seedNotebook(generator: { _ = try await InitialNotebookGenerator.generate(in: pageStore) },
                                       logTarget: L10n.InitialNotebook.Log.fallbackDemoData,
                                       logDetails: StorageConstants.LogDetails.seededFallbackContent)

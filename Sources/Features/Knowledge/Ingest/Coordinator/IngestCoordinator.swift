@@ -76,7 +76,7 @@ final class IngestCoordinator {
     var hasNewContent = false
 
     var isLLMConfigured: Bool {
-        llmService.isEnabled && !llmService.apiKey.isEmpty
+        llmService.isReady
     }
 
     // ── 图片提取器（共享依赖） ──
@@ -101,6 +101,10 @@ final class IngestCoordinator {
     /// 执行导入摄取
     func performIngest() {
         if checkImportCooldown() { return }
+        guard !useSmartIngest || isLLMConfigured else {
+            showLLMAlert = true
+            return
+        }
         status = .loading(L10n.Common.loading)
         lastImportTime = Date()
         let recordID = UUID().uuidString
@@ -200,7 +204,7 @@ final class IngestCoordinator {
     /// AI 标签与分类
     func triggerAITagging(for record: ImportRecord) {
         guard let rawText = record.rawText, !rawText.isEmpty,
-              llmService.isEnabled, !llmService.apiKey.isEmpty else { return }
+              llmService.isReady else { return }
         let id = record.id
         Task {
             await MainActor.run {

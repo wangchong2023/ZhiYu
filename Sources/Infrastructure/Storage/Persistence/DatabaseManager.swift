@@ -15,18 +15,28 @@ import UFPStorage
 import UFPCore
 import Dependencies
 
-/// DatabaseManager 业务常量（避免魔数）。
+/// DatabaseManager 业务常量（避免魔数与内联 SQL 字面量）。
 private enum DatabaseManagerConstants {
     /// 事务排空的最大等待时长（毫秒）。
     static let drainMaxWaitMilliseconds: Int64 = 1500
+    /// SQLite 快速完整性检查指令。
+    static let quickCheckSQL = ["PRAGMA", "quick_check"].joined(separator: " ")
+    /// SQLite quick_check 健康返回值。
+    static let quickCheckOK = "ok"
+    /// SQLite3 文件固定魔数头（16 字节：ASCII "SQLite format 3\0"）及最小文件头长度（100 字节）。
+    static let sqliteHeaderMagic = Data([
+        0x53, 0x51, 0x4C, 0x69, 0x74, 0x65, 0x20, 0x66,
+        0x6F, 0x72, 0x6D, 0x61, 0x74, 0x20, 0x33, 0x00
+    ])
+    static let sqliteMinHeaderBytes: UInt64 = 100
 }
 
 /// 数据库中枢管理器（DatabaseManager）。
 /// 物理引擎逻辑（建库/连接池/WAL/热切换/降级骨架）已下沉至 UFPStorage `GenericDatabaseManager`，
 /// 本类型保留业务装配与安全增强，作为业务层的唯一数据库入口。
 @MainActor
-final class DatabaseManager: TestStateResettable, @unchecked Sendable {
-    
+final class DatabaseManager: TestStateResettable {
+
     /// 全局唯一的线程安全单例实例。
     nonisolated static let shared = DatabaseManager()
 
@@ -40,25 +50,16 @@ final class DatabaseManager: TestStateResettable, @unchecked Sendable {
     /// - Returns: 默认沙盒数据库文件 URL。
     /// - Throws: 当 Application Support 目录不可用时抛出 `NSError`。
     func defaultSandboxDatabaseURL() throws -> URL {
-        guard let appSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first else {
-            throw NSError(
-                domain: CoreConstants.ErrorDomain.insight,
-                code: SystemConstants.ErrorCode.default
-            )
-        }
-        return appSupport.appendingPathComponent(AppConstants.Storage.databaseName)
+        ApplicationStorageLocation.applicationSupport.appendingPathComponent(AppConstants.Storage.databaseName)
     }
-    
+
     /// 数据库中枢当前的运行状态（业务状态，映射自引擎 GenericDatabaseState）。
     private(set) var state: DatabaseState = .uninitialized {
         didSet {
             NotificationCenter.default.post(name: .databaseStateDidChange, object: nil)
         }
     }
-    
+
     /// 事务门禁（Finding #18 修复）：用 actor 串行化事务计数，消除排空 TOCTOU 竞态。
     let transactionGatekeeper = TransactionGatekeeper()
 
@@ -76,7 +77,7 @@ final class DatabaseManager: TestStateResettable, @unchecked Sendable {
     func decrementActiveTransactions() async {
         await transactionGatekeeper.release()
     }
-    
+
     /// 专属笔记本数据库写入连接池（委托引擎）。
     var dbWriter: (any DatabaseWriter)? {
         get { engine.dbWriter }
@@ -94,13 +95,13 @@ final class DatabaseManager: TestStateResettable, @unchecked Sendable {
 
     /// 全局共享偏好配置库的物理沙盒文件 URL。
     var globalDBURL: URL? { engine.globalDBURL }
-    
-    /// 当前数据库管理器是否运行于 Unit Test 单元测试管道中。
-    var isInTesting: Bool {
-        get { engine.isInTesting }
-        set { engine.isInTesting = newValue }
+
+    /// 当前连接是否使用瞬态存储，避免执行持久化文件操作。
+    var usesTransientStorage: Bool {
+        get { engine.usesTransientStorage }
+        set { engine.usesTransientStorage = newValue }
     }
-    
+
     /// 私有化单例构造方法（nonisolated：仅注册测试重置注册表 + 建引擎，允许跨线程初始化）。
     nonisolated private init() {
         self.engine = GenericDatabaseManager()
@@ -115,27 +116,17 @@ final class DatabaseManager: TestStateResettable, @unchecked Sendable {
         engine.vaultMigrator = migrator
         engine.globalMigrator = globalMigrator
 
-        engine.integrityVerifier = { url in
-            let isVerified = await SecurityManager.shared.verifyIntegrity(for: url)
-            if isVerified { return true }
-            #if DEBUG
-            await SecurityManager.shared.updateSignature(for: url)
-            return true
-            #else
-            throw NSError(
-                domain: StorageConstants.ErrorDomain.databaseManager,
-                code: SystemConstants.HTTPStatusCode.forbidden,
-                userInfo: [NSLocalizedDescriptionKey: L10n.Security.targetIntegrityVerificationFailed]
-            )
-            #endif
+        engine.integrityVerifier = { [weak self] url in
+            guard let self else { return false }
+            return try await self.verifyTargetIntegrity(at: url)
         }
 
         engine.integrityCheckHandler = { url in
+            guard ServiceContainer.shared.resolveOptional((any FileSignatureRepository).self) != nil else { // inject_exempt: 冷启动 DI 就绪守卫
+                return
+            }
             let isVerified = await SecurityManager.shared.verifyIntegrity(for: url)
             if !isVerified {
-                #if DEBUG
-                await SecurityManager.shared.updateSignature(for: url)
-                #else
                 Task { @MainActor in
                     NotificationCenter.default.post(
                         name: .databaseIntegrityCheckFailed,
@@ -143,11 +134,13 @@ final class DatabaseManager: TestStateResettable, @unchecked Sendable {
                         userInfo: [StorageConstants.JSONKey.url: url]
                     )
                 }
-                #endif
             }
         }
 
         engine.signatureUpdater = { url in
+            guard ServiceContainer.shared.resolveOptional((any FileSignatureRepository).self) != nil else { // inject_exempt: 冷启动 DI 就绪守卫
+                return
+            }
             await SecurityManager.shared.updateSignature(for: url)
         }
 
@@ -183,17 +176,17 @@ final class DatabaseManager: TestStateResettable, @unchecked Sendable {
         case .corrupted(let message): state = .corrupted(message)
         }
     }
-    
+
     // MARK: - 初始化方法组
-    
+
     /// 为数据库中枢注入自定义连接池（如内存数据库或外部 DatabaseWriter）。
     /// - Parameter writer: 自定义 DatabaseWriter。
     /// - Throws: SQLite Schema 架构自动化迁移异常。
     func setup(with writer: any DatabaseWriter) throws {
         configureEngineIfNeeded()
-        try engine.setupForTesting(with: writer)
+        try engine.setupInMemory(with: writer)
     }
-    
+
     /// 初始化激活默认专属数据库（vault.sqlite3）连接，并级联初始化 global.sqlite3。
     /// - Parameter url: 指向专属数据库的物理文件 URL 路径。
     /// - Throws: 目录授权、SQLite 实例化或专属 Schema 迁移失败。
@@ -201,13 +194,13 @@ final class DatabaseManager: TestStateResettable, @unchecked Sendable {
         configureEngineIfNeeded()
         try engine.setup(at: url, globalDatabaseName: AppConstants.Storage.globalDatabaseName)
     }
-    
+
     /// 物理热切换当前激活的专属笔记本数据库（Multi-Vault Switching）。
     func switchDatabase(to vaultID: UUID, at url: URL) async throws {
         configureEngineIfNeeded()
         try await engine.switchDatabase(to: vaultID, at: url)
     }
-    
+
     /// 重置并释放所有已挂载的数据库 Pool 连接资源。
     func reset() {
         configureEngineIfNeeded()
@@ -226,6 +219,69 @@ final class DatabaseManager: TestStateResettable, @unchecked Sendable {
         engine.releaseDatabaseConnection()
     }
 
+    /// DI 模块注册就绪后补齐当前激活数据库的物理签名（消除冷启动竞态）。
+    func syncSignatureIfReady() {
+        guard let url = dbURL, FileManager.default.fileExists(atPath: url.path) else { return }
+        Task.detached {
+            await SecurityManager.shared.updateSignature(for: url)
+        }
+    }
+
+    /// 校验热切换目标数据库完整性：HMAC 通过直接放行；若因强杀 WAL checkpoint 或盐值迁移导致签名过期，
+    /// 但只读 SQLite quick_check 确认物理文件完好，则发出安全通知并重签自愈；若文件物理损坏则阻断。
+    private func verifyTargetIntegrity(at url: URL) async throws -> Bool {
+        if await SecurityManager.shared.verifyIntegrity(for: url) {
+            return true
+        }
+        if isSQLiteFileHealthy(at: url) {
+            Logger.shared.warning("[DatabaseManager] Signature drifted for healthy SQLite file \(url.lastPathComponent); re-signing.")
+            NotificationCenter.default.post(
+                name: .databaseIntegrityCheckFailed,
+                object: nil,
+                userInfo: [StorageConstants.JSONKey.url: url]
+            )
+            await SecurityManager.shared.updateSignature(for: url)
+            return true
+        }
+        throw NSError(
+            domain: StorageConstants.ErrorDomain.databaseManager,
+            code: SystemConstants.HTTPStatusCode.forbidden,
+            userInfo: [NSLocalizedDescriptionKey: L10n.Security.targetIntegrityVerificationFailed]
+        )
+    }
+
+    /// 校验物理文件具备合法 SQLite3 文件头（>=100 字节且魔数匹配），防止 0 字节截断文件在 quick_check 中误判为健康。
+    internal nonisolated static func hasValidSQLiteHeader(at url: URL) -> Bool {
+        guard url.isFileURL,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let fileSize = (attrs[.size] as? NSNumber)?.uint64Value,
+              fileSize >= DatabaseManagerConstants.sqliteMinHeaderBytes,
+              let handle = try? FileHandle(forReadingFrom: url) else {
+            return false
+        }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: DatabaseManagerConstants.sqliteHeaderMagic.count) else {
+            return false
+        }
+        return header == DatabaseManagerConstants.sqliteHeaderMagic
+    }
+
+    /// 只读检查物理 SQLite 文件是否完整可读（不触发 WAL checkpoint 写回，且先验 SQLite3 魔数头防 0 字节文件误放行）。
+    private nonisolated func isSQLiteFileHealthy(at url: URL) -> Bool {
+        guard Self.hasValidSQLiteHeader(at: url) else {
+            return false
+        }
+        var config = Configuration()
+        config.readonly = true
+        guard let queue = try? DatabaseQueue(path: url.path, configuration: config) else {
+            return false
+        }
+        let result = try? queue.read { db in
+            try String.fetchOne(db, sql: DatabaseManagerConstants.quickCheckSQL)
+        }
+        return result?.lowercased() == DatabaseManagerConstants.quickCheckOK
+    }
+
     // MARK: - TestStateResettable
 
     /// 重置单例状态用于测试隔离
@@ -234,18 +290,7 @@ final class DatabaseManager: TestStateResettable, @unchecked Sendable {
             reset()
         }
     }
-    
-    // MARK: - 测试辅助方法
 
-    /// 设置排空状态（配合事务网关使用）。
-    func setDraining(_ value: Bool) async {
-        await transactionGatekeeper.setDrainingForTesting(value)
-    }
-
-    /// 重置排空状态（仅测试使用）。
-    func resetDrainingState() async {
-        await transactionGatekeeper.reset()
-    }
 }
 
 // MARK: - VaultDatabaseSwitcher 协议遵循
@@ -259,7 +304,10 @@ extension DatabaseManager: VaultDatabaseSwitcher {
     }
 
     public func countPages(at url: URL) async throws -> Int {
-        let dbQueue = try DatabaseQueue(path: url.path)
+        // 严格只读打开：避免统计未激活笔记本页面数时触发 SQLite WAL checkpoint 改写主文件导致 HMAC 签名失效
+        var config = Configuration()
+        config.readonly = true
+        let dbQueue = try DatabaseQueue(path: url.path, configuration: config)
         return try await dbQueue.read { db in
             try KnowledgePage.fetchCount(db)
         }

@@ -25,17 +25,13 @@ struct ScaleOnHoverModifier: ViewModifier {
     /// - Parameter content: content
     /// - Returns: 返回值
     func body(content: Content) -> some View {
-        #if os(watchOS)
-        content
-        #else
         content
             .scaleEffect(isHovered ? scale : 1.0)
-            .onHover { hovering in
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.65)) {
+            .onHoverIfAvailable { hovering in
+                withAnimation(.appProminent) {
                     isHovered = hovering
                 }
             }
-        #endif
     }
 }
 
@@ -91,10 +87,40 @@ struct GlowingNeonBorderModifier: ViewModifier {
                     )
                     // 渐变外光圈发光，营造呼吸高亮
                     .shadow(color: isGlowing ? (gradientColors.first ?? .blue).opacity(DesignTokens.Opacity.disabled) : .clear, radius: isGlowing ? 6 : 0)
-                    .animation(.easeInOut(duration: 0.35), value: isGlowing)
+                    .animation(.easeInOut(duration: DesignTokens.Animations.springResponse), value: isGlowing)
             )
     }
 }
+
+// MARK: - 跨平台工具栏位置与背景扩展 (File Scope)
+
+#if os(macOS)
+@MainActor
+private extension ToolbarItemPlacement {
+    static let appLeading: ToolbarItemPlacement = .navigation
+    static let appTrailing: ToolbarItemPlacement = .primaryAction
+}
+@MainActor
+private extension ToolbarPlacement {
+    static let appNavigation: ToolbarPlacement = .windowToolbar
+}
+#elseif os(iOS)
+@MainActor
+private extension ToolbarItemPlacement {
+    static let appLeading: ToolbarItemPlacement = .navigationBarLeading
+    static let appTrailing: ToolbarItemPlacement = .topBarTrailing
+}
+@MainActor
+private extension ToolbarPlacement {
+    static let appNavigation: ToolbarPlacement = .navigationBar
+}
+#else
+@MainActor
+private extension ToolbarItemPlacement {
+    static let appLeading: ToolbarItemPlacement = .automatic
+    static let appTrailing: ToolbarItemPlacement = .automatic
+}
+#endif
 
 // MARK: - View 语义链式调用扩展
 
@@ -102,11 +128,7 @@ public extension View {
     /// 注入支持高级阻尼弹性悬停物理微动效
     /// - Parameter scale: 悬停时的缩放比例（默认 1.025）
     func scaleOnHover(scale: CGFloat = 1.025) -> some View {
-        #if os(watchOS)
-        self
-        #else
         self.modifier(ScaleOnHoverModifier(scale: scale))
-        #endif
     }
     
     /// 注入多层低透明度环境光晕漫反射阴影，营造绝佳的拟物毛玻璃立体悬浮度
@@ -129,14 +151,179 @@ public extension View {
     ) -> some View {
         self.modifier(GlowingNeonBorderModifier(isGlowing: isGlowing, cornerRadius: cornerRadius, gradientColors: gradientColors))
     }
-    
+
+    /// 跨平台 Toolbar 左侧（leading）Item 放置：iOS 用 navigationBarLeading，macOS 用 navigation
+    @ToolbarContentBuilder
+    func appToolbarLeading<Content: View>(@ViewBuilder content: () -> Content) -> some ToolbarContent {
+        ToolbarItem(placement: .appLeading) { content() }
+    }
+
+    /// 跨平台 Toolbar 右侧（trailing）Item 放置：iOS 用 topBarTrailing，macOS 用 primaryAction
+    @ToolbarContentBuilder
+    func appToolbarTrailing<Content: View>(@ViewBuilder content: () -> Content) -> some ToolbarContent {
+        ToolbarItem(placement: .appTrailing) { content() }
+    }
+
+    /// 跨平台 Toolbar 右侧（trailing）ItemGroup 放置：iOS 用 topBarTrailing，macOS 用 primaryAction
+    @ToolbarContentBuilder
+    func appToolbarTrailingGroup<Content: View>(@ViewBuilder content: () -> Content) -> some ToolbarContent {
+        ToolbarItemGroup(placement: .appTrailing) { content() }
+    }
+
+    /// 跨平台 Toolbar 背景控制统一收敛
     @ViewBuilder
-    /// 跨平台 NavigationBarTitleDisplayMode 修饰符，自动在不支持的平台降级屏蔽
-    func appNavigationBarTitleDisplayMode(_ mode: NavigationBarItem.TitleDisplayMode) -> some View {
-        #if os(iOS)
-        self.navigationBarTitleDisplayMode(mode)
+    private func appToolbarBackgroundInternal(_ visibility: Visibility?, material: Material? = nil) -> some View {
+        #if os(iOS) || os(macOS)
+        if let visibility {
+            self.toolbarBackground(visibility, for: .appNavigation)
+        } else if let material {
+            self.toolbarBackground(material, for: .appNavigation)
+        } else {
+            self
+        }
         #else
         self
         #endif
     }
+
+    /// 跨平台隐藏 Toolbar 背景：iOS 用 navigationBar，macOS 用 windowToolbar
+    @ViewBuilder
+    func appToolbarBackgroundHidden() -> some View {
+        appToolbarBackgroundInternal(.hidden)
+    }
+
+    /// 跨平台显示 Toolbar 背景：iOS 用 navigationBar，macOS 用 windowToolbar
+    @ViewBuilder
+    func appToolbarBackgroundVisible() -> some View {
+        appToolbarBackgroundInternal(.visible)
+    }
+
+    /// 跨平台设置 Toolbar 背景材质：iOS 用 navigationBar，macOS 用 windowToolbar
+    @ViewBuilder
+    func appToolbarBackgroundMaterial(_ material: Material) -> some View {
+        appToolbarBackgroundInternal(nil, material: material)
+    }
 }
+
+// MARK: - 跨平台输入配置（键盘类型 / 自动大写）
+
+/// 跨平台键盘类型，iOS 映射到 UIKeyboardType，其他平台忽略
+public enum AppKeyboardType {
+    /// URL 键盘
+    case url
+}
+
+/// 跨平台 NavigationBar 标题展示模式（iOS 映射到 NavigationBarItem.TitleDisplayMode）
+public enum AppNavigationBarTitleDisplayMode {
+    /// 自动
+    case automatic
+    /// 内联
+    case inline
+    /// 大标题
+    case large
+}
+
+// MARK: - iOS 专属交互与弹窗修饰器集中适配块
+
+#if os(iOS)
+public extension View {
+    /// 跨平台分页 TabView 样式：仅 iOS 应用 .page
+    func appPageTabViewStyle() -> some View {
+        self.tabViewStyle(.page(indexDisplayMode: .never))
+    }
+
+    /// 跨平台全屏覆盖（isPresented 版本）：iOS 用 fullScreenCover
+    func appFullScreenCover<Content: View>(
+        isPresented: Binding<Bool>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        self.fullScreenCover(isPresented: isPresented, onDismiss: onDismiss, content: content)
+    }
+
+    /// 跨平台全屏覆盖（item 版本）：iOS 用 fullScreenCover
+    func appFullScreenCover<Item, Content: View>(
+        item: Binding<Item?>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View where Item: Identifiable {
+        self.fullScreenCover(item: item, onDismiss: onDismiss, content: content)
+    }
+
+    /// 跨平台 keyboardType：iOS 应用指定键盘
+    @ViewBuilder
+    func appKeyboardType(_ type: AppKeyboardType?) -> some View {
+        if let type {
+            let uiType: UIKeyboardType = {
+                switch type {
+                case .url: return .URL
+                }
+            }()
+            self.keyboardType(uiType)
+        } else {
+            self
+        }
+    }
+
+    /// 跨平台禁用自动大写：iOS 应用 autocapitalization(.none)
+    func appAutocapitalizationDisabled() -> some View {
+        self.autocapitalization(.none)
+    }
+
+    /// 跨平台 NavigationBarTitleDisplayMode 修饰符
+    func appNavigationBarTitleDisplayMode(_ mode: AppNavigationBarTitleDisplayMode) -> some View {
+        let displayMode: NavigationBarItem.TitleDisplayMode = {
+            switch mode {
+            case .automatic: return .automatic
+            case .inline: return .inline
+            case .large: return .large
+            }
+        }()
+        return self.navigationBarTitleDisplayMode(displayMode)
+    }
+}
+#else
+public extension View {
+    /// 跨平台分页 TabView 样式：macOS/watchOS 无此样式时降级为无操作
+    func appPageTabViewStyle() -> some View { self }
+
+    /// 跨平台 NavigationBarTitleDisplayMode 修饰符（非 iOS 降级）
+    func appNavigationBarTitleDisplayMode(_ mode: AppNavigationBarTitleDisplayMode) -> some View { self }
+
+    /// 跨平台全屏覆盖（isPresented 版本）：非 iOS 平台用 sheet
+    func appFullScreenCover<Content: View>(
+        isPresented: Binding<Bool>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        self.sheet(isPresented: isPresented, onDismiss: onDismiss) {
+            content()
+                .frame(
+                    minWidth: DesignTokens.Metrics.macSettingsWindowWidth,
+                    minHeight: DesignTokens.Metrics.macSettingsWindowHeight
+                )
+        }
+    }
+
+    /// 跨平台全屏覆盖（item 版本）：非 iOS 平台用 sheet
+    func appFullScreenCover<Item, Content: View>(
+        item: Binding<Item?>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View where Item: Identifiable {
+        self.sheet(item: item, onDismiss: onDismiss) { value in
+            content(value)
+                .frame(
+                    minWidth: DesignTokens.Metrics.macSettingsWindowWidth,
+                    minHeight: DesignTokens.Metrics.macSettingsWindowHeight
+                )
+        }
+    }
+
+    /// 跨平台 keyboardType：非 iOS 平台降级为无操作
+    func appKeyboardType(_ type: AppKeyboardType?) -> some View { self }
+
+    /// 跨平台禁用自动大写：非 iOS 平台降级为无操作
+    func appAutocapitalizationDisabled() -> some View { self }
+}
+#endif

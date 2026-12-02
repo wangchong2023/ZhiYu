@@ -19,7 +19,7 @@ import UFPDesignSystem
 @MainActor
 public struct OnDeviceLLMSettingsView: View {
     /// 独立托管的端侧推理及编译生命周期服务
-    @StateObject private var onDeviceService = OnDeviceLLMService()
+    @ObservedObject private var onDeviceService = OnDeviceLLMService.shared
     
     /// 全局应用级数据 Store
     @Environment(AppStore.self) var store
@@ -29,9 +29,6 @@ public struct OnDeviceLLMSettingsView: View {
     
     /// 兼容引入全局云端 LLM 服务，便于后续做端云混合调度
     @EnvironmentObject var llmService: LLMService
-    
-    /// Haptic 触感生成器
-    @State private var feedbackGenerator = UINotificationFeedbackGenerator()
     
     /// 对话测试沙盒 Prompt
     @State private var testPrompt = ""
@@ -97,13 +94,15 @@ public struct OnDeviceLLMSettingsView: View {
                 .appListRowBackground()
             }
             .insetGroupedListStyleIfIOS()
+            .appGroupedFormStyle()
             .scrollContentBackground(.hidden) // 隐藏 Form 默认的白色背景，实现高端毛玻璃穿透
         }
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .appToolbarBackgroundHidden()
         .navigationTitle(L10n.Settings.onDeviceLLM)
 .appNavigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showTestSheet) {
             OnDeviceTestView(onDeviceService: onDeviceService)
+                .appDesktopSheetSize(.standard)
         }
         .alert(L10n.AI.OnDevice.Error.inferenceFailed, isPresented: $showError) {
             Button(L10n.Common.ok, role: .cancel) {}
@@ -118,9 +117,9 @@ public struct OnDeviceLLMSettingsView: View {
     // MARK: - Hero Header
     private var headerSection: some View {
         VStack(spacing: DesignTokens.Spacing.medium) {
-            Spacer(minLength: 4)
+            Spacer(minLength: DesignTokens.Spacing.tiny)
             Image(systemName: DesignTokens.Icons.cpuOutline)
-                .font(.system(size: DesignTokens.Reference.FontSize.mega))
+                .font(.system(size: DesignTokens.SystemFontSize.mega))
                 .foregroundStyle(
                     LinearGradient(
                         colors: [.appSource, .appAccent],
@@ -135,7 +134,7 @@ public struct OnDeviceLLMSettingsView: View {
                 .foregroundStyle(.appSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
-            Spacer(minLength: 4)
+            Spacer(minLength: DesignTokens.Spacing.tiny)
         }
         .frame(maxWidth: .infinity, alignment: .center)
         .padding(.vertical, DesignTokens.Spacing.small)
@@ -195,7 +194,7 @@ public struct OnDeviceLLMSettingsView: View {
                         isSelected: onDeviceService.selectedModelID == model.id,
                         onSelect: {
                             onDeviceService.selectedModelID = model.id
-                            feedbackGenerator.notificationOccurred(.success)
+                            HapticFeedback.shared.trigger(.success)
                         }
                     )
                 }
@@ -225,7 +224,7 @@ public struct OnDeviceLLMSettingsView: View {
                     
                     Button(action: {
                         onDeviceService.unloadModel()
-                        feedbackGenerator.notificationOccurred(.warning)
+                        HapticFeedback.shared.trigger(.warning)
                     }) {
                         Text(L10n.AI.OnDevice.unload)
                             .font(.caption.weight(.semibold))
@@ -279,11 +278,11 @@ public struct OnDeviceLLMSettingsView: View {
                         Task {
                             do {
                                 try await onDeviceService.importModel(from: url)
-                                feedbackGenerator.notificationOccurred(.success)
+                                HapticFeedback.shared.trigger(.success)
                             } catch {
                                 errorMessage = error.localizedDescription
                                 showError = true
-                                feedbackGenerator.notificationOccurred(.error)
+                                HapticFeedback.shared.trigger(.error)
                             }
                         }
                     }
@@ -305,7 +304,7 @@ public struct OnDeviceLLMSettingsView: View {
                 isDisabled: !onDeviceService.isModelLoaded,
                 action: {
                     showTestSheet = true
-                    feedbackGenerator.notificationOccurred(.success)
+                    HapticFeedback.shared.trigger(.success)
                 }
             )
             
@@ -358,15 +357,14 @@ public struct OnDeviceLLMSettingsView: View {
     
     // MARK: - 异步加载模型动作
     private func loadModel() {
-        feedbackGenerator.prepare()
-        Task {
+                Task {
             do {
                 try await onDeviceService.loadModel()
-                feedbackGenerator.notificationOccurred(.success)
+                HapticFeedback.shared.trigger(.success)
             } catch {
                 errorMessage = error.localizedDescription
                 showError = true
-                feedbackGenerator.notificationOccurred(.error)
+                HapticFeedback.shared.trigger(.error)
             }
         }
     }

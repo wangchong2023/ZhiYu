@@ -19,6 +19,7 @@ import UFPCore
 @MainActor
 public struct UserProfileView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.interfaceIdiom) private var idiom
     @Environment(AuthService.self) private var authService
     @Environment(ThemeManager.self) var themeManager
     @Environment(AppStore.self) private var store
@@ -87,8 +88,12 @@ public struct UserProfileView: View {
                         
                         // 3. 知识资产统计与活跃度看板（用于充实大屏设备底部的留白空间）
                         statisticsSection
+
+                        // 4. 成就勋章墙内嵌区块（与资产大盘同风格，iOS / macOS 独立窗口直接展示）
+                        ProfileMedalWallSection()
                     }
                     .padding(DesignTokens.Spacing.medium)
+                    .appDesktopReadableWidth(DesignTokens.Metrics.macReadableContentWidth)
                 }
 
             }
@@ -101,20 +106,22 @@ public struct UserProfileView: View {
             .transition(.opacity)
         }
         .navigationTitle(L10n.Auth.profileAndQuota)
-        .navigationBarTitleDisplayMode(.inline)
+        .appNavigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(L10n.Common.cancel) {
-                    dismiss()
+            if idiom != .mac {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.Common.cancel) {
+                        dismiss()
+                    }
+                    .disabled(isSaving)
                 }
-                .disabled(isSaving)
             }
 
             ToolbarItem(placement: .confirmationAction) {
                 if isSaving {
                     ProgressView()
                 } else {
-                    Button(L10n.Common.done) {
+                    Button(idiom == .mac ? L10n.Common.save : L10n.Common.done) {
                         handleProfileSave()
                     }
                 }
@@ -194,7 +201,7 @@ public struct UserProfileView: View {
             )
             .onAppear {
                 // 开启无限循环的呼吸缓动动画，控制发光强弱
-                withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
+                withAnimation(.easeInOut(duration: DesignTokens.Animations.ambientBreathDuration).repeatForever(autoreverses: true)) {
                     isAnimatingGlow = true
                 }
             }
@@ -383,7 +390,8 @@ public struct UserProfileView: View {
             if success {
                 presentToast(L10n.Auth.saveSuccess)
                 // 延迟 1.2 秒后自动关闭 Sheet
-                try? await Task.sleep(for: .seconds(1.2))
+                let autoDismissDelaySeconds: Double = 1.2
+                try? await Task.sleep(for: .seconds(autoDismissDelaySeconds))
                 dismiss()
             } else {
                 presentToast(L10n.Auth.saveFailed)
@@ -398,7 +406,8 @@ public struct UserProfileView: View {
             showToastOverlay = true
         }
         Task {
-            try? await Task.sleep(for: .seconds(2.0))
+            let toastDisplayDurationSeconds: Double = 2.0
+            try? await Task.sleep(for: .seconds(toastDisplayDurationSeconds))
             withAnimation {
                 showToastOverlay = false
                 toastMessage = nil

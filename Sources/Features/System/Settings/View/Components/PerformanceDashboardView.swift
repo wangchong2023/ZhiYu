@@ -27,8 +27,7 @@ struct PerformanceDashboardView: View {
     }
     
     var body: some View {
-        NavigationStack {
-            ScrollView {
+        ScrollView {
                 VStack(spacing: DesignTokens.Spacing.wide) {
                     // Memory
                     MetricCardView(
@@ -115,6 +114,7 @@ struct PerformanceDashboardView: View {
             }
             .onAppear {
                 updateMetricsData()
+                timer?.invalidate()
                 timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { _ in
                     Task { @MainActor in
                         updateMetricsData()
@@ -125,7 +125,6 @@ struct PerformanceDashboardView: View {
                 timer?.invalidate()
                 timer = nil
             }
-        }
     }
 }
 

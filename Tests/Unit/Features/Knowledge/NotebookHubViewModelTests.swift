@@ -12,7 +12,7 @@
 import UFPDesignSystem
 import XCTest
 import UFPCore
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class NotebookHubViewModelTests: XCTestCase {
@@ -262,5 +262,34 @@ final class NotebookHubViewModelTests: XCTestCase {
     func testConfirmRenameNoEditingVaultNoCrash() {
         viewModel.confirmRename()
         XCTAssertNil(viewModel.editingVault)
+    }
+
+    // MARK: - 缺陷 #368 回归：confirmEdit 拒绝空名称、create/edit 裁剪空白、空白搜索词不误过滤
+
+    func testConfirmEdit_blankNameRejectedAndWhitespaceTrimmed() {
+        let vault = Vault(id: UUID(), name: "原名", createdAt: Date(), updatedAt: Date(), pageCount: 0, themePayload: nil, icon: "📚", description: "原描述")
+        vaultService.vaults = [vault]
+
+        viewModel.prepareEdit(vault)
+        viewModel.editingName = "   \n  "
+        viewModel.confirmEdit()
+        XCTAssertEqual(vaultService.vaults.first?.name, "原名", "编辑框为空白时必须拒绝保存，不得把笔记本名置空")
+        XCTAssertTrue(viewModel.isShowingEditSheet)
+
+        viewModel.editingName = "  新名称  "
+        viewModel.editingIcon = "  🚀  "
+        viewModel.editingDescription = "   "
+        viewModel.confirmEdit()
+        XCTAssertEqual(vaultService.vaults.first?.name, "新名称", "编辑保存应裁剪名称首尾空白")
+        XCTAssertEqual(vaultService.vaults.first?.icon, "🚀")
+        XCTAssertNil(vaultService.vaults.first?.description, "纯空白描述应归为 nil")
+    }
+
+    func testSearchText_whitespaceOnlyDoesNotHideAllNotebooks() {
+        vaultService.vaults = [
+            Vault(id: UUID(), name: "Swift笔记", createdAt: Date(), updatedAt: Date(), pageCount: 0, themePayload: nil, icon: nil, description: nil)
+        ]
+        viewModel.searchText = "   \t  "
+        XCTAssertEqual(viewModel.notebooks.count, 1, "纯空白搜索词不得将所有笔记本误过滤为空")
     }
 }

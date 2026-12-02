@@ -10,7 +10,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 /// Common 表 L10n 扩展深度测试
 /// 覆盖 Demo/Tags/Misc/InitialNotebook/Spatial/Splash/Palette/Perf/Sidebar/Tab/Global/Empty/Log.Status 等嵌套 enum
@@ -121,7 +121,7 @@ final class L10nCommonDeepTests: XCTestCase {
             L10n.Common.Sidebar.healthCheck, L10n.Common.Sidebar.knowledge,
             L10n.Common.Sidebar.pageList, L10n.Common.Sidebar.universe,
             L10n.Common.Sidebar.tagManager, L10n.Common.Sidebar.plugins,
-            L10n.Common.Sidebar.collaboration
+            L10n.Common.Sidebar.collaboration, L10n.Common.Sidebar.toggle
         ]
         for value in values { assertNonMissing(value) }
     }

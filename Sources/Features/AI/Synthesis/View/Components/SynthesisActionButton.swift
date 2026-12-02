@@ -109,6 +109,7 @@ struct SynthesisActionButton: View {
                 SynthesisControlSheet(type: type) { options in
                     performSynthesis(options: options)
                 }
+                .appDesktopSheetSize(.standard)
             }
             
             if isLimitReached {
@@ -144,14 +145,11 @@ struct SynthesisActionButton: View {
             
             // 自动容量管控机制：SynthesisStore 内部已实现滚动覆写最旧文档，无需在此阻断用户发起新的合成
             
-            var combinedContent = activePages.map { "# \($0.title)\n\($0.content)" }.joined(separator: "\n\n---\n\n")
-            if let options, !options.customPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                combinedContent += "\n\n[用户定制需求/侧重点说明]: \(options.customPrompt)"
-            }
+            let combinedContent = activePages.map { "# \($0.title)\n\($0.content)" }.joined(separator: "\n\n---\n\n")
             let sourceIDs = activePages.map(\.id)
             
             do {
-                _ = try await synthesisStore.performSynthesis(type: type, combinedContent: combinedContent, sourcePageIDs: sourceIDs)
+                _ = try await synthesisStore.performSynthesis(type: type, combinedContent: combinedContent, options: options ?? SynthesisControlOptions(), sourcePageIDs: sourceIDs)
                 await MainActor.run {
                     HapticFeedback.shared.trigger(.success)
                     withAnimation(DesignTokens.Animations.Interaction.standardAnimation) {

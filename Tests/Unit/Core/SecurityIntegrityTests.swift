@@ -10,7 +10,7 @@
 //
 import XCTest
 import UFPCore
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class SecurityIntegrityTests: XCTestCase {
@@ -38,9 +38,9 @@ final class SecurityIntegrityTests: XCTestCase {
 
     // MARK: - Passphrase Tests
 
-    func testDatabasePassphraseGeneration() {
-        let key1 = securityManager.getDatabasePassphrase()
-        let key2 = securityManager.getDatabasePassphrase()
+    func testDatabasePassphraseGeneration() throws {
+        let key1 = try securityManager.getDatabasePassphrase()
+        let key2 = try securityManager.getDatabasePassphrase()
         
         XCTAssertFalse(key1.isEmpty, "密钥不应为空")
         XCTAssertEqual(key1, key2, "连续调用应返回相同的持久化密钥")

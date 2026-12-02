@@ -12,7 +12,7 @@
 import XCTest
 import UFPCore
 import UFPStorage
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 /// 物理笔记本数据强隔离功能单元测试类（VaultDataIsolationTests）
 /// 专职验证系统核心功能：当物理切换不同的知识金库（Vault）时，底层的物理 SQLite 数据库能够实现强力物理数据隔离与完整性保护。
@@ -244,11 +244,20 @@ final class VaultDataIsolationTests: XCTestCase {
         XCTAssertEqual(initialPages.count, 1, "注入前应该有 1 个旧页面")
         XCTAssertEqual(initialPages.first?.title, oldPageTitle, "旧页面的标题应当一致")
         
-        // 2. InitialNotebookGenerator 写入 DB → KnowledgeStore.refresh() 同步 → 验证完整链路
+        // 2. 非空库应拒绝生成，避免误删用户既有数据
+        let refusedCount = try await InitialNotebookGenerator.generate(in: store)
+        XCTAssertEqual(refusedCount, 0, "非空库不应生成演示数据")
+        let preservedPages = try await store.fetchAllPages()
+        XCTAssertEqual(preservedPages.count, 1, "拒绝生成时旧页面必须保留")
+
+        // 3. 清空库后 InitialNotebookGenerator 写入 DB → KnowledgeStore.refresh() → 验证完整链路
+        for page in try await store.fetchAllPages() {
+            await store.anyDeletePage(page)
+        }
         let generatedCount = try await InitialNotebookGenerator.generate(in: store)
         let expectedCount = InitialNotebookGenerator.pkmPageCount
         XCTAssertEqual(generatedCount, expectedCount,
-                       "应生成 \(expectedCount) 个演示页面")
+                       "空库应生成 \(expectedCount) 个演示页面")
 
         // 3. 模拟上层 AppStore.generateDemoData() 的 refresh 行为
         let ks = KnowledgeStore()
@@ -383,6 +392,24 @@ final class VaultDataIsolationTests: XCTestCase {
         XCTAssertTrue(titles.contains("StressNode_1"), "生成节点中应包含 StressNode_1")
         XCTAssertTrue(titles.contains("StressNode_50"), "生成节点中应包含 StressNode_50")
         print("✅ 【Success】压力测试节点生成功能及随机关联引用架构验证 100% 顺利通过！")
+    }
+
+    /// 缺陷 #83 验证：`generateStressTest` 在 targetCount ≤ 3 时，随机链接数可能超过可用索引数
+    /// （targetCount - 1），导致 `while linkedIndices.count < linkCount` 永远无法填满 Set 而死循环挂起。
+    /// 修复后小规模 targetCount 应快速返回而不挂起。
+    func testDeveloperStressTestDataGeneration_SmallCountDoesNotHang() async throws {
+        // 🚀 物理挂载切换至 笔记本 A
+        try await DatabaseManager.shared.switchDatabase(to: vaultAID, at: dbAURL)
+        StorageModuleRegistrar.register(in: ServiceContainer.shared)
+        let store = ServiceContainer.shared.resolve((any AnyPageStoreCapabilities).self)
+
+        // 缺陷触发：targetCount=1 时可用索引 0 个，原逻辑恒死循环（超时挂起）
+        let targetCount = 1
+        let count = try await InitialNotebookGenerator.generateStressTest(in: store, count: targetCount)
+        XCTAssertEqual(count, targetCount, "小 count 应正常生成并返回，而非死循环挂起")
+
+        let pages = try await store.fetchAllPages()
+        XCTAssertEqual(pages.count, targetCount, "物理库中的页面数应与 targetCount 一致")
     }
 
     // MARK: - clearAllDataRequested 事件驱动清理测试

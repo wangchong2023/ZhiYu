@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class DocumentSanitationEngineEdgeTests: XCTestCase {
 
@@ -118,5 +118,47 @@ final class DocumentSanitationEngineEdgeTests: XCTestCase {
         // 编译时与运行时验证 Sendable
         let engine = DocumentSanitationEngine.shared
         XCTAssertNotNil(engine, "单例应有效存在")
+    }
+
+    // MARK: - 缺陷 #295 回归：OCR 换行合并保护代码块/表格/有序列表 & 中文全角冒号废话剥离
+
+    /// 验证围栏代码块内的多行代码在 mergeOCRLineBreaks 下保持原有换行，绝不被压成一行
+    func testSanitize_mergeOCRLineBreaks_preservesFencedCodeBlockLines() {
+        let markdown = """
+        ```swift
+        let a = 1
+        let b = 2
+        print(a + b)
+        ```
+        """
+        let sanitized = DocumentSanitationEngine.shared.sanitize(markdown, options: .mergeOCRLineBreaks)
+        XCTAssertTrue(sanitized.contains("let a = 1\nlet b = 2\nprint(a + b)"),
+                      "代码块内部多行必须保持独立行不得被合并: \(sanitized)")
+    }
+
+    /// 验证 Markdown 表格行与有序列表在 mergeOCRLineBreaks 下不被合并破坏结构
+    func testSanitize_mergeOCRLineBreaks_preservesTablesAndOrderedLists() {
+        let markdown = """
+        | 字段 | 说明 |
+        | --- | --- |
+        | id | 主键 |
+
+        1. 第一步
+        2. 第二步
+        """
+        let sanitized = DocumentSanitationEngine.shared.sanitize(markdown, options: .mergeOCRLineBreaks)
+        XCTAssertTrue(sanitized.contains("| 字段 | 说明 |\n| --- | --- |\n| id | 主键 |"),
+                      "Markdown 表格各行不得被 OCR 合并破坏: \(sanitized)")
+        XCTAssertTrue(sanitized.contains("1. 第一步\n2. 第二步"),
+                      "有序列表各项不得被合并成一行: \(sanitized)")
+    }
+
+    /// 验证中文全角冒号前导废话也能被 stripLeadingChatter 正确剥离
+    func testSanitize_stripLeadingChatter_handlesFullWidthChineseColon() {
+        let chatter = L10n.AI.Synthesis.Fallback.allChatterPrefixes.first ?? "Here is"
+        let text = "\(chatter)：\n这是全角冒号后的真实正文"
+        let sanitized = DocumentSanitationEngine.shared.sanitize(text, options: .stripLeadingChatter)
+        XCTAssertFalse(sanitized.contains(chatter), "含中文全角冒号的前导废话也必须被剥离")
+        XCTAssertEqual(sanitized, "这是全角冒号后的真实正文")
     }
 }

@@ -11,7 +11,7 @@
 import XCTest
 import UFPCore
 import CryptoKit
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 /// Core/Security 6 组件问题驱动补充测试
 ///
@@ -144,17 +144,17 @@ final class SecurityComponentsSupplementTests: XCTestCase {
     }
 
     /// getDatabasePassphrase 多次调用应返回缓存值（一致性）
-    func testSecurityManager_GetDatabasePassphrase_CacheConsistency() {
+    func testSecurityManager_GetDatabasePassphrase_CacheConsistency() throws {
         let manager = SecurityManager.shared
-        let p1 = manager.getDatabasePassphrase()
-        let p2 = manager.getDatabasePassphrase()
+        let p1 = try manager.getDatabasePassphrase()
+        let p2 = try manager.getDatabasePassphrase()
         XCTAssertEqual(p1, p2, "多次调用应返回缓存的同一密钥")
         XCTAssertFalse(p1.isEmpty, "密钥不应为空")
     }
 
     // MARK: - SecurityManager 完整性校验降级路径
 
-    /// verifyIntegrity 无签名记录时，模拟器 DEBUG 应放行（true），真机应 fail-closed（false）
+    /// verifyIntegrity 无签名记录时，全环境（含模拟器 DEBUG）一律 fail-closed 返回 false（VULN-004）
     func testSecurityManager_VerifyIntegrity_NoSignature_SimulatorPass() async throws {
         let manager = SecurityManager.shared
         let tempDir = FileManager.default.temporaryDirectory
@@ -163,11 +163,7 @@ final class SecurityComponentsSupplementTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let result = await manager.verifyIntegrity(for: fileURL)
-        #if DEBUG && targetEnvironment(simulator)
-        XCTAssertTrue(result, "模拟器 DEBUG 模式下无签名应放行")
-        #else
-        XCTAssertFalse(result, "非模拟器环境无签名应 fail-closed")
-        #endif
+        XCTAssertFalse(result, "VULN-004 修复后，无签名记录时全环境一律应 fail-closed 返回 false")
     }
 
     /// verifyIntegrity 文件不存在时：
@@ -357,9 +353,10 @@ final class SecurityComponentsSupplementTests: XCTestCase {
         XCTAssertFalse(result, "验签通过但 JSON 解析失败应返回 false")
     }
 
-    /// 测试公钥 + 有效 JSON + 未知分类 key 应跳过该 key（不崩溃，返回 true）
-    func testVerifyAndApplyPatch_UnknownCategoryKey_SkipsAndReturnsTrue() {
+    /// 真实公钥 + 有效 JSON + 未知分类 key 应跳过该 key（不崩溃，返回 true）
+    func testVerifyAndApplyPatch_UnknownCategoryKey_SkipsAndReturnsTrue() throws {
         let manager = DynamicComplianceManager.shared
+        let (privateKey, publicKeyPEM) = try ComplianceRSATestHelper.makeKeyPair()
         let jsonPayload = Data("""
         {
             "configVersion": "v1",
@@ -369,18 +366,19 @@ final class SecurityComponentsSupplementTests: XCTestCase {
             }
         }
         """.utf8)
-        let validSignature = Data("sig".utf8).base64EncodedString()
+        let validSignature = try ComplianceRSATestHelper.sign(jsonPayload, with: privateKey)
         let result = manager.verifyAndApplyPatch(
             payloadData: jsonPayload,
             signatureBase64: validSignature,
-            publicKeyPEM: "VALID_TEST_PUBLIC_KEY"
+            publicKeyPEM: publicKeyPEM
         )
         XCTAssertTrue(result, "未知分类 key 应被跳过，验签+JSON 解析成功应返回 true")
     }
 
-    /// 测试公钥 + 有效 JSON + 空覆盖应返回 true（updateRemoteComplianceConfig 接受空字典）
-    func testVerifyAndApplyPatch_EmptyOverride_ReturnsTrue() {
+    /// 真实公钥 + 有效 JSON + 空覆盖应返回 true（updateRemoteComplianceConfig 接受空字典）
+    func testVerifyAndApplyPatch_EmptyOverride_ReturnsTrue() throws {
         let manager = DynamicComplianceManager.shared
+        let (privateKey, publicKeyPEM) = try ComplianceRSATestHelper.makeKeyPair()
         let jsonPayload = Data("""
         {
             "configVersion": "v1",
@@ -388,11 +386,11 @@ final class SecurityComponentsSupplementTests: XCTestCase {
             "patternOverrides": {}
         }
         """.utf8)
-        let validSignature = Data("sig".utf8).base64EncodedString()
+        let validSignature = try ComplianceRSATestHelper.sign(jsonPayload, with: privateKey)
         let result = manager.verifyAndApplyPatch(
             payloadData: jsonPayload,
             signatureBase64: validSignature,
-            publicKeyPEM: "VALID_TEST_PUBLIC_KEY"
+            publicKeyPEM: publicKeyPEM
         )
         XCTAssertTrue(result, "空覆盖应返回 true")
     }
@@ -430,27 +428,29 @@ final class SecurityComponentsSupplementTests: XCTestCase {
         XCTAssertEqual(patterns, fallback, "无远程覆盖时应返回 fallback")
     }
 
-    /// getPatterns 有远程覆盖时应返回远程模式
+    /// getPatterns 有远程覆盖时应保留离线底线并与远程增量模式合并
     func testDynamicComplianceManager_WithRemoteOverride_ReturnsRemotePatterns() {
         let manager = DynamicComplianceManager.shared
+        manager.resetStateForTesting()
+        defer { manager.resetStateForTesting() }
+
         let remotePatterns = ["remote_pattern_1", "remote_pattern_2"]
         manager.updateRemoteComplianceConfig(patternOverrides: [.violenceTerrorism: remotePatterns])
         let patterns = manager.getPatterns(for: .violenceTerrorism, fallback: ["fallback"])
-        XCTAssertEqual(patterns, remotePatterns, "有远程覆盖时应返回远程模式")
-        // 清理
-        manager.updateRemoteComplianceConfig(patternOverrides: [:])
+        XCTAssertEqual(patterns, ["fallback"] + remotePatterns, "有远程覆盖时应合并离线底线与远程模式")
     }
 
     /// updateRemoteComplianceConfig 空字典不应覆盖已有远程配置
     func testDynamicComplianceManager_EmptyDictNoOverride_RetainsExistingConfig() {
         let manager = DynamicComplianceManager.shared
+        manager.resetStateForTesting()
+        defer { manager.resetStateForTesting() }
+
         let remotePatterns = ["existing_pattern"]
         manager.updateRemoteComplianceConfig(patternOverrides: [.gamblingNarcotics: remotePatterns])
         // 传入空字典不应覆盖
         manager.updateRemoteComplianceConfig(patternOverrides: [:])
         let patterns = manager.getPatterns(for: .gamblingNarcotics, fallback: ["fallback"])
-        XCTAssertEqual(patterns, remotePatterns, "空字典不应覆盖已有远程配置")
-        // 清理
-        manager.updateRemoteComplianceConfig(patternOverrides: [:])
+        XCTAssertEqual(patterns, ["fallback"] + remotePatterns, "空字典不应覆盖已有远程配置，且保留离线底线")
     }
 }

@@ -34,14 +34,31 @@ public final class PromptService: @unchecked Sendable {
             .store(in: &cancellables)
     }
 
+    private enum PromptStorageKeys {
+        static let mindmap = "prompt_mindmap"
+        static let quiz = "prompt_quiz"
+        static let slides = "prompt_slides"
+        static let report = "prompt_report"
+        static let expansion = "prompt_expansion"
+        static let userShortcuts = "prompt_user_shortcuts"
+    }
+
+    private func nonBlankSavedPrompt(forKey key: String) -> String? {
+        guard let raw = defaults.string(forKey: key),
+              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        return raw
+    }
+
     private func load() {
-        if let savedMindmap = defaults.string(forKey: "prompt_mindmap") { self.mindmapPrompt = savedMindmap }
-        if let savedQuiz = defaults.string(forKey: "prompt_quiz") { self.quizPrompt = savedQuiz }
-        if let savedSlides = defaults.string(forKey: "prompt_slides") { self.slidesPrompt = savedSlides }
-        if let savedReport = defaults.string(forKey: "prompt_report") { self.reportPrompt = savedReport }
-        if let expansion = defaults.string(forKey: "prompt_expansion") { self.expansionPrompt = expansion }
+        if let savedMindmap = nonBlankSavedPrompt(forKey: PromptStorageKeys.mindmap) { self.mindmapPrompt = savedMindmap }
+        if let savedQuiz = nonBlankSavedPrompt(forKey: PromptStorageKeys.quiz) { self.quizPrompt = savedQuiz }
+        if let savedSlides = nonBlankSavedPrompt(forKey: PromptStorageKeys.slides) { self.slidesPrompt = savedSlides }
+        if let savedReport = nonBlankSavedPrompt(forKey: PromptStorageKeys.report) { self.reportPrompt = savedReport }
+        if let expansion = nonBlankSavedPrompt(forKey: PromptStorageKeys.expansion) { self.expansionPrompt = expansion }
         
-        if let data = defaults.data(forKey: "prompt_user_shortcuts"),
+        if let data = defaults.data(forKey: PromptStorageKeys.userShortcuts),
            let decoded = try? JSONDecoder().decode([ShortcutItem].self, from: data) {
             self.userShortcuts = decoded
         }
@@ -89,24 +106,28 @@ public final class PromptService: @unchecked Sendable {
         ShortcutItem(text: L10n.AI.Prompt.Shortcut.studyPath, localizationKey: L10n.AI.Prompt.Shortcut.Key.studyPath)
     ]
 
-    /// 更新Localizables
+    /// 更新Localizables（完整刷新全部内置与未自定义的合成/检索 Prompt）
     public func updateLocalizables() {
         if userShortcuts.isEmpty {
             userShortcuts = Self.defaultShortcuts
         }
         queryRewritePrompt = L10n.AI.Prompt.queryRewrite
         rerankPrompt = L10n.AI.Prompt.rerank
+        queryExpansionPrompt = L10n.AI.Prompt.queryExpansion
         potentialLinksPrompt = L10n.AI.Prompt.potentialLinks
         foldingPrompt = L10n.AI.Prompt.folding
         refactorPrompt = L10n.AI.Prompt.refactor
         fixSuggestionPrompt = L10n.AI.Prompt.fixSuggestion
+        summaryPrompt = L10n.AI.Prompt.Default.summary
+        actionPrompt = L10n.AI.Prompt.Default.actions
+        infographicPrompt = L10n.AI.Prompt.Default.infographic
+        insightQuestionsPrompt = L10n.AI.Prompt.Default.insightQuestions
 
-        let defaults = self.defaults
-        if defaults.string(forKey: "prompt_mindmap") == nil { mindmapPrompt = L10n.AI.Prompt.Default.mindmap }
-        if defaults.string(forKey: "prompt_quiz") == nil { quizPrompt = L10n.AI.Prompt.Default.quiz }
-        if defaults.string(forKey: "prompt_slides") == nil { slidesPrompt = L10n.AI.Prompt.Default.slides }
-        if defaults.string(forKey: "prompt_report") == nil { reportPrompt = L10n.AI.Prompt.Default.report }
-        if defaults.string(forKey: "prompt_expansion") == nil { expansionPrompt = L10n.AI.Prompt.Default.expansion }
+        if nonBlankSavedPrompt(forKey: PromptStorageKeys.mindmap) == nil { mindmapPrompt = L10n.AI.Prompt.Default.mindmap }
+        if nonBlankSavedPrompt(forKey: PromptStorageKeys.quiz) == nil { quizPrompt = L10n.AI.Prompt.Default.quiz }
+        if nonBlankSavedPrompt(forKey: PromptStorageKeys.slides) == nil { slidesPrompt = L10n.AI.Prompt.Default.slides }
+        if nonBlankSavedPrompt(forKey: PromptStorageKeys.report) == nil { reportPrompt = L10n.AI.Prompt.Default.report }
+        if nonBlankSavedPrompt(forKey: PromptStorageKeys.expansion) == nil { expansionPrompt = L10n.AI.Prompt.Default.expansion }
     }
 
     /// reload
@@ -115,28 +136,36 @@ public final class PromptService: @unchecked Sendable {
         updateLocalizables()
     }
 
-    /// 保存
+    /// 保存（空白 Prompt 自动清除覆盖项以回退默认系统指令）
     public func save() {
-        defaults.set(mindmapPrompt, forKey: "prompt_mindmap")
-        defaults.set(quizPrompt, forKey: "prompt_quiz")
-        defaults.set(slidesPrompt, forKey: "prompt_slides")
-        defaults.set(reportPrompt, forKey: "prompt_report")
-        defaults.set(expansionPrompt, forKey: "prompt_expansion")
+        persistPrompt(mindmapPrompt, forKey: PromptStorageKeys.mindmap)
+        persistPrompt(quizPrompt, forKey: PromptStorageKeys.quiz)
+        persistPrompt(slidesPrompt, forKey: PromptStorageKeys.slides)
+        persistPrompt(reportPrompt, forKey: PromptStorageKeys.report)
+        persistPrompt(expansionPrompt, forKey: PromptStorageKeys.expansion)
         
         if let encoded = try? JSONEncoder().encode(userShortcuts) {
-            defaults.set(encoded, forKey: "prompt_user_shortcuts")
+            defaults.set(encoded, forKey: PromptStorageKeys.userShortcuts)
         }
         Logger.shared.info("Prompt configurations saved to UserDefaults.")
     }
 
+    private func persistPrompt(_ value: String, forKey key: String) {
+        if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            defaults.removeObject(forKey: key)
+        } else {
+            defaults.set(value, forKey: key)
+        }
+    }
+
     /// 重置
     public func reset() {
-        defaults.removeObject(forKey: "prompt_mindmap")
-        defaults.removeObject(forKey: "prompt_quiz")
-        defaults.removeObject(forKey: "prompt_slides")
-        defaults.removeObject(forKey: "prompt_report")
-        defaults.removeObject(forKey: "prompt_expansion")
-        defaults.removeObject(forKey: "prompt_user_shortcuts")
+        defaults.removeObject(forKey: PromptStorageKeys.mindmap)
+        defaults.removeObject(forKey: PromptStorageKeys.quiz)
+        defaults.removeObject(forKey: PromptStorageKeys.slides)
+        defaults.removeObject(forKey: PromptStorageKeys.report)
+        defaults.removeObject(forKey: PromptStorageKeys.expansion)
+        defaults.removeObject(forKey: PromptStorageKeys.userShortcuts)
 
         self.mindmapPrompt = L10n.AI.Prompt.Default.mindmap
         self.quizPrompt = L10n.AI.Prompt.Default.quiz

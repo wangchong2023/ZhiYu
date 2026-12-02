@@ -14,7 +14,7 @@ import SwiftUI
 import UFPCore
 import UFPStorage
 import Dependencies
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class PlatformCapabilitiesAndBridgeDeepTests: XCTestCase {
@@ -93,4 +93,25 @@ final class PlatformCapabilitiesAndBridgeDeepTests: XCTestCase {
         let extractedSample = extractDir.appendingPathComponent(dirName).appendingPathComponent("sample.txt")
         XCTAssertTrue(FileManager.default.fileExists(atPath: extractedSample.path), "解压后应当能在对应目录下找到目标文件")
     }
+
+    // MARK: - 缺陷 #309 回归：PencilManager 重复注册幂等防叠加触发与注销清理
+
+    #if os(iOS)
+    /// 验证多次对同一 UIView 调用 PencilManager.register 仅保留唯一 UIPencilInteraction，且 unregister 彻底移除
+    @MainActor
+    func testPencilManager_registerIsIdempotentAndUnregisterCleansUp() {
+        let view = UIView()
+        let manager = PencilManager.shared
+
+        manager.register(to: view)
+        manager.register(to: view)
+        manager.register(to: view)
+
+        let pencilInteractions = view.interactions.filter { $0 is UIPencilInteraction }
+        XCTAssertEqual(pencilInteractions.count, 1, "重复注册不得在同一个 UIView 上叠加多个 UIPencilInteraction")
+
+        manager.unregister(from: view)
+        XCTAssertTrue(view.interactions.filter { $0 is UIPencilInteraction }.isEmpty, "unregister 后视图上不应残留 UIPencilInteraction")
+    }
+    #endif
 }

@@ -103,7 +103,8 @@ struct GraphInsightsPanel: View {
     let bridges: [UUID]
     let nodes: [GraphNode]
     let onSelectNode: (UUID) -> Void
-    
+
+    @Environment(ThemeManager.self) private var themeManager
     @State private var expandedSections: Set<String> = ["surprising", "orphans", "sparse", "bridges"]
     @State private var showGuide = false
     
@@ -138,6 +139,7 @@ struct GraphInsightsPanel: View {
                 .padding(.bottom, DesignTokens.Spacing.small)
                 .sheet(isPresented: $showGuide) {
                     GraphConceptGuideSheet()
+                        .appDesktopSheetSize(.standard)
                 }
 
                 insightSection(
@@ -178,7 +180,7 @@ struct GraphInsightsPanel: View {
             }
             .padding()
         }
-        .background(PageBackgroundView(accentColor: .appAccent))
+        .background(themeManager.pageBackground())
     }
     
     /// 提取 Header view 以缩短函数长度，完美打消 SwiftLint 警告
@@ -224,7 +226,7 @@ struct GraphInsightsPanel: View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.mediumRadius) {
             // Section header
             Button(action: {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                withAnimation(.appStandard) {
                     if expandedSections.contains(id) {
                         expandedSections.remove(id)
                     } else {
@@ -323,18 +325,9 @@ struct GraphConceptGuideSheet: View {
     @Environment(\.dismiss) var dismiss
     
     var body: some View {
+        AppSheetContainer(title: L10n.Graph.guide.sheetTitle) {
         ScrollView {
             VStack(spacing: DesignTokens.Spacing.huge) {
-                // 1. 头部标题
-                HStack {
-                    Label(L10n.Graph.guide.sheetTitle, systemImage: DesignTokens.Icons.infoCircleFill)
-                        .font(.headline)
-                        .foregroundStyle(.appAccent)
-                    Spacer()
-                    PanelCloseButton()
-                }
-                .padding(.bottom, DesignTokens.Spacing.medium)
-                
                 // 2. 3D 概念指南干净的图示
                 VStack(spacing: 0) {
                     Image("graph_concepts_guide_clean")
@@ -368,8 +361,12 @@ struct GraphConceptGuideSheet: View {
             }
             .padding(DesignTokens.Spacing.huge)
         }
+        } headerActions: {
+            PanelCloseButton()
+        } footer: {
+            EmptyView()
+        }
         .presentationDetents([.large])
-        .presentationBackground(.ultraThinMaterial)
     }
     
     /// 实色饱满圆形 + 高对比度白图标的高阶排版，在深浅色模式下都拥有完美的色彩表现力与无障碍阅读对比度

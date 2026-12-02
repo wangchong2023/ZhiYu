@@ -16,6 +16,11 @@ import UFPDesignSystem
 
 // MARK: - 合成视图入口
 
+private enum SynthesisGridConstants {
+    /// macOS 桌面宽屏合成操作网格列数
+    static let desktopColumns = 3
+}
+
 struct SynthesisView: View {
     @Dependency(\.toastService) private var toastManager
     @Binding var selection: SidebarSelection?
@@ -29,6 +34,8 @@ struct SynthesisView: View {
     @State private var outputType: SynthesisStore.SynthesisType = .mindmap
     @State private var selectedDoc: SynthesisStore.SynthesisDocument?
     @Environment(ThemeManager.self) var themeManager
+    @Environment(\.interfaceIdiom) private var idiom
+    @Environment(\.openWindow) private var openWindow
     @State private var pdfURL: IdentifiableURL?
 
     @State private var exportError: String?
@@ -52,37 +59,35 @@ struct SynthesisView: View {
 
     var body: some View {
         @Bindable var synthesisStore = synthesisStore
-        
-        NavigationStack {
-            ZStack {
-                themeManager.pageBackground()
-                    .ignoresSafeArea()
-                
-                mainList
-            }
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .appTabToolbar(title: L10n.AI.Synthesis.title)
-            .synthesisViewPresentations(
-                showOutput: $showOutput,
-                pdfURL: $pdfURL,
-                showNoPagesAlert: $showNoPagesAlert,
-                showLimitAlert: $showLimitAlert,
-                showRenameDialog: $showRenameDialog,
-                showLLMAlert: $showLLMAlert,
-                showBatchDeleteConfirm: $showBatchDeleteConfirm,
-                showDeleteDocConfirm: $showDeleteDocConfirm,
-                newDocName: $newDocName,
-                docToRename: docToRename,
-                docToDelete: docToDelete,
-                batchDelete: batchDelete,
-                onConfigureAI: { router.isShowingAISettingsSheet = true },
-                synthesisStore: synthesisStore,
-                outputSheet: outputSheet
-            )
-            .onTaskStatusChange(taskCenter)
-            .task {
-                await store.refresh()
-            }
+
+        ZStack {
+            themeManager.pageBackground()
+                .ignoresSafeArea()
+
+            mainList
+        }
+        .appToolbarBackgroundHidden()
+        .appTabToolbar(title: L10n.AI.Synthesis.title)
+        .synthesisViewPresentations(
+            showOutput: $showOutput,
+            pdfURL: $pdfURL,
+            showNoPagesAlert: $showNoPagesAlert,
+            showLimitAlert: $showLimitAlert,
+            showRenameDialog: $showRenameDialog,
+            showLLMAlert: $showLLMAlert,
+            showBatchDeleteConfirm: $showBatchDeleteConfirm,
+            showDeleteDocConfirm: $showDeleteDocConfirm,
+            newDocName: $newDocName,
+            docToRename: docToRename,
+            docToDelete: docToDelete,
+            batchDelete: batchDelete,
+            onConfigureAI: { presentAISettings(router: router, idiom: idiom, openWindow: openWindow) },
+            synthesisStore: synthesisStore,
+            outputSheet: outputSheet
+        )
+        .onTaskStatusChange(taskCenter)
+        .task {
+            await store.refresh()
         }
     }
 
@@ -96,6 +101,7 @@ struct SynthesisView: View {
         .scrollContentBackground(.hidden)
         .scrollIndicators(.hidden)
         .padding(.top, DesignTokens.Spacing.widePadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var runningTasksContainer: some View {
@@ -304,7 +310,7 @@ struct SynthesisView: View {
     
     @ViewBuilder
     private var outputSheet: some View {
-        NavigationStack {
+        AppSheetContainer(title: selectedDoc?.name ?? L10n.AI.Synthesis.title) {
             Group {
                 if let doc = selectedDoc {
                     SynthesisOutputContent(doc: doc)
@@ -330,25 +336,27 @@ struct SynthesisView: View {
                     )
                 }
             }
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(L10n.Common.done) { showOutput = false }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: DesignTokens.Typography.headlineFontSize) {
-                        Button {
-                            if let doc = selectedDoc {
-                                AppPasteboard.string = doc.content
-                                HapticFeedback.shared.trigger(.success)
-                            }
-                        } label: { Image(systemName: DesignTokens.Icons.copy) }
-
-                        Button { exportAction() } label: { Image(systemName: DesignTokens.Icons.export) }
+        } headerActions: {
+            HStack(spacing: DesignTokens.Spacing.small) {
+                Button {
+                    if let doc = selectedDoc {
+                        AppPasteboard.string = doc.content
+                        HapticFeedback.shared.trigger(.success)
                     }
+                } label: {
+                    Image(systemName: DesignTokens.Icons.copy)
                 }
+                .buttonStyle(.plain)
+                Button { exportAction() } label: {
+                    Image(systemName: DesignTokens.Icons.export)
+                }
+                .buttonStyle(.plain)
+                PanelCloseButton()
+                    .accessibilityLabel(L10n.Common.close)
+                    .keyboardShortcut(.cancelAction)
             }
+        } footer: {
+            EmptyView()
         }
     }
 
@@ -392,7 +400,10 @@ struct SynthesisView: View {
             )
             .padding(.horizontal, DesignTokens.Spacing.tiny)
             
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: DesignTokens.Spacing.medium) {
+            AppAdaptiveGrid(
+                desktopColumns: SynthesisGridConstants.desktopColumns,
+                spacing: DesignTokens.Spacing.medium
+            ) {
                 ForEach(SynthesisStore.SynthesisType.allCases) { type in
                     SynthesisActionButton(type: type, 
                                          store: store, 
@@ -407,130 +418,16 @@ struct SynthesisView: View {
             .appContainer(padding: true)
         }
         .sheet(isPresented: $showPromptWorkshop) {
-            NavigationStack {
+            AppSheetContainer(title: L10n.AI.Prompt.Factory.title) {
                 PromptWorkshopView()
-                    .inlineNavBarWithCancel(title: L10n.AI.Prompt.Factory.title, cancelTitle: L10n.Common.done) {
-                        showPromptWorkshop = false
-                    }
+            } headerActions: {
+                PanelCloseButton()
+                    .accessibilityLabel(L10n.Common.close)
+                    .keyboardShortcut(.cancelAction)
+            } footer: {
+                EmptyView()
             }
-        }
-    }
-}
-
-// MARK: - 辅助扩展：解耦 View Presentations
-
-extension View {
-
-    /// synthesisViewPresentations
-    func synthesisViewPresentations(
-        showOutput: Binding<Bool>,
-        pdfURL: Binding<IdentifiableURL?>,
-        showNoPagesAlert: Binding<Bool>,
-        showLimitAlert: Binding<Bool>,
-        showRenameDialog: Binding<Bool>,
-        showLLMAlert: Binding<Bool>,
-        showBatchDeleteConfirm: Binding<Bool>,
-        showDeleteDocConfirm: Binding<Bool>,
-        newDocName: Binding<String>,
-        docToRename: SynthesisStore.SynthesisDocument?,
-        docToDelete: SynthesisStore.SynthesisDocument?,
-        batchDelete: @escaping () -> Void,
-        onConfigureAI: @escaping () -> Void,
-        synthesisStore: SynthesisStore,
-        outputSheet: some View
-    ) -> some View {
-        self
-            .sheet(isPresented: showOutput) { outputSheet }
-            .sheet(item: pdfURL) { identifiable in
-                #if canImport(PDFKit)
-                PDFPreviewWrapper(url: identifiable.url)
-                #else
-                Text(identifiable.url.lastPathComponent)
-                #endif
-            }
-            .alertNoPages(isPresented: showNoPagesAlert)
-            .alertLimitReached(isPresented: showLimitAlert)
-            .alertRenameDoc(isPresented: showRenameDialog, name: newDocName, doc: docToRename)
-            .alertLLMNotConfigured(isPresented: showLLMAlert, onConfigure: onConfigureAI)
-            .confirmBatchDelete(isPresented: showBatchDeleteConfirm, action: batchDelete)
-            .alertDeleteDoc(isPresented: showDeleteDocConfirm, doc: docToDelete, store: synthesisStore)
-    }
-
-    /// alertLLMNotConfigured
-    /// - Parameter isPresented: isPresented
-    func alertLLMNotConfigured(isPresented: Binding<Bool>, onConfigure: @escaping () -> Void) -> some View {
-        self.alert(L10n.Common.configureAI, isPresented: isPresented) {
-            Button(L10n.Settings.Section.ai) {
-                HapticFeedback.shared.trigger(.selection)
-                onConfigure()
-            }
-            Button(L10n.Common.cancel, role: .cancel) { }
-        } message: {
-            Text(L10n.Common.configureAI)
-        }
-    }
-}
-
-extension View {
-
-    /// alertNoPages
-    /// - Parameter isPresented: isPresented
-    func alertNoPages(isPresented: Binding<Bool>) -> some View {
-        self.alert(L10n.AI.Synthesis.Error.noPages, isPresented: isPresented) {
-            Button(L10n.Common.ok, role: .cancel) { }
-        }
-    }
-    
-    /// alertLimitReached
-    /// - Parameter isPresented: isPresented
-    func alertLimitReached(isPresented: Binding<Bool>) -> some View {
-        self.alert(L10n.AI.Synthesis.Error.limitReached, isPresented: isPresented) {
-            Button(L10n.Common.done, role: .cancel) { }
-        }
-    }
-    
-    /// alert重命名Doc
-    /// - Parameter isPresented: isPresented
-    /// - Parameter name: name
-    /// - Parameter doc: doc
-    func alertRenameDoc(isPresented: Binding<Bool>, name: Binding<String>, doc: SynthesisStore.SynthesisDocument?) -> some View {
-        self.alert(L10n.Common.rename, isPresented: isPresented) {
-            TextField(L10n.Tag.Management.inputName, text: name)
-            Button(L10n.Common.rename) {
-                if let doc = doc {
-                    let trimmed = name.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty else { return }
-                    @Dependency(\.synthesisStore) var store: SynthesisStore
-                    store.renameSynthesisDoc(type: doc.type, docID: doc.id, newName: trimmed)
-                }
-            }
-            Button(L10n.Common.cancel, role: .cancel) { }
-        }
-    }
-    
-    /// confirmBatch删除
-    /// - Parameter isPresented: isPresented
-    /// - Parameter action: action
-    /// - Returns: 视图
-    func confirmBatchDelete(isPresented: Binding<Bool>, action: @escaping () -> Void) -> some View {
-        self.confirmationDialog(L10n.AI.Synthesis.batchDeleteConfirm, isPresented: isPresented, titleVisibility: .automatic) {
-            Button(L10n.Common.delete, role: .destructive) { action() }
-            Button(L10n.Common.cancel, role: .cancel) { }
-        }
-    }
-    
-    /// alert删除Doc
-    /// - Parameter isPresented: isPresented
-    /// - Parameter doc: doc
-    func alertDeleteDoc(isPresented: Binding<Bool>, doc: SynthesisStore.SynthesisDocument?, store: SynthesisStore) -> some View {
-        self.alert(L10n.Common.deleteConfirm, isPresented: isPresented) {
-            Button(L10n.Common.delete, role: .destructive) {
-                if let doc = doc {
-                    store.deleteSynthesisDoc(type: doc.type, docID: doc.id)
-                    HapticFeedback.shared.trigger(.success)
-                }
-            }
-            Button(L10n.Common.cancel, role: .cancel) { }
+            .appDesktopSheetSize(.standard)
         }
     }
 }
@@ -548,15 +445,4 @@ private extension View {
         self.listRowInsets(EdgeInsets(top: 0, leading: DesignTokens.Spacing.standardPadding, bottom: 0, trailing: DesignTokens.Spacing.standardPadding))
     }
 
-    /// 内联导航栏 + 取消按钮工具栏（消除重复的 navigationTitle + navigationBarTitleDisplayMode + toolbar 链）
-    func inlineNavBarWithCancel(title: String, cancelTitle: String, onCancel: @escaping () -> Void) -> some View {
-        self
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(cancelTitle) { onCancel() }
-                }
-            }
-    }
 }

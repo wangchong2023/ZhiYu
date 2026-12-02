@@ -17,7 +17,7 @@ import Dependencies
 /// 插件运行时引擎：负责插件激活/停用、资源限流、安全熔断与内容拦截管道
 @MainActor
 @Observable
-final class PluginRuntime: @unchecked Sendable {
+final class PluginRuntime {
 
     /// 父注册中心弱引用（避免循环引用）
     @ObservationIgnored
@@ -72,6 +72,16 @@ final class PluginRuntime: @unchecked Sendable {
 
     /// AI 调用限流计数器（requestAIAccess 专用，与拦截管道隔离）
     private var aiCallCounts: [String: Int] = [:]
+
+    /// 可取消的拦截限流窗口重置任务（每个插件在窗口内仅维护一个定时器，避免泄漏与提前清零）
+    private var pluginThrottleResetTasks: [String: Task<Void, Never>] = [:]
+
+    /// 可取消的 AI 限流窗口重置任务
+    private var aiThrottleResetTasks: [String: Task<Void, Never>] = [:]
+
+    private enum ThrottleConstants {
+        static let nanosecondsPerSecond: Double = 1_000_000_000
+    }
 
     // MARK: - 配置常量
 
@@ -136,14 +146,17 @@ final class PluginRuntime: @unchecked Sendable {
             registry.plugins.remove(at: index)
         }
         removeAllRegistrations(for: id)
+        cancelThrottleState(for: id)
+        pluginResourceUsage.removeValue(forKey: id)
 
         // 安全注销页面处理器
         if let store = knowledgeStore as KnowledgeStore? {
             store.unregisterProcessors(for: id)
         }
 
-        // 删除磁盘上的插件文件，防止重启后重新加载
+        // 删除磁盘上的插件文件及私有持久化数据，防止重启后重新加载或孤儿数据残留
         removePluginFilesFromDisk(pluginID: id)
+        registry.storage.removeAllPluginData(pluginID: id)
 
         registry.analytics?.trackEvent("plugin_unloaded", properties: [PluginConstants.AnalyticsKey.id: id])
     }
@@ -152,7 +165,7 @@ final class PluginRuntime: @unchecked Sendable {
     func suspendPlugin(_ id: String) {
 
         suspendedPluginIDs.insert(id)
-        let array = Array(suspendedPluginIDs)
+        let array = Array(suspendedPluginIDs).sorted()
         keyStore?.set(array, forKey: AppConstants.Keys.Storage.suspendedPlugins)
 
         // 物理回收：从活跃插件列表中彻底移除，释放 JSContext 内存
@@ -162,6 +175,12 @@ final class PluginRuntime: @unchecked Sendable {
             registry.plugins.remove(at: index)
         }
         removeAllRegistrations(for: id)
+        cancelThrottleState(for: id)
+
+        // 安全注销已注册页面处理器，防止被熔断封禁的插件继续参与知识库处理管线
+        if let store = knowledgeStore as KnowledgeStore? {
+            store.unregisterProcessors(for: id)
+        }
 
         // 更新资源状态
         var usage = pluginResourceUsage[id] ?? ResourceUsage()
@@ -169,6 +188,14 @@ final class PluginRuntime: @unchecked Sendable {
         pluginResourceUsage[id] = usage
 
         Logger.shared.error(" [Watchdog 2.0]  \(id) ")
+    }
+
+    /// 取消并清理指定插件的限流定时器与窗口计数，防止卸载/封禁后定时任务泄漏
+    private func cancelThrottleState(for id: String) {
+        pluginThrottleResetTasks.removeValue(forKey: id)?.cancel()
+        aiThrottleResetTasks.removeValue(forKey: id)?.cancel()
+        pluginCallCounts.removeValue(forKey: id)
+        aiCallCounts.removeValue(forKey: id)
     }
 
     /// 清理指定插件在注册中心的所有扩展点注册项（commands / ribbonItems / settingTabs / customViews / eventListeners / intercepters）
@@ -190,6 +217,37 @@ final class PluginRuntime: @unchecked Sendable {
         }
     }
 
+    /// 校验并消耗一次拦截管道调用配额；超限时将插件资源状态标记为 `.throttled`，窗口重置后恢复 `.active`
+    private func consumePreProcessQuota(pluginID: String) -> Bool {
+        let callCount = pluginCallCounts[pluginID] ?? 0
+        if callCount >= maxCallsPerWindow {
+            var throttledUsage = pluginResourceUsage[pluginID] ?? ResourceUsage()
+            if throttledUsage.status != .suspended {
+                throttledUsage.status = .throttled
+                pluginResourceUsage[pluginID] = throttledUsage
+            }
+            Logger.shared.debug(" [Throttling]  \(pluginID) ")
+            return false
+        }
+        pluginCallCounts[pluginID] = callCount + 1
+
+        if callCount == 0 {
+            pluginThrottleResetTasks[pluginID]?.cancel()
+            pluginThrottleResetTasks[pluginID] = Task { [weak self] in
+                guard let self else { return }
+                try? await Task.sleep(nanoseconds: UInt64(self.throttlingWindow * ThrottleConstants.nanosecondsPerSecond))
+                guard !Task.isCancelled else { return }
+                self.pluginCallCounts[pluginID] = 0
+                self.pluginThrottleResetTasks.removeValue(forKey: pluginID)
+                if var usage = self.pluginResourceUsage[pluginID], usage.status == .throttled {
+                    usage.status = .active
+                    self.pluginResourceUsage[pluginID] = usage
+                }
+            }
+        }
+        return true
+    }
+
     /// 执行全量拦截过滤 (含超时熔断逻辑)
     func applyPreProcess(to content: String) -> String {
         var result = content
@@ -200,27 +258,16 @@ final class PluginRuntime: @unchecked Sendable {
             // 安全隔离：过滤已挂起的插件
             guard !suspendedPluginIDs.contains(pluginID) else { continue }
 
-            // 动态流控监控 (Throttling)
-            let callCount = pluginCallCounts[pluginID] ?? 0
-            if callCount > maxCallsPerWindow {
-                Logger.shared.debug(" [Throttling]  \(pluginID) ")
-                continue
-            }
-            pluginCallCounts[pluginID] = callCount + 1
-
-            // 异步重置计数器 (简易窗口期)
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: UInt64(throttlingWindow * 1_000_000_000))
-                self.pluginCallCounts[pluginID] = 0
-            }
-
-            let start = CFAbsoluteTimeGetCurrent()
-
-            // 安全校验：权限检查
+            // 安全校验：权限检查前置，无权限插件不得消耗限流配额或创建重置定时器
             if !intercepter.manifest.permissions.contains(PluginConstants.Permission.writeContent) {
                 Logger.shared.error(" []  \(intercepter.manifest.name)  writeContent ", error: nil)
                 continue
             }
+
+            // 动态流控监控 (Throttling)：严格限制窗口内调用次数不超过 maxCallsPerWindow
+            guard consumePreProcessQuota(pluginID: pluginID) else { continue }
+
+            let start = CFAbsoluteTimeGetCurrent()
 
             do {
                 let processed = try intercepter.preProcess(content: result)
@@ -269,10 +316,14 @@ final class PluginRuntime: @unchecked Sendable {
         }
         aiCallCounts[pluginID] = count + 1
         if count == 0 {
-            // 窗口起点调度一次归零，避免计数永久累积
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: UInt64(throttlingWindow * 1_000_000_000))
+            // 窗口起点调度一次可取消归零任务，避免计数永久累积与 reset 后旧定时器误清零
+            aiThrottleResetTasks[pluginID]?.cancel()
+            aiThrottleResetTasks[pluginID] = Task { [weak self] in
+                guard let self else { return }
+                try? await Task.sleep(nanoseconds: UInt64(self.throttlingWindow * ThrottleConstants.nanosecondsPerSecond))
+                guard !Task.isCancelled else { return }
                 self.aiCallCounts[pluginID] = 0
+                self.aiThrottleResetTasks.removeValue(forKey: pluginID)
             }
         }
         return true
@@ -292,6 +343,10 @@ final class PluginRuntime: @unchecked Sendable {
         registry.eventListeners.removeAll()
         suspendedPluginIDs.removeAll()
         keyStore?.removeObject(forKey: AppConstants.Keys.Storage.suspendedPlugins)
+        pluginThrottleResetTasks.values.forEach { $0.cancel() }
+        pluginThrottleResetTasks.removeAll()
+        aiThrottleResetTasks.values.forEach { $0.cancel() }
+        aiThrottleResetTasks.removeAll()
         pluginCallCounts.removeAll()
         aiCallCounts.removeAll()
         pluginResourceUsage.removeAll()
@@ -299,20 +354,46 @@ final class PluginRuntime: @unchecked Sendable {
 
     // MARK: - 磁盘清理
 
+    /// 判断磁盘上的插件文件名（不含扩展名）是否严格归属于待卸载插件 ID。
+    /// 绝不使用宽泛子串 `contains`，防止卸载短 ID 插件（如 `toc`）误删 `toc-generator` 等其他无关插件。
+    internal nonisolated static func shouldRemovePluginFile(
+        fileNameWithoutExtension name: String,
+        pluginID: String
+    ) -> Bool {
+        guard !name.isEmpty, PluginMarketService.isSafePluginID(pluginID) else {
+            return false
+        }
+        if name == pluginID {
+            return true
+        }
+        let idSlug = pluginID.replacingOccurrences(of: PluginConstants.PluginID.officialPrefix, with: "")
+        if !idSlug.isEmpty && name == idSlug {
+            return true
+        }
+        let dottedSuffix = SystemConstants.Character.dot + name
+        return pluginID.hasSuffix(dottedSuffix)
+    }
+
     /// 删除插件在磁盘上的 .zyplugin 和 .js 文件
     private func removePluginFilesFromDisk(pluginID: String) {
+        guard PluginMarketService.isSafePluginID(pluginID) else {
+            Logger.shared.warning("[PluginRegistry] 非法插件 ID，拒绝执行磁盘清理: \(pluginID)")
+            return
+        }
         let fileManager = FileManager.default
-        guard let pluginsDir = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Plugins") else { return }
+        let pluginsDir = ApplicationStorageLocation
+            .dataDirectory(named: StorageConstants.Subdirectory.plugins, fileManager: fileManager)
+            .standardizedFileURL
 
-        // 匹配策略：pluginID 或 ID 的部分匹配文件名
+        // 匹配策略：严格位于 Plugins 目录内的 pluginID.zyplugin / pluginID.js
         let patterns = [
             "\(pluginID).zyplugin",
             "\(pluginID).js"
         ]
 
         for pattern in patterns {
-            let fileURL = pluginsDir.appendingPathComponent(pattern)
+            let fileURL = pluginsDir.appendingPathComponent(pattern).standardizedFileURL
+            guard fileURL.deletingLastPathComponent().path == pluginsDir.path else { continue }
             if fileManager.fileExists(atPath: fileURL.path) {
                 do {
                     try fileManager.removeItem(at: fileURL)
@@ -323,17 +404,12 @@ final class PluginRuntime: @unchecked Sendable {
             }
         }
 
-        // 模糊匹配与自适应后缀匹配：清理可能由简短 ID（如 "toc-generator"）命名落地的物理目录或文件，
-        // 以及包含规范 ID 核心 Slug 片段的任何残留，防止应用重启时扫描器自动重新加载。
+        // 精确短名与规范后缀匹配：仅清理严格归属目标插件的物理文件或目录，避免误删其他无关插件
         do {
             let files = try fileManager.contentsOfDirectory(at: pluginsDir, includingPropertiesForKeys: nil)
-            let idSlug = pluginID.replacingOccurrences(of: PluginConstants.PluginID.officialPrefix, with: "")
             for file in files {
                 let name = file.deletingPathExtension().lastPathComponent
-                // 1. 完全一致
-                // 2. 包含核心 ID 片段 (idSlug)
-                // 3. 规范注册 ID 以物理文件名后缀结尾 (例如 "com.zhiyu.plugin.local.toc-generator" 匹配 "toc-generator" 目录)
-                if name == pluginID || name.contains(idSlug) || pluginID.hasSuffix("." + name) {
+                if Self.shouldRemovePluginFile(fileNameWithoutExtension: name, pluginID: pluginID) {
                     try? fileManager.removeItem(at: file)
                     Logger.shared.info("[PluginRegistry] 成功物理清理磁盘残留: \(file.lastPathComponent)")
                 }

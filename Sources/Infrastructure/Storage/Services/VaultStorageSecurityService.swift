@@ -43,13 +43,15 @@ final class VaultStorageSecurityService {
         // 不再在 init 中调用 checkBiometrics，推迟到首次使用时
     }
 
+    private enum SecurityGenerationConstants {
+        static let initialGeneration: UInt64 = 0
+        static let generationStep: UInt64 = 1
+    }
+
     /// 暂存当前的认证上下文，防止闭包回调前被释放导致闪退
     private var activeContext: LAContext?
-
-    /**
-     * @description: 检查并更新当前设备的生物识别可用性状态
-     * @return {*}
-     */
+    /// 锁状态代际令牌：每次 lock() 递增，阻断锁定前发起的异步 unlock() 返回后绕过安全锁定
+    private var lockGeneration: UInt64 = SecurityGenerationConstants.initialGeneration
 
     /// 检查Biometrics
     func checkBiometrics() {
@@ -57,53 +59,50 @@ final class VaultStorageSecurityService {
         _biometricsAvailable = provider.canEvaluatePolicy(context: context)
     }
 
-    /**
-     * @description: 异步触发生物识别解锁流程，成功后更新 isLocked 状态并返回结果
-     * @return {Bool} 是否解锁成功
-     */
-
-    /// unlock
-    /// - Returns: 是否成功
+    /// 异步触发生物识别解锁流程，成功后更新 isLocked 状态并返回结果（受 lockGeneration 守卫防止绕过中途 lock）
+    /// - Returns: 是否解锁成功
     func unlock() async -> Bool {
+        let capturedGeneration = lockGeneration
         let success = await authenticateWithBiometrics()
-        if success {
-            self.isLocked = false
-            HapticFeedback.shared.trigger(.unlock)
-        } else {
-            HapticFeedback.shared.trigger(.error)
+        guard success, !Task.isCancelled, lockGeneration == capturedGeneration else {
+            if !success {
+                HapticFeedback.shared.trigger(.error)
+            }
+            return false
         }
-        return success
+        self.isLocked = false
+        HapticFeedback.shared.trigger(.unlock)
+        return true
     }
 
-    /**
-     * @description: 执行一次性生物识别认证，常用于切换安全开关或验证操作权限
-     * @return {Bool} 认证是否成功。注意：若硬件不支持则默认返回 true 以免逻辑死锁
-     */
-
-    /// 认证WithBiometrics
-    /// - Returns: 是否成功
+    /// 认证WithBiometrics（并发重入时先失效前序 LAContext，且仅释放自身上下文）
+    /// - Returns: 是否成功；无法评估认证策略时必须拒绝，禁止默认放行
     func authenticateWithBiometrics() async -> Bool {
+        if let previous = self.activeContext {
+            previous.invalidate()
+            self.activeContext = nil
+        }
+
         let context = LAContext()
         self.activeContext = context // 保持引用
+        defer {
+            if self.activeContext === context {
+                self.activeContext = nil
+            }
+        }
         
         guard provider.canEvaluatePolicy(context: context) else {
-            self.activeContext = nil
-            return true
+            return false
         }
 
-        let result = await provider.evaluatePolicy(context: context, reason: L10n.Common.Security.unlockReason)
-
-        self.activeContext = nil
-        return result
+        return await provider.evaluatePolicy(context: context, reason: L10n.Common.Security.unlockReason)
     }
 
-    /**
-     * @description: 立即锁定笔记本，更新 isLocked 状态并触发震动反馈
-     * @return {*}
-     */
-
-    /// lock
+    /// 立即锁定笔记本，递增锁代际、失效进行中的生物识别上下文并触发震动反馈
     func lock() {
+        lockGeneration &+= SecurityGenerationConstants.generationStep
+        activeContext?.invalidate()
+        activeContext = nil
         isLocked = true
         HapticFeedback.shared.trigger(.lock)
     }

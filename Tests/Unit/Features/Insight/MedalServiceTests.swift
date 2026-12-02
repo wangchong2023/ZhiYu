@@ -8,7 +8,7 @@
 
 import XCTest
 import UFPCore
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class MedalServiceTests: XCTestCase {
@@ -238,6 +238,60 @@ final class MedalServiceTests: XCTestCase {
             let data = try JSONEncoder().encode(medal)
             let decoded = try JSONDecoder().decode(MedalService.Medal.self, from: data)
             XCTAssertEqual(decoded.category, category)
+        }
+    }
+
+    // MARK: - 多勋章排队与持久化过滤回归 (#319)
+
+    func testCheckAchievements_multipleUnlockedMedals_queuedInOrderAndDismissedSequentially() {
+        service.checkAchievements(nodeCount: 5, linkCount: 5)
+
+        XCTAssertEqual(service.newlyEarnedMedal?.id, "first_page", "首个弹窗应展示第一枚解锁的勋章")
+        XCTAssertEqual(
+            service.pendingEarnedMedals.map { $0.id },
+            ["nodes_5", "links_5"],
+            "同批其余解锁勋章应按 FIFO 顺序排队而非被覆盖丢失"
+        )
+
+        service.dismissNewlyEarnedMedal()
+        XCTAssertEqual(service.newlyEarnedMedal?.id, "nodes_5")
+        XCTAssertEqual(service.pendingEarnedMedals.map { $0.id }, ["links_5"])
+
+        service.dismissNewlyEarnedMedal()
+        XCTAssertEqual(service.newlyEarnedMedal?.id, "links_5")
+        XCTAssertTrue(service.pendingEarnedMedals.isEmpty)
+
+        service.dismissNewlyEarnedMedal()
+        XCTAssertNil(service.newlyEarnedMedal)
+    }
+
+    func testLoadEarnedMedals_filtersOutUnknownLegacyIDs() throws {
+        let keyStore = try XCTUnwrap(ServiceContainer.shared.resolveOptional((any KeyStoreProtocol).self))
+        let corruptedIDs: Set<String> = ["first_page", "obsolete_medal_999", ""]
+        let encoded = try JSONEncoder().encode(corruptedIDs)
+        keyStore.set(encoded, forKey: AppConstants.Keys.Storage.earnedMedals)
+
+        service.loadEarnedMedals()
+
+        XCTAssertEqual(service.earnedMedalIDs, ["first_page"], "加载时应过滤非法与已废弃的勋章 ID")
+    }
+
+    // MARK: - MedalWallView 进度与分类逻辑
+
+    func testMedalWallView_progressRatio_handlesZeroNegativeAndOverflow() {
+        XCTAssertEqual(MedalWallView.progressRatio(earned: 0, total: 0), 0.0)
+        XCTAssertEqual(MedalWallView.progressRatio(earned: 3, total: 0), 0.0)
+        XCTAssertEqual(MedalWallView.progressRatio(earned: -2, total: 7), 0.0)
+        XCTAssertEqual(MedalWallView.progressRatio(earned: 10, total: 7), 1.0)
+        XCTAssertEqual(MedalWallView.progressRatio(earned: 3, total: 6), 0.5, accuracy: 0.0001)
+    }
+
+    func testMedalWallView_categoryTitle_nonEmptyForAllCategories() {
+        for category in [MedalService.Medal.Category.explore, .accumulation, .connection] {
+            XCTAssertFalse(
+                MedalWallView.categoryTitle(for: category).isEmpty,
+                "分类 \(category.rawValue) 应有非空本地化标题"
+            )
         }
     }
 }

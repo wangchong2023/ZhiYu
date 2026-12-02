@@ -18,19 +18,34 @@ struct ChatWelcomeView: View {
     @Environment(AppStore.self) var store
     @Dependency(\.promptService) private var promptService
 
-    init(isSheet: Bool = false) {
+    let onSelect: ((String) -> Void)?
+
+    init(isSheet: Bool = false, onSelect: ((String) -> Void)? = nil) {
+        self.onSelect = onSelect
         self.isSheet = isSheet
     }
 
     var body: some View {
         VStack(spacing: isSheet ? DesignTokens.Spacing.medium : DesignTokens.Spacing.small) {
+            if isSheet {
+                HStack {
+                    Text(L10n.Chat.explorationAndPrompts)
+                        .font(.headline)
+                    Spacer()
+                    PanelCloseButton()
+                        .accessibilityLabel(L10n.Common.close)
+                        .keyboardShortcut(.cancelAction)
+                }
+                .padding(DesignTokens.Spacing.standardPadding)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.wide) {
                     // 1. 我的指令 (置顶)
                     SuggestionGroupView(
                         title: L10n.Chat.group.user,
                         icon: DesignTokens.Icons.pinFill,
-                        queries: promptService.userShortcuts.map { $0.text }
+                        queries: promptService.userShortcuts.map { $0.text },
+                        onSelect: onSelect
                     )
                     
                     // 2. AI 启发 (动态生成)
@@ -44,7 +59,8 @@ struct ChatWelcomeView: View {
                             title: L10n.Chat.group.ai,
                             icon: DesignTokens.Icons.sparkles,
                             queries: coordinator.insightfulQuestions,
-                            color: .appAccent
+                            color: .appAccent,
+                            onSelect: onSelect
                         )
                     }
                 }
@@ -61,6 +77,7 @@ struct SuggestionGroupView: View {
     let icon: String
     let queries: [String]
     var color: Color = .appSecondary
+    var onSelect: ((String) -> Void)?
     
     @Environment(ChatCoordinator.self) var coordinator
     @Environment(AppStore.self) var store
@@ -90,7 +107,6 @@ struct SuggestionGroupView: View {
             ForEach(queries, id: \.self) { query in
                 Button(action: { 
                     HapticFeedback.shared.trigger(.link)
-                    coordinator.showPrompts = false
                     sendQuery(query)
                 }) {
                     HStack {
@@ -109,6 +125,10 @@ struct SuggestionGroupView: View {
 
     /// 发送追问查询（消除重复的 Task + coordinator.sendMessage 链）
     private func sendQuery(_ query: String) {
+        if let onSelect {
+            onSelect(query)
+            return
+        }
         Task { await coordinator.sendMessage(query: query, pages: store.pages) }
     }
 }

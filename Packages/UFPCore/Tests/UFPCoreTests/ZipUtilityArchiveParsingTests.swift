@@ -46,7 +46,7 @@ final class ZipUtilityArchiveParsingTests: XCTestCase {
 
     func testReadZipArchive_invalidMagicBytes_returnsNil() throws {
         let invalidURL = temporaryDirectoryURL.appendingPathComponent("invalid.txt")
-        try "NotAZipArchiveContent".data(using: .utf8)?.write(to: invalidURL)
+        try Data("NotAZipArchiveContent".utf8).write(to: invalidURL)
         let result = ZipUtility.readZipArchive(at: invalidURL)
         XCTAssertNil(result, "非 ZIP 文件头签名应返回 nil")
     }
@@ -103,7 +103,7 @@ final class ZipUtilityArchiveParsingTests: XCTestCase {
     func testReadZipArchive_unalignedSignatureScan_recoversNextValidHeader() throws {
         let dummyGarbage = Data([0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02])
         let fileName = "recovered.txt"
-        guard let validContent = "Recovered Content".data(using: .utf8) else { return }
+        let validContent = Data("Recovered Content".utf8)
         let validZip = buildStoredZip(fileName: fileName, contentData: validContent)
 
         // 在正常 ZIP 前插入损坏字节模拟偏移扫描
@@ -114,6 +114,26 @@ final class ZipUtilityArchiveParsingTests: XCTestCase {
         let result = ZipUtility.readZipArchive(at: corruptURL)
         XCTAssertNotNil(result, "签名扫描算法应跳过无效前导字节并找到有效本地文件头")
         XCTAssertEqual(result?[fileName], validContent)
+    }
+
+    // MARK: - 缺陷 #194 回归：Zip Slip 路径穿越拦截与空 Deflate 条目防护
+
+    func testReadZipArchive_rejectsZipSlipPathsAndEmptyDeflateEntrySafely() throws {
+        let evilEntry = buildStoredZip(fileName: "../../etc/passwd", contentData: Data("evil".utf8))
+        let absEntry = buildStoredZip(fileName: "/tmp/abs.txt", contentData: Data("abs".utf8))
+        let emptyDeflateEntry = buildDeflateZip(fileName: "empty.bin", compressedData: Data(), originalSize: 0)
+        let safeEntry = buildStoredZip(fileName: "docs/safe.txt", contentData: Data("safe".utf8))
+
+        let combinedURL = temporaryDirectoryURL.appendingPathComponent("mixed_security.zip")
+        try (evilEntry + absEntry + emptyDeflateEntry + safeEntry).write(to: combinedURL)
+
+        let result = ZipUtility.readZipArchive(at: combinedURL)
+        XCTAssertEqual(result?.count, 1, "仅应保留合法安全条目，穿越路径与空 deflate 条目应被拦截")
+        XCTAssertEqual(result?["docs/safe.txt"], Data("safe".utf8))
+        XCTAssertNil(result?["../../etc/passwd"])
+        XCTAssertNil(result?["/tmp/abs.txt"])
+        XCTAssertFalse(ZipUtility.isSafeArchiveEntryPath("a\\b.txt"))
+        XCTAssertFalse(ZipUtility.isSafeArchiveEntryPath(""))
     }
 
     // MARK: - 二进制构造辅助函数

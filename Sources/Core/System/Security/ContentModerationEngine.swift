@@ -9,6 +9,7 @@
 //  核心职责：AC 自动机 / Trie 树政治、黄色、暴恐合规检测引擎与 3 级非合规处置逻辑。
 //
 import Foundation
+import UFPCore
 
 /// 违规合规分类
 public enum ComplianceCategory: String, CaseIterable, Sendable {
@@ -93,11 +94,35 @@ public final class ContentModerationEngine: Sendable {
         throw PromptComplianceError.contentViolatesPolicy(category)
     }
 
+    private enum RegexStripConstants {
+        /// 剥离正则修饰符与分组锚点但保留 `|` 分隔符，确保 AC 自动机词表正确切分
+        static let nonAlternationSyntaxPattern = #"\(\?[imsxU-]+\)|\(\?:|\(|\)|\^|\$"#
+        static let alternationSeparator = "|"
+        static let emptyReplacement = ""
+        /// 包含以下未剥离正则元字符的片段不纳入 AC 自动机字面量匹配，交由兜底正则引擎精确处理
+        static let regexMetaCharacters = "[]*+?{}\\"
+        static let regexMetaCharacterSet = CharacterSet(charactersIn: regexMetaCharacters)
+    }
+
+    /// 从正则敏感词表达式中提取纯文本词表，用于构建 Aho-Corasick 自动机
+    internal static func extractPlainKeywords(from patterns: [String]) -> [String] {
+        patterns.map { pat in
+            pat.replacingOccurrences(
+                of: RegexStripConstants.nonAlternationSyntaxPattern,
+                with: RegexStripConstants.emptyReplacement,
+                options: .regularExpression
+            )
+        }
+        .flatMap { $0.components(separatedBy: RegexStripConstants.alternationSeparator) }
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { keyword in
+            !keyword.isEmpty && keyword.rangeOfCharacter(from: RegexStripConstants.regexMetaCharacterSet) == nil
+        }
+    }
+
     private func matchesAny(_ sanitizedText: String, rawText: String, patterns: [String]) -> Bool {
         // 提取纯文本敏感词表构造 AC 自动机快速匹配
-        let plainKeywords = patterns.map { pat in
-            pat.replacingOccurrences(of: #"(?i)(?:\?:|\(|\)|\||\^|\$)"#, with: "", options: .regularExpression)
-        }.flatMap { $0.components(separatedBy: "|") }.filter { !$0.isEmpty }
+        let plainKeywords = Self.extractPlainKeywords(from: patterns)
 
         let acEngine = AhoCorasickEngine(patterns: plainKeywords)
         if acEngine.containsAny(in: sanitizedText) || acEngine.containsAny(in: rawText) {

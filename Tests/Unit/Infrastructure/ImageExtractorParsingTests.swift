@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class ImageExtractorParsingTests: XCTestCase {
 
@@ -116,5 +116,43 @@ final class ImageExtractorParsingTests: XCTestCase {
         let urls = extractor.parseImageURLs(from: html, baseURL: nil)
         XCTAssertEqual(urls.count, 1)
         XCTAssertEqual(urls.first?.absoluteString, "https://example.com/single.jpg")
+    }
+
+    func testParseImageURLsPreservesQueryParametersOnRootRelativePath() {
+        let html = #"<img src="/_next/image?url=%2Fhero.png&w=800&q=75">"#
+        let baseURL = URL(string: "https://example.com/articles/post-1")
+        let urls = extractor.parseImageURLs(from: html, baseURL: baseURL)
+        XCTAssertEqual(urls.count, 1)
+        XCTAssertEqual(
+            urls.first?.absoluteString,
+            "https://example.com/_next/image?url=%2Fhero.png&w=800&q=75",
+            "根相对路径上的 query 参数 '?' 必须完整保留，不得被错误编码为 '%3F'"
+        )
+    }
+
+    // MARK: - 协议白名单与取消早退回归 (#326)
+
+    func testParseImageURLsRejectsNonHTTPSchemesWithBaseURL() {
+        let html = """
+        <img src="javascript:alert(1)">
+        <img src="data:image/png;base64,iVBORw0KGgo=">
+        <img src="file:///etc/passwd">
+        <img src="https://cdn.example.com/valid.png">
+        """
+        let baseURL = URL(string: "https://example.com/articles/post-1")
+        let urls = extractor.parseImageURLs(from: html, baseURL: baseURL)
+
+        XCTAssertEqual(urls.map(\.absoluteString), ["https://cdn.example.com/valid.png"], "非 HTTP/HTTPS 协议必须被全部拦截")
+    }
+
+    func testOCRImageBatchCancelledTaskExitsEarly() async {
+        let extractorInstance = ImageExtractor()
+        let task = Task {
+            await extractorInstance.ocrImageBatch([Data([0x89, 0x50, 0x4E, 0x47])], prefix: "PDF")
+        }
+        task.cancel()
+        let result = await task.value
+
+        XCTAssertTrue(result.isEmpty, "已取消任务不应继续执行批量 OCR")
     }
 }

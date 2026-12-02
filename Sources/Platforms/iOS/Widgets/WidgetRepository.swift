@@ -40,28 +40,28 @@ enum WidgetRepository {
         return snapshot
     }
 
-    // MARK: - 查询 API（从 App Group JSON 快照读取，由主 App 写入）
+    // MARK: - 纯函数快照规范化辅助（便于单测覆盖负数与空白回退边界）
 
-    static func fetchStats() async -> WidgetStats {
-        guard let snapshot = decodeSnapshot() else {
+    internal static func stats(from snapshot: WidgetStatsSnapshot?) -> WidgetStats {
+        guard let snapshot else {
             return WidgetStats(pageCount: 0, linkCount: 0, tagCount: 0)
         }
         return WidgetStats(
-            pageCount: snapshot.pageCount,
-            linkCount: snapshot.linkCount,
-            tagCount: snapshot.tagCount
+            pageCount: max(0, snapshot.pageCount),
+            linkCount: max(0, snapshot.linkCount),
+            tagCount: max(0, snapshot.tagCount)
         )
     }
 
-    static func fetchRecentPages(limit: Int = 3) async -> [WidgetRecentPage] {
-        guard let snapshot = decodeSnapshot() else {
+    internal static func recentPages(from snapshot: WidgetStatsSnapshot?, limit: Int) -> [WidgetRecentPage] {
+        guard limit > 0, let snapshot else {
             return []
         }
         return Array(snapshot.recentPages.prefix(limit))
     }
 
-    static func fetchDailyInsight() async -> WidgetDailyInsight {
-        guard let snapshot = decodeSnapshot() else {
+    internal static func dailyInsight(from snapshot: WidgetStatsSnapshot?) -> WidgetDailyInsight {
+        guard let snapshot else {
             return WidgetDailyInsight(
                 title: WidgetL10n.llmWikiChunking,
                 content: WidgetL10n.llmWikiDescription,
@@ -69,10 +69,31 @@ enum WidgetRepository {
             )
         }
         return WidgetDailyInsight(
-            title: snapshot.dailyInsightTitle ?? WidgetL10n.llmWikiChunking,
-            content: snapshot.dailyInsightContent ?? WidgetL10n.llmWikiDescription,
-            flashThoughtSummary: snapshot.flashThoughtSummary ?? WidgetL10n.flashThoughtSub
+            title: nonBlank(snapshot.dailyInsightTitle, fallback: WidgetL10n.llmWikiChunking),
+            content: nonBlank(snapshot.dailyInsightContent, fallback: WidgetL10n.llmWikiDescription),
+            flashThoughtSummary: nonBlank(snapshot.flashThoughtSummary, fallback: WidgetL10n.flashThoughtSub)
         )
+    }
+
+    private static func nonBlank(_ value: String?, fallback: String) -> String {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return fallback
+        }
+        return trimmed
+    }
+
+    // MARK: - 查询 API（从 App Group JSON 快照读取，由主 App 写入）
+
+    static func fetchStats() async -> WidgetStats {
+        stats(from: decodeSnapshot())
+    }
+
+    static func fetchRecentPages(limit: Int = 3) async -> [WidgetRecentPage] {
+        recentPages(from: decodeSnapshot(), limit: limit)
+    }
+
+    static func fetchDailyInsight() async -> WidgetDailyInsight {
+        dailyInsight(from: decodeSnapshot())
     }
 
     static func fetchDistribution() async -> WidgetDistributionStats {

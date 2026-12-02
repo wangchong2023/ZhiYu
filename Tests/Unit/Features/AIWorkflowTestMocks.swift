@@ -14,7 +14,7 @@ import XCTest
 import UFPCore
 import Combine
 import Dependencies
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 // MARK: - 测试专用 Equatable 一致性（仅测试 target 内生效，避免修改生产模型文件）
 
@@ -49,6 +49,7 @@ extension QuizModel: @retroactive Equatable {
 @MainActor
 final class AIWorkflowControllableLLM: LLMService, @unchecked Sendable {
     override var isEnabled: Bool { get { isEnabledStub } set { isEnabledStub = newValue } }
+    override var isReady: Bool { isEnabledStub }
     var isEnabledStub = true
 
     /// discoverPotentialLinks 返回的标题列表

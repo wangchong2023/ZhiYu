@@ -9,7 +9,7 @@
 //  核心职责：针对 PluginWatchdog 开展自动化单元测试验证。
 //
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 @testable import UFPCore
 
 // MARK: - 模拟拦截器插件
@@ -174,7 +174,7 @@ final class PluginWatchdogTests: XCTestCase {
         }
         
         // 前 50 次应正常执行，最后两次（51与52）超标，应当被降级限流
-        XCTAssertEqual(activePlugin.preProcessCallCount, 51, "超限调用应当被直接 Throttled 截断")
+        XCTAssertEqual(activePlugin.preProcessCallCount, 50, "超限调用应当被直接 Throttled 截断")
         XCTAssertEqual(lastResult, "hello", "限流后应当返回原内容，不再经过插件处理")
     }
 }

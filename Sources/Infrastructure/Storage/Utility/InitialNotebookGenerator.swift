@@ -106,6 +106,10 @@ struct InitialNotebookGenerator {
     /// - Returns: 生成的页面数量
     static func generate(in store: any AnyPageStore) async throws -> Int {
         Logger.shared.info("InitialNotebook_Starting")
+        guard try await store.fetchAllPages().isEmpty else {
+            Logger.shared.info("InitialNotebook_Skipped_NonEmpty")
+            return 0
+        }
         let folders = await resolveImportFolders()
 
         // 动态根据当前本地化语言，决定去 Bundle 寻找的物理文件名（中文版使用中文物理文件名，英文版使用英文物理文件名）
@@ -136,6 +140,10 @@ struct InitialNotebookGenerator {
     /// - Returns: 生成的页面数量
     static func generateResearchNotebook(in store: any AnyPageStore) async throws -> Int {
         Logger.shared.info("ResearchInitialNotebook_Starting")
+        guard try await store.fetchAllPages().isEmpty else {
+            Logger.shared.info("ResearchInitialNotebook_Skipped_NonEmpty")
+            return 0
+        }
         let folders = await resolveImportFolders()
 
         // 动态根据当前本地化语言，决定去 Bundle 寻找的物理文件名（中文版使用中文物理文件名，英文版使用英文物理文件名）
@@ -178,6 +186,10 @@ struct InitialNotebookGenerator {
     static func generateStressTestNotebooks(in store: any AnyPageStore, count targetCount: Int = defaultStressTestNodeCount) async throws -> Int {
         Logger.shared.info("StressTestData_Starting")
 
+        // 缺陷 #83 修复：targetCount ≤ 3 时链接数可能超过可用索引数导致 while 死循环；
+        // targetCount ≤ 0 时 `0..<targetCount` 构造非法 Range 崩溃。统一在入口防御。
+        guard targetCount > 0 else { return 0 }
+
         try await store.performBatchWrite { db in
             // 按照依赖关系的反向顺序进行物理清理
             try KnowledgePage.deleteAll(db)
@@ -193,7 +205,9 @@ struct InitialNotebookGenerator {
 
                 // 随机选择 1-3 个其他节点建立链接
                 var content = ""
-                let linkCount = Int.random(in: 1...3)
+                // 缺陷 #83 修复：可用链接索引数为 targetCount-1，超过它 Set 永远填不满而死循环
+                let maxLinks = max(0, min(3, targetCount - 1))
+                let linkCount = maxLinks > 0 ? Int.random(in: 1...maxLinks) : 0
                 var linkedIndices = Set<Int>()
                 while linkedIndices.count < linkCount {
                     let randIdx = Int.random(in: 0..<targetCount)
@@ -457,10 +471,12 @@ struct InitialNotebookGenerator {
 
     // MARK: - 私有辅助方法：持久化
     
-    /// 通用页面批量写入模板：清空旧数据 → 写入页面 → 执行附加日志注入及导入历史写入
+    /// 通用页面批量写入模板：可选清空旧数据 → 写入页面 → 执行附加日志注入及导入历史写入
+    /// - Parameter reset: 仅显式传入 `true`（且调用方已完成备份/二次确认）时才清空现有数据
     private static func persistPages(
         _ seeds: [PageSeed],
         in store: any AnyPageStore,
+        reset: Bool = false,
         additionalWrites: @escaping @Sendable (Database) throws -> Void
     ) async throws {
         let activeVaultID = await MainActor.run {
@@ -469,10 +485,12 @@ struct InitialNotebookGenerator {
         }
         
         try await store.performBatchWrite { db in
-            try KnowledgePage.deleteAll(db)
-            try TokenUsage.deleteAll(db)
-            try LLMCallLog.deleteAll(db)
-            try ImportRecord.deleteAll(db)
+            if reset {
+                try KnowledgePage.deleteAll(db)
+                try TokenUsage.deleteAll(db)
+                try LLMCallLog.deleteAll(db)
+                try ImportRecord.deleteAll(db)
+            }
             
             for seed in seeds {
                 let pageID = UUID()

@@ -61,6 +61,8 @@ final class ChatCoordinator {
     
     /// 当前流式请求的后台 Task，用于支持显式取消
     @ObservationIgnored private var currentStreamTask: Task<Void, Never>?
+    /// 对话历史代次计数器（每次新发送/清史/重新生成递增，防止旧流或旧预测追问跨会话回写污染）
+    @ObservationIgnored private var historyGeneration: UInt64 = 0
 
     init() {
         self.chatHistory = chatService.loadHistory()
@@ -72,7 +74,7 @@ final class ChatCoordinator {
     /// - Parameter pages: pages
     /// - Parameter forceRefresh: 是否强制刷新（忽略已有问题）
     func loadInsightfulQuestions(pages: [KnowledgePage], forceRefresh: Bool = false) async {
-        guard !pages.isEmpty && llmService.isEnabled && (forceRefresh || insightfulQuestions.isEmpty) && !isGeneratingAIQuestions else { return }
+        guard !pages.isEmpty && llmService.isReady && (forceRefresh || insightfulQuestions.isEmpty) && !isGeneratingAIQuestions else { return }
         
         isGeneratingAIQuestions = true
         do {
@@ -83,12 +85,20 @@ final class ChatCoordinator {
         isGeneratingAIQuestions = false
     }
 
+    private func checkChatConfiguration() -> Bool {
+        guard llmService.isReady else {
+            showLLMAlert = true
+            return false
+        }
+        return true
+    }
+
     /// 发送Message
     /// - Parameter query: query
     /// - Parameter pages: pages
     func sendMessage(query: String? = nil, pages: [KnowledgePage]) async {
         let rawText = (query ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !rawText.isEmpty else { return }
+        guard !rawText.isEmpty, checkChatConfiguration() else { return }
 
         // 用户输入长度保护：截断至 PromptConstants.TokenLimits.maxUserInputLength
         let text = String(rawText.prefix(PromptConstants.TokenLimits.maxUserInputLength))
@@ -99,6 +109,8 @@ final class ChatCoordinator {
         }
         
         if query == nil { inputText = "" }
+        historyGeneration &+= 1
+        let capturedGeneration = historyGeneration
         status = .idle // 清空旧错误/加载状态
         predictedQuestions = [] // 清空旧的预测追问，避免在新输入过程中产生视觉干扰
         
@@ -112,7 +124,7 @@ final class ChatCoordinator {
         // 2. 启动流式请求 Task，保存引用以支持显式取消
         currentStreamTask = Task { [weak self] in
             guard let self else { return }
-            await self.runStreamTask(text: text, pages: pages)
+            await self.runStreamTask(text: text, pages: pages, generation: capturedGeneration)
         }
         
         // 等待流式 Task 完成
@@ -123,32 +135,28 @@ final class ChatCoordinator {
     /// - Parameters:
     ///   - text: 经过清洗的用户提问文本
     ///   - pages: 相关知识库页面
-    private func runStreamTask(text: String, pages: [KnowledgePage]) async {
+    ///   - generation: 发送时的对话历史代次，用于拦截清史/重试后的过时回写
+    private func runStreamTask(text: String, pages: [KnowledgePage], generation: UInt64) async {
         do {
             _ = try await self.perf.measureAsync("chatStreamDelay") {
                 let stream = self.chatService.streamChat(query: text, pages: pages)
                 for try await chunk in stream {
-                    // 检查 Task 是否已被取消（比 isProcessing 标志更可靠）
-                    guard !Task.isCancelled else { break }
+                    // 检查 Task 是否已被取消或历史代次已变更
+                    guard !Task.isCancelled, self.historyGeneration == generation else { break }
                     self.streamingContent += chunk
                 }
             }
             
-            // 只有在未被取消的情况下才保存结果并异步预测问题
-            if !Task.isCancelled {
-                self.chatService.saveAssistantMessage(self.streamingContent)
-                self.chatHistory.append(ChatMessage(role: .assistant, content: self.streamingContent))
-                
-                // 异步启动预测用户后续问题的任务，不阻塞本次响应完成
-                Task { [weak self] in
-                    guard let self = self else { return }
-                    await self.generatePredictedQuestions(pages: pages)
-                }
+            // 只有在未被取消、处于同一代次且流式内容非空时才保存助手回复，防止空流污染对话历史
+            if !Task.isCancelled && self.historyGeneration == generation {
+                self.finalizeStreamResponse(pages: pages)
             }
             // 成功结束（含未取消分支）：复位为 idle
-            self.status = .idle
+            if self.historyGeneration == generation {
+                self.status = .idle
+            }
         } catch {
-            if !Task.isCancelled {
+            if !Task.isCancelled && self.historyGeneration == generation {
                 // 提供明确的错误反馈，包括 notConfigured 场景不再静默吞噬
                 if case LLMError.notConfigured = error {
                     self.showLLMAlert = true
@@ -157,14 +165,28 @@ final class ChatCoordinator {
                     self.status = .failure(error.localizedDescription)
                 }
                 self.logger.error(" [ChatCoordinator] 流式响应出错 ", error: error)
-            } else {
+            } else if self.historyGeneration == generation {
                 self.status = .idle
             }
         }
         
-        // 流式处理结束，清理残留半截内容
-        self.streamingContent = ""
-        self.currentStreamTask = nil
+        // 仅清理属于当前代次的残留半截内容与任务引用
+        if self.historyGeneration == generation {
+            self.streamingContent = ""
+            self.currentStreamTask = nil
+        }
+    }
+
+    /// 落盘非空流式助手回复并异步触发后续追问预测
+    private func finalizeStreamResponse(pages: [KnowledgePage]) {
+        let finalContent = streamingContent
+        guard !finalContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        chatService.saveAssistantMessage(finalContent)
+        chatHistory.append(ChatMessage(role: .assistant, content: finalContent))
+        Task { [weak self] in
+            guard let self else { return }
+            await self.generatePredictedQuestions(pages: pages)
+        }
     }
 
     /// 取消Current请求
@@ -179,6 +201,12 @@ final class ChatCoordinator {
 
     /// 重新生成最后一次助手消息
     func regenerateLastMessage(pages: [KnowledgePage]) async {
+        guard chatHistory.contains(where: { $0.role == .user }), checkChatConfiguration() else { return }
+        // 0. 若当前仍在流式生成，先中止旧流，防止后续 sendMessage 命中 isProcessing 早退导致用户消息丢失
+        if isProcessing {
+            cancelCurrentRequest()
+        }
+
         // 1. 寻找最后一次用户提问
         guard let lastUserMsgIndex = chatHistory.lastIndex(where: { $0.role == .user }) else { return }
         let lastUserQuery = chatHistory[lastUserMsgIndex].content
@@ -187,6 +215,7 @@ final class ChatCoordinator {
         let retainedHistory = Array(chatHistory[..<lastUserMsgIndex])
 
         // 3. 同步更新内存与持久化（清空后重写保留部分，sendMessage 会重新保存用户提问）
+        historyGeneration &+= 1
         chatHistory = retainedHistory
         chatService.clearHistory()
         for msg in retainedHistory {
@@ -201,8 +230,10 @@ final class ChatCoordinator {
         await sendMessage(query: lastUserQuery, pages: pages)
     }
 
-    /// 清除ChatHistory
+    /// 清除ChatHistory（同步取消进行中的流式请求并推进代次，防止旧回复幽灵回写）
     func clearChatHistory() {
+        historyGeneration &+= 1
+        cancelCurrentRequest()
         chatService.clearHistory()
         chatHistory.removeAll()
         predictedQuestions.removeAll() // 清除历史时，同时重置预测追问问题
@@ -210,8 +241,9 @@ final class ChatCoordinator {
         selectedMessageIDs.removeAll()
     }
 
-    /// 导出Chat
+    /// 导出Chat（含并发防重入守卫）
     func exportChat() async {
+        guard !isExporting else { return }
         let history = isSelectionMode && !selectedMessageIDs.isEmpty ?
             chatHistory.filter { selectedMessageIDs.contains($0.id) } :
             chatHistory
@@ -219,6 +251,7 @@ final class ChatCoordinator {
         guard !history.isEmpty else { return }
         
         isExporting = true
+        defer { isExporting = false }
         do {
             let md: String = history.map { msg in
                 let role = msg.role == .user ? L10n.Chat.exportRoleUser : L10n.Chat.exportRoleAI
@@ -230,7 +263,6 @@ final class ChatCoordinator {
         } catch {
             status = .failure(error.localizedDescription)
         }
-        isExporting = false
     }
 
     /// 切换SelectionMode
@@ -257,15 +289,20 @@ final class ChatCoordinator {
     /// 根据当前对话的上下文，自动预测 3 个后续追问
     /// - Parameter pages: 相关知识库页面列表
     func generatePredictedQuestions(pages: [KnowledgePage]) async {
-        guard !chatHistory.isEmpty && llmService.isEnabled && !isGeneratingPredictedQuestions else { return }
+        guard !chatHistory.isEmpty && llmService.isReady && !isGeneratingPredictedQuestions else { return }
         
+        let capturedGeneration = historyGeneration
         isGeneratingPredictedQuestions = true
+        defer { isGeneratingPredictedQuestions = false }
         do {
-            predictedQuestions = try await aiSynthesis.predictFollowUpQuestions(history: chatHistory, pages: pages)
+            let questions = try await aiSynthesis.predictFollowUpQuestions(history: chatHistory, pages: pages)
+            guard historyGeneration == capturedGeneration && !chatHistory.isEmpty else { return }
+            predictedQuestions = questions
         } catch {
-            predictedQuestions = []
+            if historyGeneration == capturedGeneration {
+                predictedQuestions = []
+            }
             logger.error(" [ChatCoordinator] 预测后续问题失败: ", error: error)
         }
-        isGeneratingPredictedQuestions = false
     }
 }

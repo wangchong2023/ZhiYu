@@ -10,7 +10,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class RerankServiceTests: XCTestCase {
 
@@ -78,12 +78,35 @@ final class RerankServiceTests: XCTestCase {
         XCTAssertTrue(result.isEmpty)
     }
 
+    // MARK: - 缺陷 #302 回归：大小写不敏感词频重排与结构化并发取消传播
+
     func testRerank_caseInsensitiveContentMatch() async throws {
         let pages = [
-            KnowledgePage(title: "A", content: "苹果 APPLE"),
+            KnowledgePage(title: "A", content: "苹果 APPLE Apple"),
             KnowledgePage(title: "B", content: "apple 水果")
         ]
         let result = try await service.rerank(query: "apple", candidates: pages)
-        XCTAssertEqual(result[0].title, "B", "apple 在 B 中出现 1 次，A 中 0 次（大小写敏感）")
+        XCTAssertEqual(result[0].title, "A", "不区分大小写时 APPLE/Apple 在 A 中出现 2 次，应排在仅出现 1 次的 B 之前")
+    }
+
+    func testRerank_whenTaskCancelled_throwsCancellationError() async {
+        let reranker = RerankService.shared
+        let pages = [
+            KnowledgePage(title: "A", content: "Swift"),
+            KnowledgePage(title: "B", content: "Swift Swift")
+        ]
+        let task = Task {
+            try await reranker.rerank(query: "swift", candidates: pages)
+        }
+        task.cancel()
+
+        do {
+            _ = try await task.value
+            XCTFail("已取消的 rerank 任务必须抛出 CancellationError")
+        } catch is CancellationError {
+            // 预期行为
+        } catch {
+            XCTFail("应抛出 CancellationError，实际抛出: \(error)")
+        }
     }
 }

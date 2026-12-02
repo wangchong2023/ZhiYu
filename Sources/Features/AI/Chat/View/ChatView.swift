@@ -33,15 +33,18 @@ private enum UIConstants {
 struct ChatViewContent: View {
     @Environment(AppStore.self) var store
     @Environment(Router.self) var router
+    @Environment(\.openWindow) private var openWindow
     @EnvironmentObject var llmService: LLMService
     @Dependency(\.promptService) private var promptService
     @Dependency(\.taskCenter) private var taskCenter
+    @Dependency(\.shareSheet) private var shareSheet: any ShareSheetProtocol
     @Binding var selectedTab: AppTab
     
     // 使用协调器管理状态与交互
     @State private var coordinator = ChatCoordinator()
     @Environment(\.interfaceIdiom) private var idiom
     
+    @State private var selectedPrompt: String?
     @FocusState private var isInputFocused: Bool
 
     var body: some View {
@@ -53,21 +56,27 @@ struct ChatViewContent: View {
                 chatMessageList
 
                 chatInputBar
+                    .appDesktopReadableWidth(DesignTokens.Metrics.macReadableContentWidth)
             }
         }
         .appTabToolbar(title: "") {
             chatMenu
         }
-        .skipOnWatch { $0.sheet(item: $coordinator.exportURL) { identifiable in
-            ActivityView(activityItems: [identifiable.url])
-        } }
+        .onChange(of: coordinator.exportURL?.id) { _, newID in
+            // 导出完成后通过 L0 ShareSheetProtocol 拉起系统分享面板（平台差异由 Platforms 层服务实现）
+            guard newID != nil, let url = coordinator.exportURL?.url else { return }
+            Task {
+                await shareSheet.presentShareSheet(items: [url])
+                coordinator.exportURL = nil
+            }
+        }
         .alert(L10n.Common.error, isPresented: $coordinator.showError) {
             Button(L10n.Common.ok) { coordinator.showError = false }
         } message: {
             Text(coordinator.errorMessage ?? "")
         }
         .alertLLMNotConfigured(isPresented: $coordinator.showLLMAlert) {
-            router.isShowingAISettingsSheet = true
+            presentAISettings(router: router, idiom: idiom, openWindow: openWindow)
         }
         .confirmationDialog(
             L10n.Chat.clearHistoryConfirmTitle,
@@ -88,63 +97,58 @@ struct ChatViewContent: View {
                 // 立即清空，确保该 Prompt 在整个生命周期中仅被单次且安全消费
                 router.pendingInitialChatPrompt = nil
                 
-                // 自动装填至对话框
-                coordinator.inputText = prompt
-                
-                // 阻尼等待，保证过渡过渡的弹性动效平滑呈现
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                
-                // 即刻触发 RAG 检索回答流
-                await coordinator.sendMessage(pages: store.pages)
+                await coordinator.sendMessage(query: prompt, pages: store.pages)
             }
         }
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .appToolbarBackgroundHidden()
     }
     
     @ViewBuilder
     private var chatMenu: some View {
         if idiom != .watch {
             Menu {
-                Section {
-                    Button(action: { }) {
-                        Label("\(coordinator.chatHistory.count) \(L10n.AI.LLM.messages)", systemImage: DesignTokens.Icons.chatBubble)
-                    }
-                    .disabled(true)
-                    
-                    Button(role: .destructive, action: { 
-                        coordinator.showClearConfirmation = true
-                    }) {
-                        Label(L10n.AI.LLM.clearHistory, systemImage: DesignTokens.Icons.delete)
-                    }
-                }
-                
-                Section {
-                    NavigationLink(destination: PromptWorkshopView()) {
-                        Label(L10n.Settings.promptSettings, systemImage: DesignTokens.Icons.promptLibrary)
-                    }
-                }
-                
-                if !coordinator.chatHistory.isEmpty {
-                    Section(L10n.Chat.exportConversation) {
-                        Button(action: {
-                            coordinator.toggleSelectionMode()
-                        }) {
-                            Label(coordinator.isSelectionMode ? L10n.Common.done : L10n.Chat.selectToExport, systemImage: coordinator.isSelectionMode ? DesignTokens.Icons.checkCircle : DesignTokens.Icons.checklist)
-                        }
+                Group {
+                    Section {
+                        Button("\(coordinator.chatHistory.count) \(L10n.AI.LLM.messages)", systemImage: DesignTokens.Icons.chatBubble) { }
+                            .disabled(true)
 
-                        Button(action: {
-                            Task { await coordinator.exportChat() }
-                        }) {
-                            Label(coordinator.isSelectionMode && !coordinator.selectedMessageIDs.isEmpty ? L10n.Chat.exportSelectedPDF : L10n.Chat.exportPDF, systemImage: DesignTokens.Icons.docRichtext)
+                        Button(L10n.AI.LLM.clearHistory, systemImage: DesignTokens.Icons.delete, role: .destructive) {
+                            coordinator.showClearConfirmation = true
+                        }
+                    }
+
+                    Section {
+                        NavigationLink(destination: PromptWorkshopView()) {
+                            Label(L10n.Settings.promptSettings, systemImage: DesignTokens.Icons.promptLibrary)
+                        }
+                    }
+
+                    if !coordinator.chatHistory.isEmpty {
+                        Section(L10n.Chat.exportConversation) {
+                            Button(
+                                coordinator.isSelectionMode ? L10n.Common.done : L10n.Chat.selectToExport,
+                                systemImage: coordinator.isSelectionMode ? DesignTokens.Icons.checkCircle : DesignTokens.Icons.checklist
+                            ) {
+                                coordinator.toggleSelectionMode()
+                            }
+
+                            Button(
+                                coordinator.isSelectionMode && !coordinator.selectedMessageIDs.isEmpty ? L10n.Chat.exportSelectedPDF : L10n.Chat.exportPDF,
+                                systemImage: DesignTokens.Icons.docRichtext
+                            ) {
+                                Task { await coordinator.exportChat() }
+                            }
                         }
                     }
                 }
+                .labelStyle(.titleAndIcon)
             } label: {
                 Image(systemName: DesignTokens.Icons.more)
                     .font(.callout.weight(.bold))
                     .foregroundStyle(.appSecondary)
+                    .appToolbarItemStandardFrame()
             }
-            .buttonStyle(.plain)  // 消除 Toolbar 中 Menu 的 bordered 白色背景
+            .appToolbarButtonStyle()
         }
     }
     
@@ -156,33 +160,46 @@ struct ChatViewContent: View {
                         ChatWelcomeView()
                             .environment(coordinator)
                     } else {
+                        ForEach(coordinator.chatHistory) { message in
+                            messageRow(for: message)
+                        }
                         if coordinator.isProcessing {
                             streamingBubble.id("processing")
                         } else {
                             // 当非生成状态且有后续预测追问时，在此处渲染追问按钮气泡
                             predictedQuestionsView
                         }
-                        ForEach(coordinator.chatHistory.reversed()) { message in
-                            messageRow(for: message)
-                        }
                     }
                 }
                 .padding(.horizontal, DesignTokens.Spacing.tiny)
                 .padding(.bottom, DesignTokens.Spacing.standardPadding)
+                .appDesktopReadableWidth(DesignTokens.Metrics.macReadableContentWidth)
             }
             .scrollIndicators(.hidden)
             // 绑定测试标识符，便于自动化 UI 冒烟测试快速抓取
             .accessibilityIdentifier("ChatMessage_List")
+            .onAppear {
+                if let lastID = coordinator.chatHistory.last?.id {
+                    proxy.scrollTo(lastID, anchor: .bottom)
+                }
+            }
+            .onChange(of: coordinator.chatHistory.count) { _, _ in
+                if let lastID = coordinator.chatHistory.last?.id {
+                    withAnimation(.appFast) {
+                        proxy.scrollTo(lastID, anchor: .bottom)
+                    }
+                }
+            }
             .onChange(of: coordinator.streamingContent) { _, _ in
                 // 在流式文本输入增长时，平滑滚动至焦点气泡，利用 easeOut 阻尼有效消除视图震颤
-                withAnimation(.easeOut(duration: 0.25)) {
+                withAnimation(.appFast) {
                     proxy.scrollTo("processing", anchor: .bottom)
                 }
             }
             .onChange(of: coordinator.isProcessing) { _, isProcessing in
                 if isProcessing {
                     // 开始生成时，将视图焦点以弹性动画推至处理气泡
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                    withAnimation(.appStandard) {
                         proxy.scrollTo("processing", anchor: .bottom)
                     }
                 }
@@ -303,13 +320,23 @@ struct ChatViewContent: View {
             }
             .padding(.horizontal, DesignTokens.Spacing.standardPadding).padding(.vertical, DesignTokens.Spacing.tightPadding)
             .background(coordinator.isProcessing ? Color.appCard.opacity(DesignTokens.Opacity.soft) : Color.appCard)
-            .sheet(isPresented: $coordinator.showPrompts) {
-                NavigationStack {
-                    ChatWelcomeView(isSheet: true)
-                        .environment(coordinator)
-                        .navigationTitle(L10n.Chat.explorationAndPrompts)
-.appNavigationBarTitleDisplayMode(.inline)
-                        .toolbar { ToolbarItem(placement: .automatic) { Button(L10n.Common.close) { coordinator.showPrompts = false } } }
+            .appAdaptiveSheet(isPresented: $coordinator.showPrompts, onDismiss: {
+                guard let query = selectedPrompt else { return }
+                selectedPrompt = nil
+                sendQuestion(query)
+            }) {
+                AppSheetContainer(title: L10n.Chat.explorationAndPrompts) {
+                    ChatWelcomeView { query in
+                        selectedPrompt = query
+                        coordinator.showPrompts = false
+                    }
+                    .environment(coordinator)
+                } headerActions: {
+                    PanelCloseButton()
+                        .accessibilityLabel(L10n.Common.close)
+                        .keyboardShortcut(.cancelAction)
+                } footer: {
+                    EmptyView()
                 }
                 .presentationDetents([.large])
             }

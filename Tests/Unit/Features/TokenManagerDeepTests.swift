@@ -16,7 +16,7 @@
 
 import XCTest
 import UFPCore
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class TokenManagerDeepTests: XCTestCase {
@@ -258,6 +258,33 @@ final class TokenManagerDeepTests: XCTestCase {
         XCTAssertFalse(success, "网络失败应返回 false")
         XCTAssertFalse(AuthService.shared.isAuthenticated, "应保持未登录")
         XCTAssertNil(AuthService.shared.currentUser, "不应填充 currentUser")
+    }
+
+    /// 缺陷 #364 回归：纯空白 JWT 不得发起自动登录请求，且 handleSuccessfulLogin 拒绝纯空白 accessToken
+    func testTryAutoLogin_blankTokenReturnsFalseWithoutNetworkRequest() async throws {
+        try KeychainService.shared.store(key: jwtTokenKey, value: "   \n\t  ")
+        AuthSession.shared.logout()
+
+        var networkCalled = false
+        TestMockURLProtocol.requestHandler = { _ in
+            networkCalled = true
+            throw URLError(.cannotConnectToHost)
+        }
+
+        let success = await AuthService.shared.tryAutoLogin()
+        XCTAssertFalse(success, "纯空白 JWT 应直接返回 false")
+        XCTAssertFalse(networkCalled, "纯空白 JWT 不得发起网络请求")
+
+        let blankLogin = LoginResponse(
+            accessToken: "   ",
+            refreshToken: nil,
+            expiresIn: nil,
+            tokenType: nil,
+            isNewUser: false,
+            totpRequired: false
+        )
+        let handled = await AuthService.shared.handleSuccessfulLogin(response: blankLogin, identity: "test")
+        XCTAssertFalse(handled, "纯空白 accessToken 必须被拒绝")
     }
 
     /// 验证非 Mock 模式下 tryAutoLogin 有 Token 且网络成功返回 true 并填充 currentUser
@@ -626,7 +653,7 @@ final class TokenManagerDeepTests: XCTestCase {
     // MARK: - refreshUserProfile 订阅解析
 
     /// 验证 refreshUserProfile 订阅接口失败时降级为 Free 默认配额
-    func testRefreshUserProfileSubscriptionFailureDegradesToFreeDefaultQuotas() async throws {
+    func testRefreshUserProfileSubscriptionFailurePreservesExistingPlanAndQuotas() async throws {
         try? KeychainService.shared.store(key: jwtTokenKey, value: testJWTToken)
         AuthSession.shared.update(user: makeTestUser(planKey: PlanKey.pro))
 
@@ -656,13 +683,13 @@ final class TokenManagerDeepTests: XCTestCase {
 
         try await AuthService.shared.refreshUserProfile()
 
-        // 订阅失败时 currentPlanKey 保持 PlanKey.free，配额降级为 Free 默认
+        // 订阅失败时仅刷新基础资料，保留既有套餐与配额，避免瞬时故障导致 Pro 误降级
         XCTAssertEqual(AuthService.shared.currentUser?.name, "降级用户", "应更新昵称")
-        XCTAssertEqual(AuthService.shared.currentUser?.planKey, PlanKey.free, "订阅失败应降级为 free")
+        XCTAssertEqual(AuthService.shared.currentUser?.planKey, PlanKey.pro, "订阅失败应保留既有套餐")
         XCTAssertEqual(
             AuthService.shared.currentUser?.maxVaults,
             User.DefaultQuotas.freeMaxVaults,
-            "应降级为 Free 最大笔记本数"
+            "订阅失败应保留既有配额"
         )
     }
 
@@ -1002,5 +1029,30 @@ final class TokenManagerDeepTests: XCTestCase {
 
         XCTAssertEqual(AuthService.shared.currentUser?.email, newEmail, "应更新为新 email")
         XCTAssertEqual(AuthService.shared.currentUser?.phone, newPhone, "应更新为新 phone")
+    }
+
+    // MARK: - 缺陷 #211 回归：64 位雪花 userId 无损映射确定性 UUID，杜绝高 32 位截断碰撞
+
+    func testDeterministicUUID_preservesFull64BitSnowflakeIDWithoutCollision() {
+        let smallID: Int64 = 10001
+        XCTAssertEqual(
+            User.deterministicUUID(from: smallID).uuidString.lowercased(),
+            "00000000-0000-0000-0000-000000002711",
+            "小 ID 必须保持完全向后兼容"
+        )
+
+        // 两个高 32 位不同但低 32 位相同的 64 位雪花 ID，原 %012x 会截断高 32 位导致碰撞
+        let snowflakeA: Int64 = (Int64(1) << 40) | 42
+        let snowflakeB: Int64 = (Int64(2) << 40) | 42
+        let uuidA1 = User.deterministicUUID(from: snowflakeA)
+        let uuidA2 = User.deterministicUUID(from: snowflakeA)
+        let uuidB = User.deterministicUUID(from: snowflakeB)
+
+        XCTAssertEqual(uuidA1, uuidA2, "同一 64 位 userId 多次映射必须稳定一致")
+        XCTAssertNotEqual(uuidA1, uuidB, "高 32 位不同的 64 位雪花 ID 绝不能碰撞成同一 UUID")
+
+        // 超过 48 位的大 Int64（如 Int64.max）与负数位模式也必须确定性稳定，不回退随机 UUID
+        XCTAssertEqual(User.deterministicUUID(from: Int64.max), User.deterministicUUID(from: Int64.max))
+        XCTAssertEqual(User.deterministicUUID(from: -1), User.deterministicUUID(from: -1))
     }
 }

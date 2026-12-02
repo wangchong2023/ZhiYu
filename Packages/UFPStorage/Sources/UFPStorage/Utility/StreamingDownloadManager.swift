@@ -15,13 +15,23 @@ import CommonCrypto
 import UFPCore
 
 /// 通用流式下载器配置常量（避免魔数）。
-private enum StreamingDownloadConstants {
+internal enum StreamingDownloadConstants {
     /// 下载速度采样最小间隔（秒），避免高频采样抖动
     static let speedSampleIntervalSeconds: Double = 0.5
     /// 默认断点续传数据子目录名
     static let resumeDirectoryName = "ufp.download.resume"
     /// 沙盒存储分配失败错误消息前缀
     static let sandboxAllocationFailedPrefix = "Sandbox storage allocation failed:"
+    /// HTTP 2xx 成功状态码下界
+    static let httpSuccessStatusMin: Int = 200
+    /// HTTP 2xx 成功状态码上界
+    static let httpSuccessStatusMax: Int = 299
+    /// HTTP 2xx 成功状态码区间
+    /// 断点续传与落盘文件名清洗常量
+    static let fallbackTaskStem = "task"
+    static let unsafeTaskIDTokens = ["..", "/", "\\", ":"]
+    static let replacementToken = "_"
+    static let httpSuccessStatusRange: ClosedRange<Int> = httpSuccessStatusMin...httpSuccessStatusMax
 }
 
 /// 通用流式下载管理器。
@@ -42,11 +52,12 @@ public actor StreamingDownloadManager {
     /// 任务 ID 到实时下载速率计算器的追踪映射表
     private var speedTrackers: [String: SpeedTrackerState] = [:]
     /// 任务 ID 到其异步流事件通道 (Continuation) 的订阅分发映射表
-    private var continuations: [String: AsyncStream<StreamingDownloadState>.Continuation] = [:]
+    /// 槽位 value 携带订阅身份 token，用于 onTermination 时的身份校验式清理
+    private var continuations: [String: (token: UUID, continuation: AsyncStream<StreamingDownloadState>.Continuation)] = [:]
 
     private struct SpeedTrackerState {
         let lastBytes: Int64
-        let lastTime: Date
+        let lastUptime: TimeInterval
         let currentSpeed: Double
     }
 
@@ -75,7 +86,8 @@ public actor StreamingDownloadManager {
     /// 生产环境默认断点续传目录（Caches 下通用子目录）
     @Sendable
     private static func defaultResumeDirectory() -> URL {
-        let cachesDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let cachesDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
         let resumeFolder = cachesDirectory.appendingPathComponent(StreamingDownloadConstants.resumeDirectoryName, isDirectory: true)
         try? FileManager.default.createDirectory(at: resumeFolder, withIntermediateDirectories: true)
         return resumeFolder
@@ -87,8 +99,8 @@ public actor StreamingDownloadManager {
             sessionFactory: Self.defaultSessionFactory,
             resumeDataDirectory: Self.defaultResumeDirectory,
             destinationURL: { taskID in
-                let documentDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-                return documentDirectory.appendingPathComponent("\(taskID).bin")
+                FileManager.default.temporaryDirectory
+                    .appendingPathComponent("\(taskID).bin")
             }
         )
     }
@@ -127,9 +139,27 @@ public actor StreamingDownloadManager {
         self.destinationResolver = destinationURL
     }
 
-    /// 获取断点恢复数据（resumeData）在断点续传目录下的物理存储 URL
+    /// 清洗 taskID 中的路径穿越、控制字符与前导隐藏点号，构造安全的沙盒文件主干名
+    internal static func sanitizedTaskFileNameStem(for taskID: String) -> String {
+        let disallowed = CharacterSet.controlCharacters.union(.newlines)
+        let withoutControl = String(String.UnicodeScalarView(taskID.unicodeScalars.filter { !disallowed.contains($0) }))
+        var trimmed = withoutControl.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasPrefix(SystemConstants.Character.dot) {
+            trimmed.removeFirst()
+        }
+        var cleaned = StreamingDownloadConstants.unsafeTaskIDTokens.reduce(trimmed) { partial, token in
+            partial.replacingOccurrences(of: token, with: StreamingDownloadConstants.replacementToken)
+        }
+        while cleaned.hasPrefix(SystemConstants.Character.dot) {
+            cleaned.removeFirst()
+        }
+        return cleaned.isEmpty ? StreamingDownloadConstants.fallbackTaskStem : cleaned
+    }
+
+    /// 获取断点恢复数据（resumeData）在断点续传目录下的物理存储 URL（清洗 taskID 防路径穿越）
     private func resumeDataURL(for taskID: String) -> URL {
-        resumeDataDirectory().appendingPathComponent("\(taskID).resume")
+        let safeStem = Self.sanitizedTaskFileNameStem(for: taskID)
+        return resumeDataDirectory().appendingPathComponent("\(safeStem).resume")
     }
 
     /// 获取任务文件的目标存储 URL（由注入的 destinationResolver 解析）
@@ -158,10 +188,10 @@ public actor StreamingDownloadManager {
     ///   - taskID: 通用任务标识
     ///   - remoteURL: 远程文件 URL
     public func startDownload(taskID: String, remoteURL: URL) async throws {
-        // 1. 如果已经存在下载任务，直接拦截
+        // 1. 如果已经存在进行中或已完成的下载任务，直接拦截（含 .pending 防首包前双击重入）
         if let state = states[taskID] {
             switch state {
-            case .downloading, .verifying, .completed:
+            case .pending, .downloading, .verifying, .completed:
                 return
             default:
                 break
@@ -197,7 +227,8 @@ public actor StreamingDownloadManager {
         if let data = resumeData {
             persistResumeData(data, for: taskID, errorPrefix: StreamingDownloadConstants.sandboxAllocationFailedPrefix)
         } else {
-            updateState(for: taskID, to: .failed(error: "resume data generation failed"))
+            let resumeGenFailed = "resume data generation failed"
+            updateState(for: taskID, to: .failed(error: resumeGenFailed))
         }
 
         activeTasks[taskID] = nil
@@ -209,7 +240,8 @@ public actor StreamingDownloadManager {
         let fileURL = resumeDataURL(for: taskID)
         guard FileManager.default.fileExists(atPath: fileURL.path),
               let data = try? Data(contentsOf: fileURL) else {
-            updateState(for: taskID, to: .failed(error: "no resume data"))
+            let noResumeDataMessage = "no resume data"
+            updateState(for: taskID, to: .failed(error: noResumeDataMessage))
             return
         }
 
@@ -244,17 +276,21 @@ public actor StreamingDownloadManager {
     /// 监听特定任务的实时状态与进度变化流
     public func observeDownloadState(for taskID: String) async -> AsyncStream<StreamingDownloadState> {
         return AsyncStream { continuation in
-            // 保存当前事件通道
-            continuations[taskID] = continuation
+            // 为本次订阅分配唯一身份 token，供 onTermination 身份校验式清理
+            let token = UUID()
+            // 保存当前事件通道（后订阅者覆盖先订阅者，符合单观察者槽位语义）
+            continuations[taskID] = (token, continuation)
 
             // 首次订阅时推送当前已有状态
-            let currentState = states[taskID] ?? .failed(error: "Idle")
+            let idleStateMessage = "Idle"
+            let currentState = states[taskID] ?? .failed(error: idleStateMessage)
             continuation.yield(currentState)
 
-            // 订阅断开时自动清理
+            // 订阅断开时自动清理 — 仅当当前槽位 token 仍与本订阅匹配时才删除，
+            // 避免续流槽位被后订阅者覆盖后，先订阅者终止误删后订阅者的通道
             continuation.onTermination = { [weak self] _ in
                 Task { [weak self] in
-                    await self?.removeContinuation(for: taskID)
+                    await self?.removeContinuation(for: taskID, token: token)
                 }
             }
         }
@@ -275,21 +311,27 @@ public actor StreamingDownloadManager {
     /// 更新下载进度百分比与实时下载速率
     public func updateProgress(for taskID: String, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         guard totalBytesExpectedToWrite > 0 else { return }
-        let progress = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
-        let now = Date()
+        // 防御 Content-Length 不准确 / chunked 响应 / 断点续传累计超限导致的字节越界：
+        // 将已写字节约束在 [0, expected]，进度百分比 clamp 到 [0,1]，避免 UI 显示 >100%
+        let clampedWritten = min(max(totalBytesWritten, 0), totalBytesExpectedToWrite)
+        let progress = Double(clampedWritten) / Double(totalBytesExpectedToWrite)
+        let nowUptime = ProcessInfo.processInfo.systemUptime
 
         var calculatedSpeed: Double = 0
         if let tracker = speedTrackers[taskID] {
-            let timeDiff = now.timeIntervalSince(tracker.lastTime)
+            let timeDiff = nowUptime - tracker.lastUptime
             if timeDiff >= StreamingDownloadConstants.speedSampleIntervalSeconds {
-                let bytesDiff = Double(totalBytesWritten - tracker.lastBytes)
+                let bytesDiff = Double(clampedWritten - tracker.lastBytes)
                 calculatedSpeed = max(0, bytesDiff / timeDiff)
-                speedTrackers[taskID] = SpeedTrackerState(lastBytes: totalBytesWritten, lastTime: now, currentSpeed: calculatedSpeed)
+                speedTrackers[taskID] = SpeedTrackerState(lastBytes: clampedWritten, lastUptime: nowUptime, currentSpeed: calculatedSpeed)
+            } else if timeDiff < 0 {
+                // 防御极端异常时钟倒退：重置采样基线
+                speedTrackers[taskID] = SpeedTrackerState(lastBytes: clampedWritten, lastUptime: nowUptime, currentSpeed: 0)
             } else {
                 calculatedSpeed = tracker.currentSpeed
             }
         } else {
-            speedTrackers[taskID] = SpeedTrackerState(lastBytes: totalBytesWritten, lastTime: now, currentSpeed: 0)
+            speedTrackers[taskID] = SpeedTrackerState(lastBytes: clampedWritten, lastUptime: nowUptime, currentSpeed: 0)
         }
 
         updateState(
@@ -297,7 +339,7 @@ public actor StreamingDownloadManager {
             to: .downloading(
                 progress: progress,
                 bytesPerSecond: calculatedSpeed,
-                downloadedBytes: totalBytesWritten,
+                downloadedBytes: clampedWritten,
                 totalBytes: totalBytesExpectedToWrite
             )
         )
@@ -336,6 +378,8 @@ public actor StreamingDownloadManager {
                 await self.clearActiveTask(for: taskID)
             } catch {
                 await self.updateState(for: taskID, to: .failed(error: "\(sandboxFailurePrefix) \(error.localizedDescription)"))
+                try? FileManager.default.removeItem(at: tempFileURL)
+                await self.clearActiveTask(for: taskID)
             }
         }
     }
@@ -356,6 +400,16 @@ public actor StreamingDownloadManager {
 
     // MARK: - 内部并发辅助工具方法
 
+    /// 只读状态观察点：底层 URLSession 是否已绑定 delegate（防止后台下载由于缺少 delegate 导致进度与完成事件丢失）。
+    public var hasSessionDelegate: Bool {
+        session.delegate != nil
+    }
+
+    /// 显式释放底层 URLSession（用于取消遗留任务并断开系统会话持有的 delegate 引用）。
+    public func invalidateSession() {
+        session.invalidateAndCancel()
+    }
+
     /// 获取指定任务的 SHA256 校验和
     public func getChecksum(for taskID: String) -> String? {
         return sha256Checksums[taskID]
@@ -371,12 +425,15 @@ public actor StreamingDownloadManager {
         states[taskID] = state
 
         // 瞬间向所有订阅的 AsyncStream 分发最新状态事件
-        if let continuation = continuations[taskID] {
-            continuation.yield(state)
+        if let entry = continuations[taskID] {
+            entry.continuation.yield(state)
         }
     }
 
-    private func removeContinuation(for taskID: String) {
+    /// 身份校验式删除续流：仅当当前槽位 token 仍与本订阅匹配时才清空。
+    /// 防止续流槽位被后订阅者覆盖后，已终止的旧订阅误删新订阅者的通道。
+    private func removeContinuation(for taskID: String, token: UUID) {
+        guard let current = continuations[taskID], current.token == token else { return }
         continuations[taskID] = nil
     }
 
@@ -389,89 +446,5 @@ public actor StreamingDownloadManager {
     /// - Returns: 校验是否通过（空哈希容灾放行；非 64 字符拒绝）
     nonisolated public func verifySHA256(of fileURL: URL, expectedHash: String) -> Bool {
         SHA256Verifier.verify(of: fileURL, expectedHash: expectedHash)
-    }
-}
-
-// MARK: - 桥接 Delegate 协调助手类 (NSObject Bridge Pattern)
-
-/// URLSession 代理协助类。负责无声桥接后台系统通知至 Actor。
-internal final class StreamingDownloadDelegateHelper: NSObject, URLSessionDownloadDelegate, Sendable {
-
-    /// 持有弱引用的 Actor 控制器
-    private let manager: StreamingDownloadManager
-
-    init(manager: StreamingDownloadManager) {
-        self.manager = manager
-        super.init()
-    }
-
-    /// URLSession 下载进度回调，更新下载进度
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64,
-        totalBytesExpectedToWrite: Int64
-    ) {
-        guard let taskID = downloadTask.taskDescription, totalBytesExpectedToWrite > 0 else { return }
-
-        Task {
-            await manager.updateProgress(for: taskID, totalBytesWritten: totalBytesWritten, totalBytesExpectedToWrite: totalBytesExpectedToWrite)
-        }
-    }
-
-    /// URLSession 下载完成回调，将临时文件移交至管理器处理
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didFinishDownloadingTo location: URL
-    ) {
-        guard let taskID = downloadTask.taskDescription else { return }
-
-        // 严格校验 HTTP 状态码，拦截 404/500 等异常请求，防止将错误页面保存
-        if let httpResponse = downloadTask.response as? HTTPURLResponse, !(200...299).contains(httpResponse.statusCode) {
-            Task {
-                await manager.updateState(for: taskID, to: .failed(error: "Network error: HTTP \(httpResponse.statusCode)"))
-                await manager.clearActiveTask(for: taskID)
-            }
-            return
-        }
-
-        // 创建临时安全副本，防止系统委托在退出 didFinishDownloading 瞬间删除文件
-        let tempDirectory = FileManager.default.temporaryDirectory
-        let safeTempURL = tempDirectory.appendingPathComponent(UUID().uuidString + ".bin")
-
-        do {
-            try FileManager.default.moveItem(at: location, to: safeTempURL)
-            Task {
-                await manager.completeDownload(for: taskID, tempFileURL: safeTempURL, verificationFailedMessage: "verification failed")
-            }
-        } catch {
-            Task {
-                await manager.updateState(for: taskID, to: .failed(error: "temporary copy failed: \(error.localizedDescription)"))
-                await manager.clearActiveTask(for: taskID)
-            }
-        }
-    }
-
-    /// URLSession 任务完成回调，处理下载错误（自动忽略用户主动取消）
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        didCompleteWithError error: Error?
-    ) {
-        guard let taskDescription = task.taskDescription else { return }
-
-        if let error = error {
-            let nsError = error as NSError
-            // 如果是用户主动取消任务，忽略报错
-            if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
-                return
-            }
-
-            Task {
-                await manager.handleDownloadError(for: taskDescription, error: error)
-            }
-        }
     }
 }

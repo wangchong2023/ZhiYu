@@ -10,7 +10,7 @@
 
 import XCTest
 import UFPStorage
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class WidgetRepositoryTests: XCTestCase {
@@ -80,5 +80,30 @@ final class WidgetRepositoryTests: XCTestCase {
             try String.fetchOne(db, sql: "SELECT value FROM global_settings WHERE key = ?", arguments: ["vaults.selectedID"])
         }
         XCTAssertEqual(value, "test-uuid")
+    }
+
+    // MARK: - 缺陷 #383 回归：WidgetRepository 负数计数钳位与空白洞察文案回退本地化默认值
+
+    func testWidgetRepository_clampsNegativeStatsAndFallsBackBlankInsightText() {
+        let dirtySnapshot = WidgetStatsSnapshot(
+            pageCount: -10,
+            linkCount: -3,
+            tagCount: -1,
+            dailyInsightTitle: "   \n  ",
+            dailyInsightContent: "",
+            flashThoughtSummary: "  有效闪念  ",
+            distribution: nil,
+            recentPages: []
+        )
+
+        let stats = WidgetRepository.stats(from: dirtySnapshot)
+        XCTAssertEqual(stats.pageCount, 0, "负数 pageCount 应钳位为 0")
+        XCTAssertEqual(stats.linkCount, 0, "负数 linkCount 应钳位为 0")
+        XCTAssertEqual(stats.tagCount, 0, "负数 tagCount 应钳位为 0")
+
+        let insight = WidgetRepository.dailyInsight(from: dirtySnapshot)
+        XCTAssertEqual(insight.title, WidgetL10n.llmWikiChunking, "纯空白标题应回退本地化默认标题")
+        XCTAssertEqual(insight.content, WidgetL10n.llmWikiDescription, "空正文应回退本地化默认描述")
+        XCTAssertEqual(insight.flashThoughtSummary, "有效闪念", "有效闪念摘要应裁剪首尾空白保留")
     }
 }

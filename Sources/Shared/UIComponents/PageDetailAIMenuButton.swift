@@ -17,6 +17,7 @@ import UFPDesignSystem
 /// watchOS 上展示为单一 AI 摘要生成按钮；
 /// iOS / macOS 上展示为完整嵌套 Menu（含摘要、行动提取、合成实验室、历史等）。
 public struct PageDetailAIMenuButton: View {
+    @Environment(\.interfaceIdiom) private var interfaceIdiom
     let isDisabled: Bool
     let onGenerateSummary: () -> Void
     let onExtractActions: () -> Void
@@ -56,16 +57,15 @@ public struct PageDetailAIMenuButton: View {
     }
 
     public var body: some View {
-        #if os(watchOS)
-        simpleButton
-        #else
-        fullMenu
-        #endif
+        if interfaceIdiom == .watch {
+            simpleButton
+        } else {
+            fullMenu
+        }
     }
 
-    // MARK: - watchOS: 简化按钮
+    // MARK: - watchOS 简化按钮 / iOS & macOS 完整菜单
 
-    #if os(watchOS)
     private var simpleButton: some View {
         Button(action: onGenerateSummary) {
             Image(systemName: DesignTokens.Icons.sparkles)
@@ -73,55 +73,38 @@ public struct PageDetailAIMenuButton: View {
         }
         .disabled(isDisabled)
     }
-    #endif
 
-    // MARK: - iOS / macOS: 完整菜单
-
-    #if !os(watchOS)
     private var fullMenu: some View {
         Menu {
-            Button(action: onGenerateSummary) {
-                Label(L10n.Knowledge.Page.AI.summary, systemImage: DesignTokens.Icons.aiSummary)
-            }
-            Button(action: onExtractActions) {
-                Label(L10n.Knowledge.Page.AI.extractActions, systemImage: DesignTokens.Icons.aiExtract)
-            }
+            Group {
+                Button(L10n.Knowledge.Page.AI.summary, systemImage: DesignTokens.Icons.aiSummary, action: onGenerateSummary)
+                Button(L10n.Knowledge.Page.AI.extractActions, systemImage: DesignTokens.Icons.aiExtract, action: onExtractActions)
 
-            Menu {
-                Button(action: onMindmap) {
-                    Label(L10n.Knowledge.Page.AI.mindmap, systemImage: DesignTokens.Icons.mindmap)
+                Menu {
+                    Group {
+                        Button(L10n.Knowledge.Page.AI.mindmap, systemImage: DesignTokens.Icons.mindmap, action: onMindmap)
+                        Button(L10n.Knowledge.Page.AI.quiz, systemImage: DesignTokens.Icons.quiz, action: onQuiz)
+                        Button(L10n.Knowledge.Page.AI.slides, systemImage: DesignTokens.Icons.slides, action: onSlides)
+                        Button(L10n.Knowledge.Page.AI.report, systemImage: DesignTokens.Icons.report, action: onReport)
+                        Button(L10n.Knowledge.Page.AI.infographic, systemImage: DesignTokens.Icons.infographic, action: onInfographic)
+                    }
+                    .labelStyle(.titleAndIcon)
+                } label: {
+                    Label(L10n.Knowledge.Page.AI.lab, systemImage: DesignTokens.Icons.lab)
                 }
-                Button(action: onQuiz) {
-                    Label(L10n.Knowledge.Page.AI.quiz, systemImage: DesignTokens.Icons.quiz)
-                }
-                Button(action: onSlides) {
-                    Label(L10n.Knowledge.Page.AI.slides, systemImage: DesignTokens.Icons.slides)
-                }
-                Button(action: onReport) {
-                    Label(L10n.Knowledge.Page.AI.report, systemImage: DesignTokens.Icons.report)
-                }
-                Button(action: onInfographic) {
-                    Label(L10n.Knowledge.Page.AI.infographic, systemImage: DesignTokens.Icons.infographic)
-                }
-            } label: {
-                Label(L10n.Knowledge.Page.AI.lab, systemImage: DesignTokens.Icons.lab)
-            }
 
-            Divider()
-            Button(action: onShowSnapshotHistory) {
-                Label(L10n.Knowledge.Page.History.title, systemImage: DesignTokens.Icons.history)
+                Divider()
+                Button(L10n.Knowledge.Page.History.title, systemImage: DesignTokens.Icons.history, action: onShowSnapshotHistory)
+                Button(L10n.Knowledge.Page.expandStub, systemImage: DesignTokens.Icons.expandStub, action: onExpandContent)
+                Button(L10n.Knowledge.Page.findLinks, systemImage: DesignTokens.Icons.findLinks, action: onFindRelatedLinks)
             }
-            Button(action: onExpandContent) {
-                Label(L10n.Knowledge.Page.expandStub, systemImage: DesignTokens.Icons.expandStub)
-            }
-            Button(action: onFindRelatedLinks) {
-                Label(L10n.Knowledge.Page.findLinks, systemImage: DesignTokens.Icons.findLinks)
-            }
+            .labelStyle(.titleAndIcon)
         } label: {
             Image(systemName: DesignTokens.Icons.sparkles)
                 .foregroundStyle(.appAccent)
+                .appToolbarItemStandardFrame()
         }
+        .appToolbarButtonStyle()
         .disabled(isDisabled)
     }
-    #endif
 }

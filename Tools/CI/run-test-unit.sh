@@ -21,6 +21,9 @@ SIM_NAME=$(find_simulator)
 DESTINATION="platform=iOS Simulator,name=${SIM_NAME}"
 
 # ── 2. 从 @flaky 注释自动收集不稳定测试 ─────────────────────────────
+# 确保 build/ 已存在（run-test-flaky-report.sh 需写 build/.flaky_tests；
+# 直接调用本脚本时不依赖 run-test-with-coverage.sh 的 mkdir -p build）
+mkdir -p build
 echo "🔍 收集 @flaky 标记的不稳定测试..."
 FLAKY_ARGS=()
 HAS_FLAKY=false
@@ -42,6 +45,7 @@ fi
 # 区别于线程级并行 (-parallel-testing-enabled)，每个模拟器是独立 OS 进程，完全避免 actor 冲突。
 # 在 CI 环境下（CPU 和内存资源受限）使用 2 个实例，防止 4 实例导致 CPU 饥饿引发测试超时；
 # 在本地开发模式下默认保留 4 个实例，充分发挥本地高性能多核主机的优势。
+# 注：此前尝试 CI 降为 ×1 串行根除 @MainActor 假死无效（关覆盖率才是真正根因，见 -enableCodeCoverage 处说明）。
 if [ "${CI_MODE}" = "true" ]; then
     PARALLEL_COUNT=2
 else
@@ -62,7 +66,12 @@ XCODEBUILD_ARGS=(
     -only-testing:ZhiYuTests
     "${PARALLEL_DESTINATIONS[@]}"
     -derivedDataPath "${DERIVED_DATA_PATH}"
-    -enableCodeCoverage YES
+    # 覆盖率关闭（根因修复）：-enableCodeCoverage 的覆盖率 instrumentation 触发 XCTest @MainActor 主线程假死，
+    # 导致 @MainActor 测试类在 CI 稳定挂起且超时定时器一并失效（本地同条件复现均通过，属 CI 环境问题）。
+    # 覆盖率门禁当前关闭，故关覆盖率以根除假死。
+    # 临时诊断：启用测试超时，避免单个测试无限挂起拖垮整个 CI（卡住测试会超时失败并在日志暴露测试名）
+    -test-timeouts-enabled YES
+    -default-test-execution-time-allowance 90
     # 不启用线程级并行（-parallel-testing-enabled NO 为默认值），
     # 改用进程级并行：多 -destination 标志让 xcodebuild 将测试分布到多个模拟器实例。
     # 每个模拟器是独立 OS 进程，拥有独立的 MainActor，完全避免
@@ -124,15 +133,14 @@ echo "📱 模拟器已重置"
 
 # 构造编译参数（build-for-testing 只需单个 destination，不需 -only-testing）
 # 添加 clean 确保全量编译，避免增量编译跳过告警检测
-# 添加 -enableCodeCoverage YES 确保编译产物包含覆盖率 instrumentation，
-# 否则 test-without-building 生成的 xcresult 不含覆盖率归档（Metadata.plist 缺失）
+# 覆盖率已关闭（根因修复）：build-for-testing 不再追加 -enableCodeCoverage（见 test-without-building 处注释：
+# 覆盖率 instrumentation 触发 XCTest @MainActor 主线程假死，导致 @MainActor 测试类在 CI 稳定挂起）
 BUILD_ARGS=(
     clean build-for-testing
     -project "${PROJECT}"
     -scheme "${SCHEME}"
     -destination "platform=iOS Simulator,name=${SIM_NAME}"
     -derivedDataPath "${DERIVED_DATA_PATH}"
-    -enableCodeCoverage YES
     CODE_SIGNING_ALLOWED=NO
     CODE_SIGNING_REQUIRED=NO
 )

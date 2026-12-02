@@ -9,7 +9,7 @@
 import XCTest
 import Foundation
 import Network
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class MultipeerCollaborationSessionTests: XCTestCase {
@@ -63,5 +63,19 @@ final class MultipeerCollaborationSessionTests: XCTestCase {
         let noSeparator = "JustAName"
         let parsed2 = noSeparator.components(separatedBy: "|").first ?? noSeparator
         XCTAssertEqual(parsed2, "JustAName")
+    }
+
+    // MARK: - 缺陷 #376 回归：makePeerID 过滤分隔符与空白，空名回退 unknownOwner
+
+    func testMakePeerID_sanitizesSeparatorAndBlankUserName() {
+        let peerIDWithSep = MultipeerCollaborationProvider.makePeerID(userName: "  Alice|Admin  ")
+        XCTAssertEqual(MultipeerCollaborationProvider.parseDisplayName(from: peerIDWithSep), "AliceAdmin", "用户名中的分隔符与首尾空白必须清洗")
+
+        let blankPeerID = MultipeerCollaborationProvider.makePeerID(userName: "   |  ")
+        XCTAssertEqual(
+            MultipeerCollaborationProvider.parseDisplayName(from: blankPeerID),
+            PlatformConstants.NetworkCollaboration.unknownOwner,
+            "清洗后为空的用户名应回退至 unknownOwner"
+        )
     }
 }

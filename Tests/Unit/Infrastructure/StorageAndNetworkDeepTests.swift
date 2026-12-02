@@ -10,7 +10,7 @@ import XCTest
 import UFPStorage
 import UFPCore
 import Dependencies
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 // MARK: - SQLiteStore anyDeletePage/anyUpdatePage 测试
 
@@ -198,43 +198,47 @@ final class DatabaseNotificationNameTests: XCTestCase {
 
     /// 发送 databaseDidSwitch 通知并由监听者正常接收
     func testPostDatabaseDidSwitchNotification() {
+        // 使用独立 NotificationCenter，避免向测试宿主中的全局 Store 观察者误广播触发并发读库崩溃
+        let center = NotificationCenter()
         let received = MutexBox<Bool>(false)
         let expectation = expectation(description: "databaseDidSwitch")
-        let observer = NotificationCenter.default.addObserver(forName: .databaseDidSwitch, object: nil, queue: .main) { _ in
+        let observer = center.addObserver(forName: .databaseDidSwitch, object: nil, queue: .main) { _ in
             received.mutate { $0 = true }
             expectation.fulfill()
         }
-        NotificationCenter.default.post(name: .databaseDidSwitch, object: nil)
+        center.post(name: .databaseDidSwitch, object: nil)
         wait(for: [expectation], timeout: 1.0)
-        NotificationCenter.default.removeObserver(observer)
+        center.removeObserver(observer)
         XCTAssertTrue(received.get(), "应成功接收到 databaseDidSwitch 通知")
     }
 
     /// 发送 databaseIntegrityCheckFailed 通知并由监听者正常接收
     func testPostDatabaseIntegrityCheckFailedNotification() {
+        let center = NotificationCenter()
         let received = MutexBox<Bool>(false)
         let expectation = expectation(description: "databaseIntegrityCheckFailed")
-        let observer = NotificationCenter.default.addObserver(forName: .databaseIntegrityCheckFailed, object: nil, queue: .main) { _ in
+        let observer = center.addObserver(forName: .databaseIntegrityCheckFailed, object: nil, queue: .main) { _ in
             received.mutate { $0 = true }
             expectation.fulfill()
         }
-        NotificationCenter.default.post(name: .databaseIntegrityCheckFailed, object: nil)
+        center.post(name: .databaseIntegrityCheckFailed, object: nil)
         wait(for: [expectation], timeout: 1.0)
-        NotificationCenter.default.removeObserver(observer)
+        center.removeObserver(observer)
         XCTAssertTrue(received.get(), "应成功接收到 databaseIntegrityCheckFailed 通知")
     }
 
     /// 发送 databaseStateDidChange 通知并由监听者正常接收
     func testPostDatabaseStateDidChangeNotification() {
+        let center = NotificationCenter()
         let received = MutexBox<Bool>(false)
         let expectation = expectation(description: "databaseStateDidChange")
-        let observer = NotificationCenter.default.addObserver(forName: .databaseStateDidChange, object: nil, queue: .main) { _ in
+        let observer = center.addObserver(forName: .databaseStateDidChange, object: nil, queue: .main) { _ in
             received.mutate { $0 = true }
             expectation.fulfill()
         }
-        NotificationCenter.default.post(name: .databaseStateDidChange, object: nil)
+        center.post(name: .databaseStateDidChange, object: nil)
         wait(for: [expectation], timeout: 1.0)
-        NotificationCenter.default.removeObserver(observer)
+        center.removeObserver(observer)
         XCTAssertTrue(received.get(), "应成功接收到 databaseStateDidChange 通知")
     }
 }

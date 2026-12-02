@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 @testable import UFPCore
 
 @MainActor
@@ -215,6 +215,25 @@ final class PluginRuntimeTests: XCTestCase {
         XCTAssertEqual(runtime.pluginResourceUsage["usage.track"]?.callCount, 1)
     }
 
+    /// 缺陷 #229 回归：applyPreProcess 严格执行 maxCallsPerWindow 上限（不得 off-by-one 多放行 1 次）
+    func testApplyPreProcess_enforcesExactMaxCallsPerWindowLimit() {
+        let pluginID = "intercept.exact.limit"
+        let plugin = MockInterceptionPlugin(manifest: makeManifest(id: pluginID))
+        plugin.processedContent = "mutated"
+        runtime.loadPlugin(plugin)
+
+        let limit = PluginConstants.Sandbox.maxCallsPerWindow
+        for _ in 0..<limit {
+            let output = runtime.applyPreProcess(to: "original")
+            XCTAssertEqual(output, "mutated")
+        }
+
+        // 第 limit + 1 次必须被流控拦截，返回原文且不再累加 callCount
+        let throttledOutput = runtime.applyPreProcess(to: "original")
+        XCTAssertEqual(throttledOutput, "original", "达到 maxCallsPerWindow 后第 limit+1 次调用必须被限流拦截")
+        XCTAssertEqual(runtime.pluginResourceUsage[pluginID]?.callCount, limit)
+    }
+
     // MARK: - consumeAICallQuota
 
     func testConsumeAICallQuota_allowsCallsWithinWindowLimit() {
@@ -286,6 +305,62 @@ final class PluginRuntimeTests: XCTestCase {
 
     func testCurrentHostVersion_is2_0_0() {
         XCTAssertEqual(runtime.currentHostVersion, "2.0.0")
+    }
+
+    // MARK: - 磁盘清理精确匹配与路径安全（缺陷 #165）
+
+    func testShouldRemovePluginFile_BlocksCollateralDeletionAndPathTraversal() {
+        // 1. 合法精确匹配（完整 ID、去除 officialPrefix 后的短名、规范点号后缀）
+        XCTAssertTrue(PluginRuntime.shouldRemovePluginFile(fileNameWithoutExtension: "toc-generator", pluginID: "com.zhiyu.plugin.toc-generator"))
+        XCTAssertTrue(PluginRuntime.shouldRemovePluginFile(fileNameWithoutExtension: "toc-generator", pluginID: "com.zhiyu.plugin.local.toc-generator"))
+        XCTAssertTrue(PluginRuntime.shouldRemovePluginFile(fileNameWithoutExtension: "com.zhiyu.plugin.toc", pluginID: "com.zhiyu.plugin.toc"))
+
+        // 2. 卸载短 ID 插件绝不能通过子串 contains 误删其他无关插件
+        XCTAssertFalse(PluginRuntime.shouldRemovePluginFile(fileNameWithoutExtension: "toc-generator", pluginID: "com.zhiyu.plugin.toc"))
+        XCTAssertFalse(PluginRuntime.shouldRemovePluginFile(fileNameWithoutExtension: "ai-summarizer", pluginID: "ai"))
+        XCTAssertFalse(PluginRuntime.shouldRemovePluginFile(fileNameWithoutExtension: "auto-toc-pro", pluginID: "toc"))
+
+        // 3. 拦截空文件名与路径穿越 pluginID
+        XCTAssertFalse(PluginRuntime.shouldRemovePluginFile(fileNameWithoutExtension: "", pluginID: "com.zhiyu.plugin.toc"))
+        XCTAssertFalse(PluginRuntime.shouldRemovePluginFile(fileNameWithoutExtension: "evil", pluginID: "../evil"))
+        XCTAssertFalse(PluginRuntime.shouldRemovePluginFile(fileNameWithoutExtension: "a", pluginID: "com.zhiyu.plugin."))
+    }
+
+    // MARK: - 缺陷 #349 回归：卸载/封禁清理限流状态与资源快照、触发限流更新 .throttled 状态
+
+    func testUnloadPlugin_clearsResourceUsageAndThrottleQuotaAndPrivateData() {
+        let pluginID = "com.zhiyu.plugin.unload.cleanup.\(UUID().uuidString)"
+        let plugin = MockInterceptionPlugin(manifest: makeManifest(id: pluginID))
+        plugin.processedContent = "mutated"
+        runtime.loadPlugin(plugin)
+
+        // 消耗满 AI 配额并写入私有数据
+        for _ in 0..<PluginConstants.Sandbox.maxCallsPerWindow {
+            _ = runtime.consumeAICallQuota(pluginID: pluginID)
+        }
+        XCTAssertFalse(runtime.consumeAICallQuota(pluginID: pluginID))
+        registry.savePluginData(pluginID: pluginID, key: "secret", value: "val")
+        XCTAssertEqual(registry.loadPluginData(pluginID: pluginID, key: "secret"), "val")
+
+        runtime.unloadPlugin(id: pluginID)
+
+        XCTAssertNil(runtime.pluginResourceUsage[pluginID], "卸载后应清理 pluginResourceUsage 快照")
+        XCTAssertTrue(runtime.consumeAICallQuota(pluginID: pluginID), "卸载后应取消并清理残留限流计数")
+        XCTAssertNil(registry.loadPluginData(pluginID: pluginID, key: "secret"), "卸载后应清理插件私有数据文件，避免孤儿残留")
+    }
+
+    func testApplyPreProcess_throttledPluginUpdatesStatusToThrottled() {
+        let pluginID = "com.zhiyu.plugin.throttle.status"
+        let plugin = MockInterceptionPlugin(manifest: makeManifest(id: pluginID))
+        plugin.processedContent = "ok"
+        runtime.loadPlugin(plugin)
+
+        for _ in 0..<PluginConstants.Sandbox.maxCallsPerWindow {
+            _ = runtime.applyPreProcess(to: "in")
+        }
+        _ = runtime.applyPreProcess(to: "in")
+
+        XCTAssertEqual(runtime.pluginResourceUsage[pluginID]?.status, .throttled, "触发流控时应将插件状态标记为 .throttled")
     }
 }
 

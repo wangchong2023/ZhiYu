@@ -51,6 +51,7 @@ env/
 # CodeFree 安全审计产物
 .codefree/
 codefree-code-review/
+security-check/
 
 # Temporary log/pid files
 /tmp/*.log
@@ -84,3 +85,16 @@ Config/.env.local
 project.yml
 .exemption_cache/
 sonar-coverage.xml
+
+# 独立的嵌套创新项目（与 ZhiYu 主工程无关，不纳入仓库）
+cip-innovation/
+
+# IDL 契约层生成产物（Phase 0 收缩：契约止于 proto+gen.sh，生成代码不提交）
+# 运行 Tools/contracts/gen.sh 时按需再生成
+Sources/Domain/Contracts/Generated/
+
+# 误提交的编译产物二进制（原为工具构建输出，非项目源码）
+/main
+
+# SPM 本地包构建产物（swift test --package-path 输出，非源码）
+Packages/*/build/

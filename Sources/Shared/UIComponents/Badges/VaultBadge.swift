@@ -20,7 +20,9 @@ import UFPDesignSystem
 struct VaultBadge: View {
     @Environment(VaultService.self) var vaultService
     @Dependency(\.appEnvironment) var platformEnv
-    @Environment(ThemeManager.self) var themeManager
+    @Environment(\.interfaceIdiom) private var idiom
+    @Environment(Router.self) private var router
+    @State private var showsNotebookPicker = false
 
     @Dependency(\.vaultBadgeInteractionPolicy) private var interactionPolicy: any VaultBadgeInteractionPolicyProtocol
 
@@ -39,25 +41,33 @@ struct VaultBadge: View {
     
     @ViewBuilder
     private func adaptiveContainer(currentVault: Vault) -> some View {
-        #if os(watchOS)
-        // watchOS 降级处理：仅显示标签，不支持下拉菜单
-        badgeLabel(currentVault: currentVault)
-        #else
-        // 具有指针/触控能力的设备使用 Menu
-        // UI 测试模式：附加一个透明直通按钮绕过 SwiftUI Menu（XCUITest 对 Menu 交互不可靠）
-        if usesPassthroughButton {
+        if platformEnv.interactionStyle == InteractionStyle.crown {
+            // 旋钮/紧凑设备：仅显示标签，不支持下拉菜单
+            badgeLabel(currentVault: currentVault)
+        } else if idiom == .mac {
             Button {
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                showsNotebookPicker.toggle()
+            } label: {
+                badgeLabel(currentVault: currentVault)
+            }
+            .vaultBadgeStyling(name: currentVault.name)
+            .popover(isPresented: $showsNotebookPicker) {
+                notebookPicker(currentVault: currentVault)
+            }
+        } else if usesPassthroughButton {
+            Button {
+                withAnimation(.appStandard) {
                     vaultService.exitVault()
                 }
             } label: {
                 badgeLabel(currentVault: currentVault)
             }
             .vaultBadgeStyling(name: currentVault.name)
+            .help(L10n.Vault.backToHub)
         } else {
             Menu {
                 Button(action: {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                    withAnimation(.appStandard) {
                         vaultService.exitVault()
                     }
                 }) {
@@ -69,29 +79,79 @@ struct VaultBadge: View {
             }
             .vaultBadgeStyling(name: currentVault.name)
         }
-        #endif
     }
     
+    private func notebookPicker(currentVault: Vault) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
+            Button {
+                showsNotebookPicker = false
+                withAnimation(.appStandard) {
+                    vaultService.exitVault()
+                }
+            } label: {
+                Label(L10n.Vault.backToHub, systemImage: DesignTokens.Icons.backToHub)
+            }
+            .accessibilityIdentifier("vaultBackToHubButton")
+
+            Divider()
+            ViewThatFits(in: .vertical) {
+                notebookRows(currentVault: currentVault)
+                ScrollView {
+                    notebookRows(currentVault: currentVault)
+                }
+            }
+        }
+        .padding(DesignTokens.Spacing.standardPadding)
+        .frame(width: DesignTokens.Spacing.Sidebar.popoverDefaultWidth)
+        .frame(maxHeight: DesignTokens.Spacing.Sidebar.popoverDefaultWidth)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func notebookRows(currentVault: Vault) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
+            ForEach(vaultService.vaults) { notebook in
+                Button {
+                    showsNotebookPicker = false
+                    router.openNotebook(notebook, using: vaultService)
+                } label: {
+                    HStack {
+                        Text(notebook.name)
+                            .lineLimit(1)
+                        Spacer()
+                        if notebook.id == currentVault.id {
+                            Image(systemName: DesignTokens.Icons.check)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .disabled(notebook.id == currentVault.id)
+                .accessibilityIdentifier("vaultChoice_\(notebook.id)")
+            }
+        }
+    }
+
     @ViewBuilder
-    private func badgeLabel(currentVault _: any VaultProtocol) -> some View {
+    private func badgeLabel(currentVault: any VaultProtocol) -> some View {
         HStack(spacing: DesignTokens.Spacing.tiny) {
             Image(systemName: DesignTokens.Icons.booksVerticalFill)
                 .imageScale(.small)
                 .foregroundStyle(.primary)
 
-            Text(vaultService.currentVault?.name ?? L10n.Vault.defaultName)
+            Text(currentVault.name)
                 .font(.system(size: DesignTokens.Typography.bodyFontSize, weight: .bold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
-                .frame(maxWidth: DesignSystem.Gallery.cardMinWidth)
+                .truncationMode(.tail)
 
-            if platformEnv.interactionStyle != InteractionStyle.crown {
+            if idiom == .mac || (platformEnv.interactionStyle != InteractionStyle.crown && !usesPassthroughButton) {
                 Image(systemName: DesignTokens.Icons.chevronUpDown)
                     .imageScale(.small)
                     .foregroundStyle(.primary.opacity(DesignTokens.Opacity.disabled))
             }
         }
+        .frame(maxWidth: idiom == .mac ? nil : DesignSystem.Gallery.cardMinWidth, alignment: .leading)
         .padding(.vertical, DesignTokens.Spacing.tightPadding)
+        .padding(.horizontal, DesignTokens.Spacing.small)
         .foregroundStyle(.primary)
     }
 }

@@ -378,6 +378,7 @@ Agent 决策树（写 SwiftUI 修饰符时）：
 | **文件大小限制** | `audit-code-file-size.py` | CI | 输出超大文件 | Agent 写文件时，超限则按 SRP 拆分 | 按 `srp-file-organization.md` 拆分 | ✅ 已落地 |
 | **MainActor 安全** | `check-code-mainactor-safety.py` | CI | 输出缺失 @MainActor 的 UI 代码 | Agent 写 ViewModel/View 时标注 `@MainActor` | 补充 `@MainActor` | ✅ 已落地 |
 | **绝对路径禁止** | `check-code-absolute-paths.py` | CI + pre-push | 输出硬编码绝对路径 | Agent 用相对路径或 `Bundle.module` | 改为相对路径 | ✅ 已落地 |
+| **存储目录直写禁止** | `check-code-storage-directory.py` | CI + pre-push | 输出绕过统一存储门面的系统目录调用 | Agent 用 `ApplicationStorageLocation.dataDirectory/dataFile/cacheDirectory/temporaryDirectory` | 迁移到统一门面 | ✅ 已落地 |
 | **Unsafe String.Index** | `check-code-unsafe-string-index.py` | CI | 输出不安全的 String.Index 使用 | Agent 用 `String.Index` 时确保在范围内 | 添加范围检查 | ✅ 已落地 |
 | **DI 崩溃风险** | `check-code-di-crash-risk.py` | CI | 输出可能崩溃的 DI 解析 | Agent 用 `resolveOptional` 替代 `resolve` | 将 `resolve` 改为 `resolveOptional ?? fallback` | ✅ 已落地 |
 | **Inject 安全** | `check-code-inject-safety.py --strict` | CI + pre-push | 输出不安全的 @Inject 使用 | Agent 新代码用 `@Dependency` | 改为 `@Dependency` | ✅ 已落地 |

@@ -9,21 +9,27 @@
 
 import XCTest
 import UFPStorage
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class DatabaseSchemaMigratorEdgeTests: XCTestCase {
 
     var dbQueue: DatabaseQueue!
+    var globalDbQueue: DatabaseQueue!
 
     override func setUp() async throws {
         try await super.setUp()
+        // 使用独立内存库直接执行 migrator，避免触发 DatabaseManager.shared.setupInMemory
+        // 广播 .databaseDidSwitch 导致前序测试遗留的全局 Store 观察者跨用例串扰崩溃
         dbQueue = try DatabaseQueue()
-        try DatabaseManager.shared.setupForTesting(with: dbQueue)
+        try DatabaseManager.shared.migrator.migrate(dbQueue)
+        globalDbQueue = try DatabaseQueue()
+        try DatabaseManager.shared.globalMigrator.migrate(globalDbQueue)
     }
 
     override func tearDown() async throws {
         dbQueue = nil
+        globalDbQueue = nil
         try await super.tearDown()
     }
 
@@ -87,7 +93,7 @@ final class DatabaseSchemaMigratorEdgeTests: XCTestCase {
 
     /// 验证：globalMigrator 创建所有预期表。
     func testGlobalMigratorCreatesAllExpectedTables() async throws {
-        let writer = DatabaseManager.shared.globalWriter
+        let writer = globalDbQueue
         guard let unwrappedWriter = writer else {
             XCTFail("globalWriter 不应为 nil")
             return
@@ -113,7 +119,7 @@ final class DatabaseSchemaMigratorEdgeTests: XCTestCase {
 
     /// 验证：globalMigrator 已创建 plugin_records 表（缺陷 #9 已修复）。
     func testGlobalMigratorCreatesPluginRecordsTable_Bug9() async throws {
-        let writer = DatabaseManager.shared.globalWriter
+        let writer = globalDbQueue
         guard let unwrappedWriter = writer else {
             XCTFail("globalWriter 不应为 nil")
             return
@@ -137,7 +143,7 @@ final class DatabaseSchemaMigratorEdgeTests: XCTestCase {
 
     /// 验证：重复运行 globalMigrator 不崩溃（幂等性）。
     func testGlobalMigratorIsIdempotent() async throws {
-        let writer = DatabaseManager.shared.globalWriter
+        let writer = globalDbQueue
         guard let unwrappedWriter = writer else {
             XCTFail("globalWriter 不应为 nil")
             return
@@ -243,5 +249,27 @@ final class DatabaseSchemaMigratorEdgeTests: XCTestCase {
         } catch {
             // 预期抛出约束冲突错误
         }
+    }
+
+    // MARK: - 缺陷 #378 回归：显式更新 pages.updated_at 时触发器不得强制覆写同步时间戳
+
+    func testPagesUpdateTrigger_preservesExplicitUpdatedAtTimestamp() async throws {
+        let explicitTime = "2020-01-01 00:00:00"
+        let initialTime = "2019-01-01 00:00:00"
+        try await dbQueue.write { db in
+            try db.execute(
+                sql: "INSERT INTO pages (id, title, page_type, content, status, confidence, is_pinned, lamport_timestamp, created_at, updated_at) VALUES (X'00112233445566778899AABBCCDDEEFF', 'trigger-test', 'concept', 'v1', 'active', 'medium', 0, 0, ?, ?)",
+                arguments: [initialTime, initialTime]
+            )
+            try db.execute(
+                sql: "UPDATE pages SET content = 'v2', updated_at = ? WHERE title = 'trigger-test'",
+                arguments: [explicitTime]
+            )
+        }
+
+        let storedUpdatedAt = try await dbQueue.read { db in
+            try String.fetchOne(db, sql: "SELECT updated_at FROM pages WHERE title = 'trigger-test'")
+        }
+        XCTAssertEqual(storedUpdatedAt, explicitTime, "显式写入 updated_at（如 LWW 同步）时触发器不得强行覆写为 CURRENT_TIMESTAMP")
     }
 }

@@ -8,7 +8,7 @@
 
 import XCTest
 import UFPCore
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class QueryRerankerDegradationTests: XCTestCase {
@@ -123,5 +123,37 @@ final class QueryRerankerDegradationTests: XCTestCase {
         let reranker = QueryReranker()
         let result = await reranker.expandQuery("")
         XCTAssertEqual(result, [""], "空查询降级应返回含空字符串的数组")
+    }
+
+    // MARK: - 缺陷 #358 回归：空白 API Key 降级、空白查询与 ≤1 候选集快速短路
+
+    func testQueryReranker_whitespaceApiKeyAndBlankQueryOrSingleCandidate_shortCircuitsWithoutNetwork() async throws {
+        // 1. 纯空白 API Key 必须视为未配置
+        config.isEnabled = true
+        config.apiKey = "   \t  "
+        let reranker = QueryReranker()
+        let rewritten = await reranker.rewriteQuery("正常查询")
+        XCTAssertEqual(rewritten, "正常查询", "纯空白 API Key 应降级返回原查询")
+
+        // 2. 已启用且有效 key 时，纯空白查询与 ≤1 条候选集直接短路返回，避免无效消耗远程 Token
+        config.apiKey = "valid-key"
+        config.baseURL = "https://unreachable.invalid/v1"
+        let blankRewrite = await reranker.rewriteQuery("   ")
+        XCTAssertEqual(blankRewrite, "   ")
+
+        let blankExpand = await reranker.expandQuery("\n")
+        XCTAssertEqual(blankExpand, ["\n"])
+
+        let singlePage: [any KnowledgePageRepresentable] = [
+            KnowledgePage(title: "Solo", pageType: .concept, content: "Only one")
+        ]
+        let rerankedPages = try await reranker.rerank(query: "Solo", candidates: singlePage)
+        XCTAssertEqual(rerankedPages.count, 1)
+
+        let singleChunk = [
+            PageChunk(id: "c0", pageID: UUID(), chunkType: .text, content: "only", anchorPath: nil, index: 0)
+        ]
+        let rerankedChunks = await reranker.rerankChunks(query: "only", chunks: singleChunk)
+        XCTAssertEqual(rerankedChunks.count, 1)
     }
 }

@@ -37,13 +37,9 @@ internal struct InterfaceIdiomKey: EnvironmentKey {
         #elseif os(macOS)
         return .mac
         #else
-        #if targetEnvironment(macCatalyst)
-        return .macCatalyst
-        #else
         return runOnMainSync {
             UIDevice.current.userInterfaceIdiom == .pad ? .iPad : .iPhone
         }
-        #endif
         #endif
     }()
 }
@@ -61,11 +57,11 @@ extension EnvironmentValues {
 /// Tab 导航偏好 Trait Key
 ///
 /// - Note: iPad 旋转屏幕时 `horizontalSizeClass` 变化，该值需自动更新。
-///   - iOS/macOS：用 `UITraitBridgedEnvironmentKey` 从 `UITraitCollection` 读取，
-///     仅 iOS 17+ / macOS 14+ 可用（ZhiYu 部署目标满足）。
+///   - iOS：用 `UITraitBridgedEnvironmentKey` 从 `UITraitCollection` 读取（仅 iOS 可用）。
+///   - macOS：原生 macOS 无横竖屏旋转概念，退化为静态 `EnvironmentKey`，默认值 `false`。
 ///   - watchOS：`UITraitBridgedEnvironmentKey` 不可用，且 watch 无横竖屏旋转概念，
 ///     退化为静态 `EnvironmentKey`，默认值 `false`。
-#if os(iOS) || os(macOS)
+#if os(iOS)
 internal struct PrefersTabNavigationKey: UITraitBridgedEnvironmentKey {
     static let defaultValue: Bool = false
 
@@ -100,11 +96,8 @@ extension EnvironmentValues {
 /// - Note: 硬件触控能力在 App 运行期间不会变化，故用静态 `defaultValue`。
 internal struct SupportsTouchKey: EnvironmentKey {
     static let defaultValue: Bool = {
-        #if os(iOS) || os(watchOS)
-        return true
-        #else
-        return false
-        #endif
+        let idiom = InterfaceIdiomKey.defaultValue
+        return idiom != .mac && idiom != .macCatalyst
     }()
 }
 
@@ -122,13 +115,7 @@ extension EnvironmentValues {
 ///
 /// - Note: 平台 API 能力在 App 运行期间不会变化，故用静态 `defaultValue`。
 internal struct SupportsFullScreenImmersiveKey: EnvironmentKey {
-    static let defaultValue: Bool = {
-        #if os(iOS) || os(macOS)
-        return true
-        #else
-        return false
-        #endif
-    }()
+    static let defaultValue: Bool = InterfaceIdiomKey.defaultValue != .watch
 }
 
 extension EnvironmentValues {

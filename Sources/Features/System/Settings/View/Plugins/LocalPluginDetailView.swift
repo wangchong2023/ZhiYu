@@ -19,9 +19,10 @@ struct LocalPluginDetailView: View {
     let manifest: PluginManifest
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.interfaceIdiom) private var idiom
     @Dependency(\.pluginRegistry) var registry
     @State private var showUninstallConfirm = false
-    @State private var localIcon: UIImage?
+    @State private var localIcon: AppImage?
     @State private var localReadme: String?
 
     private var isInstalled: Bool {
@@ -41,7 +42,7 @@ struct LocalPluginDetailView: View {
                 HStack(spacing: DesignTokens.Spacing.wide) {
                     // 优先显示本地 icon.png，fallback SF Symbol
                     if let image = localIcon {
-                        Image(uiImage: image)
+                        Image(appImage: image)
                             .pluginLocalIconBase()
                             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.largeRadius))
                     } else {
@@ -69,16 +70,21 @@ struct LocalPluginDetailView: View {
                 }
 
                 // MARK: - 操作
-                Button(role: .destructive, action: {
-                    registry.unloadPlugin(id: manifest.id)
-                    dismiss()
-                }) {
-                    Label(L10n.Plugin.Action.uninstall, systemImage: DesignTokens.Icons.delete)
-                        .font(.headline).frame(maxWidth: .infinity)
-                        .padding(.vertical, DesignTokens.Spacing.small)
+                HStack {
+                    if idiom == .mac { Spacer() }
+                    Button(role: .destructive, action: {
+                        registry.unloadPlugin(id: manifest.id)
+                        dismiss()
+                    }) {
+                        Label(L10n.Plugin.Action.uninstall, systemImage: DesignTokens.Icons.delete)
+                            .font(idiom == .mac ? .subheadline.weight(.semibold) : .headline)
+                            .frame(maxWidth: idiom == .mac ? nil : .infinity)
+                            .padding(.horizontal, idiom == .mac ? DesignTokens.Spacing.standardPadding : 0)
+                            .padding(.vertical, DesignTokens.Spacing.small)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.theme.red)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.theme.red)
 
                 Divider()
 
@@ -117,7 +123,7 @@ struct LocalPluginDetailView: View {
         }
         .background(PageBackgroundView(accentColor: .appAccent))
         .task {
-            if let url = registry.iconURL(for: manifest.id), let data = try? Data(contentsOf: url) { localIcon = UIImage(data: data) }
+            if let url = registry.iconURL(for: manifest.id), let data = try? Data(contentsOf: url) { localIcon = AppImage(data: data) }
             localReadme = registry.localizedReadme(for: manifest.id)
         }
         .navigationTitle(manifest.name)

@@ -96,6 +96,10 @@ struct LintIssueRow: View {
 
     private func fetchAISuggestion() {
         guard !isAnalyzing else { return }
+        guard store.llmService.isReady else {
+            aiSuggestion = L10n.AI.LLM.Error.notConfigured
+            return
+        }
         isAnalyzing = true
 
         Task {

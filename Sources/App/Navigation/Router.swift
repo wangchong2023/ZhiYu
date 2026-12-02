@@ -200,9 +200,8 @@ final class Router: TestStateResettable {
             case .search:
                 // 搜索现在被合并到知识库 Tab
                 selectedTab = .knowledge
-            case .pageList, .dashboard, .lint, .tagCloud, .taskCenter, .weeklyReport, .log, .collab, .pluginMarket:
+            case .pageList, .dashboard, .lint, .healthCheck, .tagCloud, .taskCenter, .weeklyReport, .log, .collab, .pluginMarket, .sources:
                 selectedTab = .knowledge
-            default: break
             }
         case .filteredIndex:
             selectedTab = .knowledge
@@ -260,15 +259,24 @@ final class Router: TestStateResettable {
     /// 是否正在显示人工智能参数设置面板
     var isShowingAISettingsSheet: Bool = false
     
+    /// 是否正在显示命令面板（CommandPalette，⌘P/⌘K 触发）
+    var showCommandPalette: Bool = false
+    
     /// 触发全局语言刷新
     func triggerLanguageRefresh() {
         languageForceUpdate.toggle()
     }
     
-    /// 关闭当前显示的 sheet (通过单例路由协调)
+    /// 关闭当前显示的全部弹窗与命令面板 (通过单例路由协调)
     func dismissSheet() {
         isShowingSettingsSheet = false
         isShowingAISettingsSheet = false
+        isShowingProfileMenu = false
+        isShowingProfileSheet = false
+        isShowingPlanSheet = false
+        isShowingPluginsSheet = false
+        isShowingAboutSheet = false
+        showCommandPalette = false
     }
 
     /// 仅用于预览和测试的公开初始化器
@@ -319,6 +327,7 @@ final class Router: TestStateResettable {
             isShowingPluginsSheet = false
             isShowingAboutSheet = false
             isShowingAISettingsSheet = false
+            showCommandPalette = false
         }
     }
     
@@ -346,6 +355,13 @@ final class Router: TestStateResettable {
         path = NavigationPath()
     }
     
+    /// 打开笔记本前先清空旧笔记本的侧栏选择与详情路径。
+    func openNotebook(_ notebook: Vault, using vaultService: any VaultServiceProtocol) {
+        sidebarSelection = nil
+        selectedTab = .knowledge
+        vaultService.selectVault(notebook)
+    }
+
     /// 返回上一级
     func pop() {
         if !path.isEmpty {

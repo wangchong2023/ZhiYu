@@ -208,8 +208,7 @@ public actor SQLiteStore: AnyPageStoreCapabilities {
         }
         
         // 3. 级联遍历扫描沙盒目录，累加其他非激活状态笔记本专属库大小
-        // swiftlint:disable:next force_unwrapping
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let appSupport = ApplicationStorageLocation.applicationSupport
         let vaultsDir = appSupport.appendingPathComponent(AppConstants.Storage.vaultsDirectoryName)
         
         if let fileURLs = try? FileManager.default.contentsOfDirectory(at: vaultsDir, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) {
@@ -259,14 +258,14 @@ public actor SQLiteStore: AnyPageStoreCapabilities {
         calculateDualDirStorageSize(subdir: StorageConstants.Subdirectory.plugins, appSupport: appSupport)
     }
 
-    /// 计算 documentDirectory 与 applicationSupportDirectory 下指定子目录的总大小。
+    /// 计算旧版 Documents 与 applicationSupportDirectory 下指定子目录的总大小。
     /// 消除 calculateLocalModelsStorageSize 与 calculatePluginsStorageSize 的结构重复。
     private func calculateDualDirStorageSize(subdir: String, appSupport: URL) -> Int64 {
-        let docDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        // 同时统计新存储根与旧版 Documents 遗留目录，避免迁移期间的占用统计缺口
         let dirs = [
-            docDir?.appendingPathComponent(subdir),
+            ApplicationStorageLocation.legacyDocumentsRoot.appendingPathComponent(subdir),
             appSupport.appendingPathComponent(subdir)
-        ].compactMap { $0 }
+        ]
         return dirs.reduce(0) { $0 + folderSize(at: $1) }
     }
 

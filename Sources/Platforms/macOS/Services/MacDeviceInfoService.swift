@@ -11,9 +11,12 @@
 #if os(macOS)
 import AppKit
 import Foundation
+import Dependencies
 
 /// macOS 设备信息服务
-final class MacDeviceInfoService: DeviceInfoProtocol, Sendable {
+struct MacDeviceInfoService: DeviceInfoProtocol, Sendable {
+    @Dependency(\.keyStore) private var keyStore: (any KeyStoreProtocol)?
+
     var systemVersion: String {
         let osv = ProcessInfo.processInfo.operatingSystemVersion
         return "\(osv.majorVersion).\(osv.minorVersion).\(osv.patchVersion)"
@@ -25,6 +28,16 @@ final class MacDeviceInfoService: DeviceInfoProtocol, Sendable {
 
     var deviceName: String {
         Host.current().localizedName ?? "Mac"
+    }
+
+    var deviceId: String {
+        let key = "com.zhiyu.mac.deviceId"
+        if let existing = keyStore?.string(forKey: key), !existing.isEmpty {
+            return existing
+        }
+        let newID = UUID().uuidString
+        keyStore?.set(newID, forKey: key)
+        return newID
     }
 
     var screenHeight: CGFloat {

@@ -10,6 +10,7 @@
 //
 
 import Foundation
+import ZhiYuDomain
 import UFPCore
 import Combine
 import Dependencies
@@ -103,7 +104,7 @@ final class ChatRunner: LLMChatServiceProtocol {
     
     /// 执行核心 RAG (检索增强生成) 问答
     func chat(query: String, history: [ChatMessageDTO], pages: [any KnowledgePageRepresentable]) async throws -> ChatMessageDTO {
-        guard configManager.isEnabled, let chatService = self.chatService else { throw LLMError.notConfigured }
+        guard configManager.isReady, let chatService = self.chatService else { throw LLMError.notConfigured }
         let sanitizedQuery = PromptSanitizer.shared.sanitize(query)
 
         // 1. 在 UI 层启动任务中心异步进度条
@@ -145,7 +146,7 @@ final class ChatRunner: LLMChatServiceProtocol {
     func chatStream(query: String, history: [ChatMessageDTO], pages: [any KnowledgePageRepresentable]) -> AsyncThrowingStream<String, Error> {
         return AsyncThrowingStream { continuation in
             Task { @MainActor in
-                guard configManager.isEnabled, let chatService = self.chatService else {
+                guard configManager.isReady, let chatService = self.chatService else {
                     continuation.finish(throwing: LLMError.notConfigured)
                     return
                 }

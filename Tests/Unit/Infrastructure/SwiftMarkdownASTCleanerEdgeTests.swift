@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class SwiftMarkdownASTCleanerEdgeTests: XCTestCase {
 
@@ -79,10 +79,11 @@ final class SwiftMarkdownASTCleanerEdgeTests: XCTestCase {
 
     // MARK: - 组合场景
 
-    func testCleanAST_unclosedCodeAndBold_bothFixed() {
+    /// 缺陷 #196 回归：未闭合代码块内的 `**` 属于代码内容，不得被误判为未闭合粗体
+    func testCleanAST_unclosedCodeWithBoldInside_onlyFenceFixed() {
         let markdown = "```swift\n**未闭合"
         let cleaned = SwiftMarkdownASTCleaner.cleanAST(markdown)
-        XCTAssertTrue(cleaned.hasSuffix("**"))
-        XCTAssertTrue(cleaned.contains("```"))
+        XCTAssertGreaterThanOrEqual(cleaned.components(separatedBy: "```").count - 1, 2, "未闭合代码块应补全围栏")
+        XCTAssertFalse(cleaned.hasSuffix("**"), "代码块内的 ** 不应被误判为未闭合粗体")
     }
 }

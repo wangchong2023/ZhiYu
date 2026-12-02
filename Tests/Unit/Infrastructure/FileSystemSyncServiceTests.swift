@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class FileSystemSyncServiceTests: XCTestCase {
 
@@ -157,5 +157,80 @@ final class FileSystemSyncServiceTests: XCTestCase {
         XCTAssertTrue(content.contains("type: entity"), "应包含 type 字段")
         XCTAssertTrue(content.contains("tags: t1, t2"), "应包含 tags 字段")
         XCTAssertTrue(content.contains("updated:"), "应包含 updated 字段")
+    }
+
+    // MARK: - 缺陷 #114 回归：路径穿越与 YAML 换行注入防护
+
+    func testExportToMarkdown_traversalAndMultilineTitleSanitizedSafely() throws {
+        XCTAssertEqual(FileSystemSyncService.sanitizeFilename(".."), "untitled")
+        XCTAssertEqual(FileSystemSyncService.sanitizeFilename("///..."), "untitled")
+        XCTAssertFalse(FileSystemSyncService.sanitizeFilename("../../secret\\file").contains(".."))
+        XCTAssertFalse(FileSystemSyncService.sanitizeFilename("../../secret\\file").contains("\\"))
+        XCTAssertFalse(FileSystemSyncService.sanitizeYAMLTitle("Line1\n---\nInjected").contains("\n"))
+
+        let page = KnowledgePage(title: "../evil\n---", pageType: .concept, content: "safe body")
+        let service = FileSystemSyncService()
+        try service.exportToMarkdown(pages: [page], destinationURL: tempRoot)
+
+        let conceptsDir = tempRoot.appendingPathComponent("concepts")
+        let files = try FileManager.default.contentsOfDirectory(atPath: conceptsDir.path)
+        XCTAssertEqual(files.count, 1, "文件必须严格写入 concepts 目录内不得穿越")
+    }
+
+    // MARK: - 缺陷 #192 回归：同名/清洗后冲突页面自动去重不互相覆盖 & 标签换行清洗
+
+    func testExportToMarkdown_collidingTitles_disambiguatedWithoutOverwrite() throws {
+        let pages = [
+            KnowledgePage(title: "A/B", pageType: .concept, content: "第一篇内容", tags: ["正常", "折行\n注入"]),
+            KnowledgePage(title: "A:B", pageType: .concept, content: "第二篇内容"),
+            KnowledgePage(title: "a-b", pageType: .concept, content: "第三篇大小写冲突内容")
+        ]
+        let service = FileSystemSyncService()
+        try service.exportToMarkdown(pages: pages, destinationURL: tempRoot)
+
+        let conceptsDir = tempRoot.appendingPathComponent("concepts")
+        let files = try FileManager.default.contentsOfDirectory(atPath: conceptsDir.path).sorted()
+        XCTAssertEqual(files.count, 3, "同名、清洗冲突及大小写冲突页面必须全部保留，不得互相覆盖")
+
+        let allContents = try files.map { fileName in
+            try String(contentsOf: conceptsDir.appendingPathComponent(fileName), encoding: .utf8)
+        }
+        XCTAssertTrue(allContents.contains { $0.contains("第一篇内容") })
+        XCTAssertTrue(allContents.contains { $0.contains("第二篇内容") })
+        XCTAssertTrue(allContents.contains { $0.contains("第三篇大小写冲突内容") })
+        XCTAssertTrue(allContents.contains { $0.contains("tags: 正常, 折行 注入") }, "标签中的换行符应被清洗为空格")
+    }
+
+    // MARK: - 缺陷 #244 回归：空字节/跨平台保留字符清洗、YAML 特殊标题引号转义与 ISO-8601 时间戳
+
+    func testSanitizeFilename_stripsNullByteControlAndReservedChars() {
+        let cleaned = FileSystemSyncService.sanitizeFilename("doc\0name*?\"<>|end")
+        XCTAssertFalse(cleaned.contains("\0"))
+        XCTAssertFalse(cleaned.contains("*"))
+        XCTAssertFalse(cleaned.contains("?"))
+        XCTAssertFalse(cleaned.contains("<"))
+        XCTAssertFalse(cleaned.contains(">"))
+        XCTAssertFalse(cleaned.contains("|"))
+        XCTAssertFalse(cleaned.contains("\""))
+    }
+
+    func testExportToMarkdown_yamlSpecialTitleQuotedAndISO8601UpdatedDate() throws {
+        let page = KnowledgePage(
+            title: "Swift 6: 并发 #1",
+            pageType: .concept,
+            content: "正文"
+        )
+        let service = FileSystemSyncService()
+        try service.exportToMarkdown(pages: [page], destinationURL: tempRoot)
+
+        let conceptsDir = tempRoot.appendingPathComponent("concepts")
+        let files = try FileManager.default.contentsOfDirectory(atPath: conceptsDir.path)
+        let file = conceptsDir.appendingPathComponent(try XCTUnwrap(files.first))
+        let content = try String(contentsOf: file, encoding: .utf8)
+
+        XCTAssertTrue(content.contains("title: \"Swift 6: 并发 #1\""), "含冒号或井号的标题应自动双引号转义包裹，got: \(content)")
+        let updatedLine = try XCTUnwrap(content.components(separatedBy: .newlines).first { $0.hasPrefix("updated: ") })
+        let isoString = String(updatedLine.dropFirst("updated: ".count))
+        XCTAssertNotNil(ISO8601DateFormatter().date(from: isoString), "updated 字段应输出标准确定性 ISO-8601 格式，got: \(isoString)")
     }
 }

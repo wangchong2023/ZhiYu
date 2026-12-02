@@ -55,62 +55,100 @@ class SecurityManager: @unchecked Sendable {
     }
 
     // MARK: - 辅助方法
-    
+
+    /// 密钥解析结果
+    internal struct ResolvedKeyMaterial: Sendable, Equatable {
+        let value: String
+        /// 是否允许缓存到内存（仅在确认 Keychain 成功读取或成功持久化时才允许缓存）
+        let shouldCache: Bool
+    }
+
+    /// 统一获取或生成安全密钥的核心纯逻辑 (@SR-02)
+    /// Keychain 读取抛出异常（如锁屏 `errSecInteractionNotAllowed`）时必须向上抛出并阻断调用方，
+    /// 严禁生成临时密钥继续执行，否则会导致用户已加密数据永久不可解密。
+    internal static func resolveKeyMaterial(
+        forKey key: String,
+        errorMessage: String,
+        retrieve: (String) throws -> String?,
+        store: (String, String) throws -> Void,
+        generator: () -> String
+    ) throws -> ResolvedKeyMaterial {
+        // 1. 优先从 Keychain 读取；区分「不存在 (nil)」与「访问异常 (throw)」
+        do {
+            if let existing = try retrieve(key) {
+                return ResolvedKeyMaterial(value: existing, shouldCache: true)
+            }
+        } catch {
+            // 锁屏/临时权限异常：记录后向上抛出，等待设备解锁后重试恢复真实密钥
+            SecurityLogHelper.logError(
+                target: CoreConstants.SecurityLogTarget.securityManager,
+                details: errorMessage
+            )
+            throw error
+        }
+
+        // 2. 确认 Keychain 中确实不存在该密钥后，再生成新密钥并持久化
+        let newValue = generator()
+        do {
+            try store(key, newValue)
+            return ResolvedKeyMaterial(value: newValue, shouldCache: true)
+        } catch {
+            // 持久化失败：记录后向上抛出，禁止使用未持久化的密钥继续执行
+            SecurityLogHelper.logError(
+                target: CoreConstants.SecurityLogTarget.securityManager,
+                details: errorMessage
+            )
+            throw error
+        }
+    }
+
+    /// 恒定时间字符串字节比对，防御 HMAC 签名校验时序侧信道攻击
+    internal static func constantTimeEquals(_ lhs: String, _ rhs: String) -> Bool {
+        let lhsBytes = Array(lhs.utf8)
+        let rhsBytes = Array(rhs.utf8)
+        guard lhsBytes.count == rhsBytes.count else { return false }
+        var diff: UInt8 = 0
+        for (a, b) in zip(lhsBytes, rhsBytes) {
+            diff |= a ^ b
+        }
+        return diff == 0
+    }
+
     /// 统一获取或生成安全密钥的核心逻辑 (@SR-02)
-    /// 支持：Keychain 优先 -> Debug 模式下的 UserDefaults 兜底 -> 自动生成 -> 持久化
+    /// 支持：Keychain 优先 -> 仅在确实不存在时生成 -> 安全持久化
     private func getOrGenerateKey(
         forKey key: String,
         errorMessage: String,
         generator: () -> String
-    ) -> String {
-        // 1. 优先从 Keychain 读取
-        if let existing = try? KeychainService.shared.retrieve(key: key) {
-            return existing
-        }
-        
-        #if DEBUG && !os(watchOS)
-        // 2. DEBUG 模式下，尝试从 KeyStore 兜底 (用于模拟器环境)
-        if let fallback = runOnMainSync({ keyStore?.string(forKey: key) }) {
-            return fallback
-        }
-        #endif
-        
-        // 3. 生成新密钥
-        let newValue = generator()
-        
-        // 4. 持久化
-        do {
-            try KeychainService.shared.store(key: key, value: newValue)
-            return newValue
-        } catch {
-            #if DEBUG && !os(watchOS)
-            runOnMainSync { keyStore?.set(newValue, forKey: key) }
-            return newValue
-            #else
-            // 生产环境下安全存储故障：记录严重错误并返回内存中的临时密钥，
-            // 避免 fatalError 导致白屏崩溃，但此密钥不会持久化（重启后丢失）。
-            assertionFailure(" [SecurityManager] \(errorMessage)")
-            return newValue
-            #endif
-        }
+    ) throws -> ResolvedKeyMaterial {
+        try Self.resolveKeyMaterial(
+            forKey: key,
+            errorMessage: errorMessage,
+            retrieve: { try KeychainService.shared.retrieve(key: $0) },
+            store: { try KeychainService.shared.store(key: $0, value: $1) },
+            generator: generator
+        )
     }
 
     // MARK: - 物理加密 (SQLCipher)
     
     /// 获取或生成数据库物理加密所用的密钥
-    func getDatabasePassphrase() -> String {
+    /// - Throws: Keychain 访问或持久化失败时抛出，调用方必须阻断数据库打开，禁止降级使用临时密钥
+    func getDatabasePassphrase() throws -> String {
         if let cached = cachedPassphrase {
             return cached
         }
         
-        let passphrase = getOrGenerateKey(
+        let resolved = try getOrGenerateKey(
             forKey: dbPassphraseKey,
             errorMessage: L10n.Security.keychainDatabasePassphraseError,
-            generator: { UUID().uuidString + "-" + Data(UUID().uuidString.utf8).base64EncodedString() }
+            generator: { UUID().uuidString + SystemConstants.Character.dash + Data(UUID().uuidString.utf8).base64EncodedString() }
         )
         
-        cachedPassphrase = passphrase
-        return passphrase
+        if resolved.shouldCache {
+            cachedPassphrase = resolved.value
+        }
+        return resolved.value
     }
 
     // MARK: - 内容级加密 (AES-GCM)
@@ -119,31 +157,33 @@ class SecurityManager: @unchecked Sendable {
     /// - Parameter text: text
     /// - Returns: 字符串
     func encrypt(_ text: String) throws -> String {
-        return try AESGCMCryptoHelper.encrypt(text, using: contentEncryptionKey)
+        return try AESGCMCryptoHelper.encrypt(text, using: try contentEncryptionKey)
     }
 
     /// 解密
     /// - Parameter base64Combined: base64Combined
     /// - Returns: 字符串
     func decrypt(_ base64Combined: String) throws -> String {
-        return try AESGCMCryptoHelper.decrypt(base64Combined, using: contentEncryptionKey)
+        return try AESGCMCryptoHelper.decrypt(base64Combined, using: try contentEncryptionKey)
     }
 
     /// 内容级加密对称密钥（基于数据库口令派生）
     private var contentEncryptionKey: SymmetricKey {
-        SymmetricKey(data: SHA256.hash(data: Data(getDatabasePassphrase().utf8)))
+        get throws {
+            SymmetricKey(data: SHA256.hash(data: Data(try getDatabasePassphrase().utf8)))
+        }
     }
 
     // MARK: - 完整性校验 (HMAC)
 
     @MainActor
-    private func getSalt() async -> String {
-        return getOrGenerateKey(
+    private func getSalt() async throws -> String {
+        return try getOrGenerateKey(
             forKey: saltKey,
             errorMessage: L10n.Security.keychainHMACSaltError,
             generator: {
                 let legacySalt = AppConstants.Keys.Storage.defaultLegacySalt
-                let newSalt = UUID().uuidString + "-" + UUID().uuidString
+                let newSalt = UUID().uuidString + SystemConstants.Character.dash + UUID().uuidString
                 
                 var hasSignatures = keyStore?.dictionaryRepresentation().keys.contains { $0.hasPrefix(signatureKeyPrefix) } ?? false
                 
@@ -156,14 +196,14 @@ class SecurityManager: @unchecked Sendable {
                 
                 return hasSignatures ? legacySalt : newSalt
             }
-        )
+        ).value
     }
 
     /// 计算HMAC
     /// - Returns: 字符串
     func calculateHMAC(for fileURL: URL) async throws -> String {
         let fileData = try Data(contentsOf: fileURL, options: .mappedIfSafe)
-        let currentSalt = await getSalt()
+        let currentSalt = try await getSalt()
         guard let saltData = currentSalt.data(using: .utf8) else {
             throw SecurityError.invalidSalt
         }
@@ -176,25 +216,28 @@ class SecurityManager: @unchecked Sendable {
     /// - Parameter signature: signature
     @MainActor
     func saveSignature(_ signature: String, forFilePath filePath: String) async {
-        let currentSalt = await getSalt()
+        let currentSalt: String
+        do {
+            currentSalt = try await getSalt()
+        } catch {
+            SecurityLogHelper.logError(
+                target: CoreConstants.SecurityLogTarget.securityManager,
+                details: "\(CoreConstants.SecurityLogDetails.criticalFailed) to resolve HMAC salt: \(error.localizedDescription)"
+            )
+            return
+        }
         do {
             guard let repo = signatureRepository else {
-                throw AppError.security(L10n.Security.signatureRepositoryNotRegistered, code: 404)
+                throw AppError.security(L10n.Security.signatureRepositoryNotRegistered, code: SystemConstants.HTTPStatusCode.notFound)
             }
             try await repo.saveSignature(signature, forFilePath: filePath, salt: currentSalt)
         } catch {
-            #if DEBUG
-            // 仅在 DEBUG 下允许降级到 KeyStore，用于模拟器未签名环境
-            Logger.shared.debug(" [SecurityManager] HMAC fallback to KeyStore: \(error.localizedDescription)")
-            let fileName = URL(fileURLWithPath: filePath).lastPathComponent
-            keyStore?.set(signature, forKey: signatureKeyPrefix + fileName)
-            #else
             // 生产环境：签名持久化失败属于严重安全错误，不允许明文降级
             SecurityLogHelper.logError(
                 target: CoreConstants.SecurityLogTarget.securityManager,
                 details: "\(CoreConstants.SecurityLogDetails.criticalFailed) to persist HMAC signature securely: \(error.localizedDescription)"
             )
-            #endif
+
         }
     }
     
@@ -218,26 +261,18 @@ class SecurityManager: @unchecked Sendable {
         }
         
         // VULN-004 修复：无签名时 fail-closed（返回 false），而非 fail-open（返回 true）
-        // 审查修复 LOW-4: DEBUG 放行仅限模拟器，避免 DEBUG 构建在真机上放行
         guard let expectedSig = finalStoredSig else {
-            #if DEBUG && targetEnvironment(simulator)
-            guard FileManager.default.fileExists(atPath: fileURL.path) else {
-                return false
-            }
-            Logger.shared.debug("[SecurityManager] 无签名记录，模拟器 DEBUG 模式下放行: \(fileURL.lastPathComponent)")
-            return true
-            #else
             SecurityLogHelper.logError(
                 target: CoreConstants.SecurityLogTarget.securityManager,
                 details: "Integrity check failed: no signature on file: \(fileURL.lastPathComponent)"
             )
             return false
-            #endif
+
         }
         
         do {
             let currentSig = try await calculateHMAC(for: fileURL)
-            return currentSig == expectedSig
+            return Self.constantTimeEquals(currentSig, expectedSig)
         } catch {
             return false
         }
@@ -253,21 +288,6 @@ class SecurityManager: @unchecked Sendable {
                 target: CoreConstants.SecurityLogTarget.securityManager,
                 details: "\(CoreConstants.SecurityLogDetails.failedTo) update signature: \(error.localizedDescription)"
             )
-        }
-    }
-}
-
-// MARK: - 错误定义
-enum SecurityError: LocalizedError {
-    case invalidSalt
-    case encodingFailed
-    case decodingFailed
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidSalt: return "Failed to derive key from salt: invalid encoding"
-        case .encodingFailed: return "Data encoding failed"
-        case .decodingFailed: return "Data decoding failed"
         }
     }
 }

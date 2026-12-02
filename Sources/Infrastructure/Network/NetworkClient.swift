@@ -102,8 +102,9 @@ public actor NetworkClient {
         mimeType: String,
         requiresAuth: Bool = true
     ) async throws -> String {
-        // Bug #40 修复：校验 fileName 不含 CRLF，防止 HTTP header 注入
-        guard !fileName.contains("\r") && !fileName.contains("\n") else {
+        // Bug #40 / #143 修复：同时校验 fileName 不含 CRLF/双引号，且 mimeType 不含 CRLF，防止 multipart header 注入
+        guard Self.isSafeMultipartHeaderValue(fileName, allowQuotes: false),
+              Self.isSafeMultipartHeaderValue(mimeType, allowQuotes: false) else {
             throw NetworkError.invalidFileName
         }
         let url = try makeBackendURL(path: path)
@@ -121,17 +122,13 @@ public actor NetworkClient {
         applyDeviceHeaders(to: &request)
         applyBearerToken(to: &request, requiresAuth: requiresAuth)
 
-        // 构造 multipart body
+        // 构造 multipart body（使用 Data(...utf8) 避免强制解包）
         var body = Data()
-        // swiftlint:disable:next force_unwrapping
-        body.append(("--\(boundary)" + crlf).data(using: .utf8)!)
-        // swiftlint:disable:next force_unwrapping
-        body.append(("Content-Disposition: form-data; name=\"\(AppConstants.Network.multipartFieldName)\"; filename=\"\(fileName)\"" + crlf).data(using: .utf8)!)
-        // swiftlint:disable:next force_unwrapping
-        body.append(("Content-Type: \(mimeType)" + crlf + crlf).data(using: .utf8)!)
+        body.append(Data(("--\(boundary)" + crlf).utf8))
+        body.append(Data(("Content-Disposition: form-data; name=\"\(AppConstants.Network.multipartFieldName)\"; filename=\"\(fileName)\"" + crlf).utf8))
+        body.append(Data(("Content-Type: \(mimeType)" + crlf + crlf).utf8))
         body.append(fileData)
-        // swiftlint:disable:next force_unwrapping
-        body.append((crlf + "--\(boundary)--" + crlf).data(using: .utf8)!)
+        body.append(Data((crlf + "--\(boundary)--" + crlf).utf8))
         request.httpBody = body
 
         let (data, response) = try await activeSession.data(for: request)
@@ -180,18 +177,42 @@ public actor NetworkClient {
         }
     }
 
-    /// 构造后端基础 URL：拼接 `AppConfig.backendBaseURL + path`，失败抛 `NetworkError.invalidURL`
-    private func makeBackendURL(path: String) throws -> URL {
-        guard let url = URL(string: AppConfig.backendBaseURL + path) else {
+    /// 构造同源后端 URL：强制 path 以单 `/` 开头且拼接后 scheme/host/port 与基址严格一致，
+    /// 彻底防御 `@evil.com`、`//evil.com` 等 URL 权威段劫持导致的 Bearer Token 外泄。
+    internal static func buildSafeBackendURL(baseURLString: String, path: String) throws -> URL {
+        guard let baseURL = URL(string: baseURLString),
+              let baseScheme = baseURL.scheme?.lowercased(),
+              let baseHost = baseURL.host?.lowercased(),
+              !baseHost.isEmpty,
+              path.hasPrefix(SystemConstants.Character.slash),
+              !path.hasPrefix(SystemConstants.Character.slash + SystemConstants.Character.slash),
+              let url = URL(string: baseURLString + path),
+              url.scheme?.lowercased() == baseScheme,
+              url.host?.lowercased() == baseHost,
+              url.port == baseURL.port else {
             throw NetworkError.invalidURL
         }
         return url
     }
 
-    /// 为 URLRequest 注入 Bearer Token（仅在 requiresAuth=true 且 Keychain 存在 token 时注入）
+    /// 清洗 Bearer Token：剥离换行与控制字符并裁剪空白，空串返回 nil 防止畸形 Authorization 头
+    internal static func sanitizedBearerToken(_ raw: String) -> String? {
+        let disallowed = CharacterSet.controlCharacters.union(.newlines)
+        let cleaned = String(String.UnicodeScalarView(raw.unicodeScalars.filter { !disallowed.contains($0) }))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? nil : cleaned
+    }
+
+    /// 构造后端基础 URL：拼接 `AppConfig.backendBaseURL + path`，失败抛 `NetworkError.invalidURL`
+    private func makeBackendURL(path: String) throws -> URL {
+        try Self.buildSafeBackendURL(baseURLString: AppConfig.backendBaseURL, path: path)
+    }
+
+    /// 为 URLRequest 注入 Bearer Token（仅在 requiresAuth=true 且 Keychain 存在有效 token 时注入）
     private func applyBearerToken(to request: inout URLRequest, requiresAuth: Bool) {
         guard requiresAuth,
-              let token = try? KeychainService.shared.retrieve(key: AppConstants.Network.jwtTokenKey) else {
+              let rawToken = try? KeychainService.shared.retrieve(key: AppConstants.Network.jwtTokenKey),
+              let token = Self.sanitizedBearerToken(rawToken) else {
             return
         }
         request.addValue(
@@ -268,11 +289,13 @@ public actor NetworkClient {
                 self.refreshTask = nil
             }
             
-            // 拿到长效 Refresh Token
-            guard let refreshToken = try? KeychainService.shared.retrieve(key: AppConstants.Network.refreshTokenKey) else {
+            // 拿到长效 Refresh Token（拦截空串与纯空白，防止发无效刷新请求）
+            guard let rawRefreshToken = try? KeychainService.shared.retrieve(key: AppConstants.Network.refreshTokenKey),
+                  !rawRefreshToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 NotificationCenter.default.post(name: .userAuthExpired, object: nil)
                 return .failure(NetworkError.missingRefreshToken)
             }
+            let refreshToken = rawRefreshToken
             
             // 发起刷新请求
             let req = RefreshRequest(refreshToken: refreshToken)
@@ -287,7 +310,14 @@ public actor NetworkClient {
             
             do {
                 request.httpBody = try encoder.encode(req)
-                let (data, _) = try await activeSession.data(for: request)
+                let (data, urlResponse) = try await activeSession.data(for: request)
+                guard let httpResponse = urlResponse as? HTTPURLResponse else {
+                    return .failure(NetworkError.invalidHTTPResponse)
+                }
+                // 5xx 服务端抖动/网关超时不得误删本地令牌或踢用户下线，交由调用方重试
+                if httpResponse.statusCode >= SystemConstants.HTTPStatusCode.internalServerError {
+                    return .failure(NetworkError.serverError(httpResponse.statusCode, "\(MultipartValidationConstants.httpStatusPrefix)\(httpResponse.statusCode)"))
+                }
                 let response = try decoder.decode(ApiResponse<LoginResponse>.self, from: data)
                 
                 if response.isSuccess, let loginData = response.data {
@@ -312,10 +342,26 @@ public actor NetworkClient {
         }
         refreshTask = task
         
-        // 等待刷新完成并重试原请求
-// swiftlint:disable:next force_unwrapping
-        let result = await refreshTask!.value
+        // 等待刷新完成并重试原请求（直接使用局部 task 引用，避免强制解包）
+        let result = await task.value
         return try await retryRequestAfterRefresh(result: result, path: path, method: method, body: body)
+    }
+
+    private enum MultipartValidationConstants {
+        static let nullScalar: UInt32 = 0
+        static let doubleQuoteScalar: UInt32 = 34
+        static let httpStatusPrefix: String = "HTTP_"
+    }
+
+    /// 校验 multipart header 字段值安全（拦截 NUL/CR/LF 及可选拦截双引号逃逸）
+    private static func isSafeMultipartHeaderValue(_ value: String, allowQuotes: Bool) -> Bool {
+        guard !value.isEmpty else { return false }
+        return !value.unicodeScalars.contains { scalar in
+            scalar.value == MultipartValidationConstants.nullScalar
+                || scalar.value == SystemConstants.ASCII.carriageReturn
+                || scalar.value == SystemConstants.ASCII.lineFeed
+                || (!allowQuotes && scalar.value == MultipartValidationConstants.doubleQuoteScalar)
+        }
     }
 
     /// 根据 Token 刷新结果重试原请求：成功则重试，失败则抛错

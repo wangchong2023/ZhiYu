@@ -17,7 +17,7 @@ import Dependencies
 /// 全局任务管理中心
 @MainActor
 @Observable
-public final class TaskCenter: @unchecked Sendable {
+public final class TaskCenter {
     /// 单个任务保留的最大子日志条数（超出后从头部丢弃）
     private static let maxSubLogCount: Int = 50
 
@@ -28,9 +28,15 @@ public final class TaskCenter: @unchecked Sendable {
     /// 注入实时活动能力，支持跨平台解耦
     @ObservationIgnored private var activityService: (any LiveActivityProtocol)?
 
-    public init(activityService: (any LiveActivityProtocol)? = nil) {
-        @Dependency(\.liveActivity) var resolvedActivity: (any LiveActivityProtocol)?
-        self.activityService = activityService ?? resolvedActivity
+    public init(activityService: (any LiveActivityProtocol)? = nil, resolveDefaultActivity: Bool = true) {
+        if let activityService {
+            self.activityService = activityService
+        } else if resolveDefaultActivity {
+            @Dependency(\.liveActivity) var resolvedActivity: (any LiveActivityProtocol)?
+            self.activityService = resolvedActivity
+        } else {
+            self.activityService = nil
+        }
         setupSubscriptions()
         TestStateResetRegistry.shared.register(self)
     }
@@ -39,6 +45,13 @@ public final class TaskCenter: @unchecked Sendable {
         AppEventBus.shared.subscribeClearAllData { [weak self] in
             self?.reset()
         }.store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: .vaultWillSwitch)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.reset()
+            }
+            .store(in: &cancellables)
     }
 
     /// 更新LatestStatus
@@ -159,8 +172,11 @@ public final class TaskCenter: @unchecked Sendable {
                 break
             }
 
-            if case .completed = status {
+            switch status {
+            case .completed, .failed:
                 trimExcessTasks()
+            case .pending, .running:
+                break
             }
         }
     }
@@ -179,11 +195,10 @@ public final class TaskCenter: @unchecked Sendable {
     /// 若剩余任务全部处于运行中状态则停止裁剪，避免误删活跃任务。
     private func trimExcessTasks() {
         while self.tasks.count > FeatureConstants.TaskCenter.maxRetainedTasks {
-            guard let lastIndex = self.tasks.indices.last,
-                  !isRunningStatus(self.tasks[lastIndex].status) else {
+            guard let removableIndex = self.tasks.lastIndex(where: { !isRunningStatus($0.status) }) else {
                 break
             }
-            self.tasks.removeLast()
+            self.tasks.remove(at: removableIndex)
         }
     }
 
@@ -225,10 +240,18 @@ public final class TaskCenter: @unchecked Sendable {
         }
     }
 
-    /// 向当前活跃的 Ingest 任务中快捷追加子状态日志
+    /// 判断任务是否仍处于活跃态（未终结）
+    private func isActiveStatus(_ status: TaskStatus) -> Bool {
+        switch status {
+        case .pending, .running: return true
+        case .completed, .failed: return false
+        }
+    }
+
+    /// 向当前活跃的 Ingest 任务中快捷追加子状态日志（跳过已完结的历史任务防日志污染）
     /// - Parameter log: 状态描述文本
     public func addIngestSubLog(_ log: String) {
-        if let task = self.tasks.first(where: { $0.type == .ingest }) {
+        if let task = self.tasks.first(where: { $0.type == .ingest && isActiveStatus($0.status) }) {
             self.addSubLog(id: task.id, log: log)
         }
     }
@@ -248,16 +271,29 @@ public final class TaskCenter: @unchecked Sendable {
         }
     }
 
-    /// 移除Task
+    /// 移除Task（若被移除任务仍处于活跃态，同步结束对应 LiveActivity 防止灵动岛僵尸残留）
     /// - Parameter id: id
     public func removeTask(_ id: UUID) {
+        if let task = self.tasks.first(where: { $0.id == id }), isActiveStatus(task.status) {
+            Task {
+                await activityService?.endActivity(id: id)
+            }
+        }
         self.tasks.removeAll(where: { $0.id == id })
     }
 
-    /// 重置
+    /// 重置（同步结束所有活跃 LiveActivity 防止切库/清数据后灵动岛残留）
     public func reset() {
+        let activeIDs = self.tasks.filter { isActiveStatus($0.status) }.map(\.id)
         self.tasks.removeAll()
         self.latestStatus = ""
+        if !activeIDs.isEmpty {
+            Task {
+                for id in activeIDs {
+                    await activityService?.endActivity(id: id)
+                }
+            }
+        }
     }
 }
 
@@ -274,12 +310,17 @@ extension TaskCenter: TestStateResettable {
 
 private enum TaskCenterKey: DependencyKey {
     nonisolated static var liveValue: TaskCenter {
-        runOnMainSync {
-            TaskCenter(activityService: ServiceContainer.shared.resolveOptional((any LiveActivityProtocol).self)) // inject_exempt: DI 就绪性检查（Key 返回非可选，测试时未注册会崩溃，故保留 resolveOptional）
+        let activityService = ServiceContainer.shared.resolveOptional((any LiveActivityProtocol).self) // inject_exempt: DI 就绪性检查（Key 返回非可选，测试时未注册会崩溃，故保留 resolveOptional）
+        return runOnMainSync {
+            TaskCenter(activityService: activityService, resolveDefaultActivity: false)
         }
     }
-    nonisolated static let testValue: TaskCenter = runOnMainSync { TaskCenter(activityService: nil) }
-    nonisolated static let previewValue: TaskCenter = runOnMainSync { TaskCenter(activityService: nil) }
+    nonisolated static let testValue: TaskCenter = runOnMainSync {
+        TaskCenter(activityService: nil, resolveDefaultActivity: false)
+    }
+    nonisolated static let previewValue: TaskCenter = runOnMainSync {
+        TaskCenter(activityService: nil, resolveDefaultActivity: false)
+    }
 }
 
 extension DependencyValues {

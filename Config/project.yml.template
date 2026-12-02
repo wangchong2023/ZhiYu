@@ -38,9 +38,9 @@ packages:
   ZIPFoundation:
     path: ${OPENSRC_ROOT}/ZIPFoundation
 
-  # 第三方登录
-  GoogleSignIn:
-    path: ${OPENSRC_ROOT}/GoogleSignIn-iOS
+  # 第三方登录（Google OIDC 认证，iOS/macOS 统一）
+  AppAuth:
+    path: ${OPENSRC_ROOT}/AppAuth-iOS
 
   # 测试工具
   SnapshotTesting:
@@ -95,6 +95,7 @@ settings:
     CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED: YES
     SWIFT_STRICT_CONCURRENCY: complete
     SUPPRESS_WARNINGS_FROM_PACKAGE_DEPENDENCIES: YES
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
     MTL_ENABLE_DEBUG_INFO: INCLUDE_SOURCE
     FRAMEWORK_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/Frameworks
     HEADER_SEARCH_PATHS: $(inherited) ${OPENSRC_ROOT}/swift-cmark/src/include ${OPENSRC_ROOT}/swift-cmark/extensions/include ${OPENSRC_ROOT}/swift-markdown/Sources/CAtomic/include
@@ -114,7 +115,8 @@ targetTemplates:
       - package: ZhiYuFeatures
       - package: GRDB
       - package: ZIPFoundation
-      - package: GoogleSignIn
+      - package: AppAuth
+        product: AppAuth
   WatchAppTemplate:
     preBuildScripts:
       - script: "export PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin:/usr/bin\"\npython3 Tools/scripts/run-quality-all-audits.py"
@@ -125,13 +127,9 @@ targetTemplates:
       - package: UFPStorage
       - package: UFPDesignSystem
       - package: ZhiYuDomain
-      - package: ZhiYuAICore
-      - package: ZhiYuFeatures
       - package: GRDB
-      - package: ZIPFoundation
 
-targets:
-  ZhiYu:
+  IOSApplicationTemplate:
     templates:
       - BaseAppTemplate
     type: application
@@ -143,6 +141,8 @@ targets:
           - "Platforms/watchOS/**"
           - "Platforms/iOS/Widgets/**"
           - "MacInfo.plist"
+          - "Domain/Contracts/Generated/**"
+          - "App/Core/ProductionAppLauncher.swift"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: top.izhiyu.app
@@ -164,32 +164,30 @@ targets:
         product: SwiftJSONSanitizer
       - package: PartialJSON
         product: PartialJSON
-      - target: ZhiYuWidgets
       - framework: Frameworks/WechatOpenSDK.xcframework
       - framework: Frameworks/ATAuthSDK_D.xcframework
 
-  ZhiYuMac:
+  MacApplicationTemplate:
     templates:
       - BaseAppTemplate
     type: application
-    platform: iOS
+    platform: macOS
     deploymentTarget: "27.0"
     sources:
       - path: Sources
         excludes:
+          - "Platforms/iOS/**"
           - "Platforms/watchOS/**"
-          - "Platforms/iOS/Widgets/**"
           - "Info.plist"
           - "Base.lproj/**"
           - "LaunchScreen.storyboard"
+          - "Domain/Contracts/Generated/**"
+          - "App/Core/ProductionAppLauncher.swift"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: top.izhiyu.app.mac
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon-iOS
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Sources/MacInfo.plist
-        SUPPORTS_MACCATALYST: "YES"
-        SDKROOT: iphoneos
-        TARGETED_DEVICE_FAMILY: "2"
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: NO
         SWIFT_OBJC_BRIDGING_HEADER: Sources/App/ZhiYu-Bridging-Header.h
       configs:
@@ -208,6 +206,21 @@ targets:
       - package: PartialJSON
         product: PartialJSON
 
+targets:
+  ZhiYu:
+    templates:
+      - IOSApplicationTemplate
+    sources:
+      - path: Sources/App/Core/ProductionAppLauncher.swift
+    dependencies:
+      - target: ZhiYuWidgets
+
+  ZhiYuMac:
+    templates:
+      - MacApplicationTemplate
+    sources:
+      - path: Sources/App/Core/ProductionAppLauncher.swift
+
   ZhiYuWatch:
     templates:
       - WatchAppTemplate
@@ -221,8 +234,10 @@ targets:
       - path: Sources/Localization
       # L0 基础设施：DI 容器、协议、常量、Stubs、工具
       # ServiceContainer 由 UFPCore SPM 包提供（方案 A：消除重复源码）
+      - path: Sources/Core/Base/ApplicationStorageLocation.swift
+      - path: Sources/Core/Base/ApplicationStorageLocation+Data.swift
       - path: Sources/Core/Base/Utils/Localized.swift
-      - path: Sources/Core/Base/Utils/PageContentUtility.swift
+      - path: Sources/Core/Utils/UFPCoreReexports.swift
       - path: Sources/Core/Base/Utils/DIResolver.swift
       - path: Sources/Core/Base/Utils/AppError.swift
       - path: Sources/Core/Base/Constants
@@ -231,23 +246,15 @@ targets:
       - path: Sources/Core/Base/Services/UserDefaultsKeyStore.swift
       # L0 系统服务：Logger、Haptic、Routing、AudioSplitter、SecurityReinforcement、Notifications
       - path: Sources/Core/System/Logger/Logger.swift
-      - path: Sources/Core/System/Haptic/WatchHapticService.swift
+      - path: Sources/Platforms/watchOS/Services/WatchHapticService.swift
       - path: Sources/Core/System/Routing/AppLinkProcessor.swift
-      - path: Sources/Core/System/Workflow/AudioSplitter.swift
-      - path: Sources/Core/System/Security/SecurityReinforcement.swift
-      - path: Sources/Core/System/Security/RegexReplacementHelper.swift
-      - path: Sources/Core/System/Notifications/AppNotifications.swift
-      # L1.5 领域层：模型、协议、RAG
+      # L1.5 领域层：模型、协议、RAG（核心纯模型/常量已下沉至 ZhiYuDomain SPM 包，经 Reexports 透传）
+      - path: Sources/Domain/Models/ZhiYuDomainReexports.swift
       - path: Sources/Domain/Models/KnowledgePage.swift
-      - path: Sources/Domain/Models/PageType.swift
-      - path: Sources/Domain/Models/LintIssue.swift
-      - path: Sources/Domain/Models/SearchConstants.swift
-      - path: Sources/Domain/Models/SearchDiagnosticInfo.swift
+      - path: Sources/Domain/Models/PageType+Display.swift
       - path: Sources/Domain/Models/RAGModels.swift
-      - path: Sources/Domain/Models/ChunkType.swift
-      - path: Sources/Domain/Models/DomainThresholds.swift
       - path: Sources/Domain/Models/CreatePageInput.swift
-      - path: Sources/Domain/Models/PromptConstants.swift
+      - path: Sources/Domain/Models/PromptConstants+AppModels.swift
       - path: Sources/Domain/Protocols/IngestServiceProtocol.swift
       - path: Sources/Domain/Protocols/EmbeddingProvider.swift
       - path: Sources/Domain/Protocols/SyncProtocols.swift
@@ -262,7 +269,6 @@ targets:
       - path: Sources/Domain/RAG/LinkService.swift
       # L1 基础设施模型
       - path: Sources/Infrastructure/Models/SpeechModels.swift
-      - path: Sources/Infrastructure/Models/PDFModels.swift
       - path: Sources/Infrastructure/LLM/LLMConstants.swift
       - path: Sources/Infrastructure/LLM/LLMModels.swift
       # 协作模型（DiscoveredRoom/CollabUser，MultipeerConnectivity 已条件编译隔离）
@@ -311,6 +317,65 @@ targets:
       - package: UFPStorage
       - package: GRDB
 
+  # 测试源码只允许由以下独立应用编译，正式应用不依赖这些 target。
+  ZhiYuUnitTestHost:
+    templates:
+      - IOSApplicationTemplate
+    sources:
+      - path: Tests/Host/UnitTestHostApp.swift
+      - path: Tests/TestSupport
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: top.izhiyu.testing.unit
+        CODE_SIGN_ENTITLEMENTS: ""
+        SKIP_INSTALL: YES
+
+  ZhiYuUITestHost:
+    templates:
+      - IOSApplicationTemplate
+    sources:
+      - path: Tests/Host/UITestHostLauncher.swift
+      - path: Tests/Host/StorageIsolationProbeApp.swift
+      - path: Tests/TestSupport
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: top.izhiyu.testing.ui
+        CODE_SIGN_ENTITLEMENTS: ""
+        SKIP_INSTALL: YES
+
+  ZhiYuMacUnitTestHost:
+    templates:
+      - MacApplicationTemplate
+    sources:
+      - path: Tests/Host/UnitTestHostApp.swift
+      - path: Tests/TestSupport
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: top.izhiyu.testing.mac.unit
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_ENTITLEMENTS: ""
+        SKIP_INSTALL: YES
+      configs:
+        Release:
+          CODE_SIGN_ENTITLEMENTS: ""
+
+  ZhiYuMacUITestHost:
+    templates:
+      - MacApplicationTemplate
+    sources:
+      - path: Tests/Host/UITestHostLauncher.swift
+      - path: Tests/Host/StorageIsolationProbeApp.swift
+      - path: Tests/TestSupport
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: top.izhiyu.testing.mac.ui
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_ENTITLEMENTS: ""
+        SKIP_INSTALL: YES
+      configs:
+        Release:
+          CODE_SIGN_ENTITLEMENTS: ""
+
   ZhiYuTests:
     type: bundle.unit-test
     platform: iOS
@@ -319,6 +384,9 @@ targets:
         excludes:
           - "UITests/**"
           - "UI/**"
+          - "UI_Mac/**"
+          - "Host/**"
+          - "TestSupport/**"
           - "Platforms/Watch*.swift"
       - path: Sources
         includes:
@@ -336,12 +404,14 @@ targets:
           - "Platforms/iOS/Widgets/WidgetSharedViews.swift"
           - "Core/Base/Constants/AppConstants.swift"
           - "Platforms/Shared/PlatformConstants.swift"
+      - path: Packages/UFPCore/Sources/UFPCoreTestMocks/ServiceContainer+Testing.swift
+      - path: Packages/UFPStorage/Sources/UFPStorageTestMocks/TransactionGatekeeper+Testing.swift
     settings:
       base:
         SWIFT_STRICT_CONCURRENCY: minimal
         PRODUCT_BUNDLE_IDENTIFIER: top.izhiyu.app.ZhiYuTests
     dependencies:
-      - target: ZhiYu
+      - target: ZhiYuUnitTestHost
       - package: SnapshotTesting
 
   ZhiYuUITests:
@@ -351,9 +421,10 @@ targets:
       - path: Tests/UI
     settings:
       base:
+        TEST_TARGET_NAME: ZhiYuUITestHost
         PRODUCT_BUNDLE_IDENTIFIER: top.izhiyu.app.ZhiYuUITests
     dependencies:
-      - target: ZhiYu
+      - target: ZhiYuUITestHost
       - package: SnapshotTesting
 
   ZhiYuWatchTests:
@@ -380,24 +451,31 @@ targets:
       - path: Tests
         includes:
           - "Platforms/MacPlatformTests.swift"
-      - path: Sources
-        includes:
-          - "Platforms/macOS/MacFileArchiver.swift"
-          - "Platforms/macOS/MacOSPlatformCapabilities.swift"
-          - "Platforms/macOS/MacPasteboardService.swift"
-          - "Core/Base/Protocols/PasteboardProtocol.swift"
-          - "Core/Base/Protocols/FileArchiverProtocol.swift"
-          - "Core/Base/Protocols/PlatformCapabilities.swift"
-          - "Core/Base/Constants/AppConstants.swift"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: top.izhiyu.app.ZhiYuMacTests
+    dependencies:
+      - target: ZhiYuMacUnitTestHost
+
+  ZhiYuMacUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    deploymentTarget: "27.0"
+    sources:
+      - path: Tests/UI_Mac
+      - path: Tests/UI/StorageIsolationUITests.swift
+    settings:
+      base:
+        TEST_TARGET_NAME: ZhiYuMacUITestHost
+        PRODUCT_BUNDLE_IDENTIFIER: top.izhiyu.app.ZhiYuMacUITests
+    dependencies:
+      - target: ZhiYuMacUITestHost
 
 schemes:
   ZhiYu:
     build:
       targets:
-        ZhiYu: all
+        ZhiYu: [run, profile, archive, analyze]
       preActions:
         - script: "if [ -f \"$WORKSPACE_PATH/../Config/.env.local\" ]; then . \"$WORKSPACE_PATH/../Config/.env.local\"; fi"
           name: "[Auto-Sync] Load Environment"
@@ -413,7 +491,7 @@ schemes:
   ZhiYuMac:
     build:
       targets:
-        ZhiYuMac: all
+        ZhiYuMac: [run, profile, archive, analyze]
       preActions:
         - script: "if [ -f \"$WORKSPACE_PATH/../Config/.env.local\" ]; then . \"$WORKSPACE_PATH/../Config/.env.local\"; fi"
           name: "[Auto-Sync] Load Environment"
@@ -424,9 +502,11 @@ schemes:
     build:
       targets:
         ZhiYuMacTests: all
+        ZhiYuMacUITests: all
     test:
       targets:
         - ZhiYuMacTests
+        - ZhiYuMacUITests
   
   ZhiYuWatch:
     build:
@@ -440,3 +520,35 @@ schemes:
         - ZhiYuWatchTests
     run:
       executable: ZhiYuWatch
+
+  ZhiYuUnitTests:
+    build:
+      targets:
+        ZhiYuUnitTestHost: [test]
+    test:
+      targets:
+        - ZhiYuTests
+
+  ZhiYuUITests:
+    build:
+      targets:
+        ZhiYuUITestHost: [test]
+    test:
+      targets:
+        - ZhiYuUITests
+
+  ZhiYuMacUnitTests:
+    build:
+      targets:
+        ZhiYuMacUnitTestHost: [test]
+    test:
+      targets:
+        - ZhiYuMacTests
+
+  ZhiYuMacUITests:
+    build:
+      targets:
+        ZhiYuMacUITestHost: [test]
+    test:
+      targets:
+        - ZhiYuMacUITests

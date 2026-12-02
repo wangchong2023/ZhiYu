@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class LLMContextBuilderEdgeCaseTests: XCTestCase {
@@ -118,5 +118,39 @@ final class LLMContextBuilderEdgeCaseTests: XCTestCase {
     func testBuildRewritePromptContainsQuery() {
         let prompt = builder.buildRewritePrompt(query: "用户查询")
         XCTAssertTrue(prompt.contains("用户查询"), "应包含用户查询")
+    }
+
+    // MARK: - 空白查询早退（缺陷 #175）
+
+    func testBuildRelevantContextWithWhitespaceQueryReturnsNoDataImmediately() async {
+        let (context, sources) = await builder.buildRelevantContext(query: "   \n\t  ")
+        XCTAssertTrue(sources.isEmpty, "纯空白查询不得召回随机信源")
+        XCTAssertTrue(context.contains(L10n.Common.Global.noData), "纯空白查询应直接返回无数据占位文本")
+    }
+
+    // MARK: - 缺陷 #354 回归：anonymize 非连续 existingMapping 防碰撞与 ChatHistoryStore.recent 负数安全
+
+    func testAnonymize_sparseExistingMapping_doesNotOverwriteExistingPlaceholder() {
+        let customBuilder = LLMContextBuilder { _ in ["李四光"] }
+        let sparseExisting = [
+            "[ENTITY_A]": "张三丰",
+            "[ENTITY_C]": "王阳明"
+        ]
+
+        let result = customBuilder.anonymize("李四光与张三丰", existingMapping: sparseExisting)
+        XCTAssertEqual(result.mapping["[ENTITY_A]"], "张三丰", "已有占位符映射不得被覆写")
+        XCTAssertEqual(result.mapping["[ENTITY_C]"], "王阳明", "非连续已有占位符映射不得被碰撞覆写")
+        XCTAssertEqual(result.mapping.count, 3, "新实体必须分配独立未占用占位符")
+        XCTAssertFalse(result.anonymizedText.contains("李四光"), "新实体应被正确脱敏")
+    }
+
+    func testChatHistoryStoreRecent_negativeOrZeroCount_returnsEmptyWithoutCrashing() {
+        let store = ChatHistoryStore()
+        store.clear()
+        store.append(ChatMessageDTO(id: UUID(), role: .user, content: "hello", timestamp: Date(), relatedPageIDs: []))
+
+        XCTAssertTrue(store.recent(0).isEmpty, "recent(0) 应返回空切片")
+        XCTAssertTrue(store.recent(-5).isEmpty, "recent(负数) 不得崩溃且应安全返回空切片")
+        XCTAssertEqual(store.recent(1).count, 1)
     }
 }

@@ -37,6 +37,7 @@ struct CollaborationView: View {
 struct CollaborationViewContent: View {
     @StateObject private var collabService = CollaborationService()
     @Environment(AppStore.self) var store
+    @Environment(\.interfaceIdiom) private var idiom
     @State private var roomName = ""
     @State private var userName = ""
     @State private var showHostingSheet = false
@@ -67,12 +68,15 @@ struct CollaborationViewContent: View {
                     editsSection
                 }
             }
-            .padding()
+            .frame(maxWidth: idiom == .mac ? DesignTokens.Metrics.macProfileWindowWidth : .infinity, alignment: .leading)
+            .padding(idiom == .mac ? DesignTokens.Spacing.wide : DesignTokens.Spacing.standardPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(PageBackgroundView(accentColor: .appAccent))
         .appSubPageToolbar(title: L10n.Collaboration.title)
         .sheet(isPresented: $showHostingSheet) {
             HostingSetupSheet(collabService: collabService, roomName: $roomName)
+                .appDesktopSheetSize(.compact)
         }
         .alert(L10n.Collaboration.Error.connectionTimeout, isPresented: $showConnectionError) {
             Button(L10n.Common.ok, role: .cancel) { }
@@ -120,7 +124,7 @@ struct CollaborationViewContent: View {
                 .foregroundStyle(.appSecondary)
         }
         .padding()
-        .background(Color.theme.orange.opacity(DesignTokens.Reference.Opacity.five)) // 0.08
+        .background(Color.theme.orange.opacity(DesignTokens.SystemOpacity.ghost)) // 0.08
         .clipShape(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.card))
     }
     
@@ -152,10 +156,20 @@ struct CollaborationViewContent: View {
 
     // MARK: - Actions
     private var actionSection: some View {
-        VStack(spacing: DesignTokens.Spacing.medium) {
+        VStack(spacing: DesignTokens.Spacing.standardPadding) {
             usernameField
-            hostButton
-            joinButton
+            if idiom == .mac {
+                // macOS HIG：主/次操作采用紧凑尺寸水平并排，禁止全宽拉伸长条
+                HStack(spacing: DesignTokens.Spacing.medium) {
+                    joinButton
+                    hostButton
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.top, DesignTokens.Spacing.tiny)
+            } else {
+                hostButton
+                joinButton
+            }
             if showBrowsing { stopSearchingButton }
         }
     }
@@ -182,42 +196,30 @@ struct CollaborationViewContent: View {
     }
 
     private var hostButton: some View {
-        Button(action: { showHostingSheet = true }) {
-            HStack {
-                Image(systemName: DesignTokens.Icons.broadcast)
-                Text(L10n.Collaboration.hostSession)
-            }
-            .font(.headline)
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .padding()
-            .background(Color.appAccent)
-            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.card))
-            .disabled(collabService.isSimulator)
-            .opacity(collabService.isSimulator ? DesignTokens.Opacity.soft : DesignTokens.Opacity.solid)
-            .accessibilityIdentifier("collab-host-button")
+        AppAdaptiveActionButton(
+            title: L10n.Collaboration.hostSession,
+            systemImage: DesignTokens.Icons.broadcast,
+            style: .primary,
+            isDisabled: collabService.isSimulator,
+            desktopMinWidth: DesignTokens.Metrics.notebookCardWidth
+        ) {
+            showHostingSheet = true
         }
+        .accessibilityIdentifier("collab-host-button")
     }
 
     private var joinButton: some View {
-        Button(action: {
+        AppAdaptiveActionButton(
+            title: L10n.Collaboration.joinSession,
+            systemImage: DesignTokens.Icons.search,
+            style: .secondary,
+            isDisabled: collabService.isSimulator,
+            desktopMinWidth: DesignTokens.Metrics.notebookCardWidth
+        ) {
             showBrowsing = true
             collabService.startBrowsing()
-        }) {
-            HStack {
-                Image(systemName: DesignTokens.Icons.search)
-                Text(L10n.Collaboration.joinSession)
-            }
-            .font(.headline)
-            .foregroundStyle(.appAccent)
-            .frame(maxWidth: .infinity)
-            .padding()
-            .background(Color.appAccent.opacity(DesignTokens.Opacity.subtle))
-            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.card))
-            .disabled(collabService.isSimulator)
-            .opacity(collabService.isSimulator ? DesignTokens.Opacity.soft : DesignTokens.Opacity.solid)
-            .accessibilityIdentifier("collab-join-button")
         }
+        .accessibilityIdentifier("collab-join-button")
     }
 
     private var stopSearchingButton: some View {
@@ -278,19 +280,17 @@ struct CollaborationViewContent: View {
     }
 
     private var leaveButton: some View {
-        Button(action: { collabService.stop() }) {
-            HStack {
-                Image(systemName: DesignTokens.Icons.errorCircle)
-                Text(L10n.Collaboration.leaveSession)
+        HStack {
+            if idiom == .mac { Spacer() }
+            AppAdaptiveActionButton(
+                title: L10n.Collaboration.leaveSession,
+                systemImage: DesignTokens.Icons.errorCircle,
+                style: .destructive
+            ) {
+                collabService.stop()
             }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Color.theme.red)
-            .frame(maxWidth: .infinity)
-            .padding()
-            .background(Color.theme.red.opacity(DesignTokens.Opacity.light))
-            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.card))
+            .accessibilityIdentifier("collab-leave-button")
         }
-        .accessibilityIdentifier("collab-leave-button")
     }
 
     // MARK: - Peers

@@ -14,7 +14,7 @@ import XCTest
 import SwiftUI
 import UFPCore
 import Dependencies
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class SettingsAndPluginCenterDeepTests: XCTestCase {
@@ -115,7 +115,7 @@ final class SettingsAndPluginCenterDeepTests: XCTestCase {
             let decoded = try decoder.decode(MockServerConfig.self, from: data)
             XCTAssertEqual(decoded.name, config.name)
             XCTAssertEqual(decoded.baseURL, config.baseURL)
-            XCTAssertEqual(decoded.apiKey, config.apiKey)
+            XCTAssertNil(decoded.apiKey, "API Key 不应编码进 UserDefaults 明文")
             XCTAssertEqual(decoded.isDefault, true)
             XCTAssertEqual(decoded.isHealthy, true)
             XCTAssertEqual(decoded.latencyMs, 18)

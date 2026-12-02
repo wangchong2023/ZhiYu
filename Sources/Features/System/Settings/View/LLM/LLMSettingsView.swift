@@ -36,9 +36,29 @@ struct LLMSettingsView: View {
         @Bindable var config = config
         // swiftlint:disable:next redundant_discardable_let
         let _ = (showAPIKey, isProvidersExpanded)
-        Form {
-            // 1. 服务开关
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.large) {
+                serviceStatusSection
+                providerSection
+                validationSection
+            }
+            .padding(.horizontal, DesignTokens.Spacing.giant)
+            .padding(.vertical, DesignTokens.Spacing.medium)
+        }
+        .alert(L10n.Common.configureAI, isPresented: $showAlert) {
+            Button(L10n.Common.ok, role: .cancel) { }
+        } message: {
+            Text(alertMessage)
+        }
+    }
+
+    // MARK: - 服务状态
+
+    private var serviceStatusSection: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
+            sectionHeader(L10n.AI.LLM.serviceStatus)
+
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
                 Toggle(isOn: Binding(
                     get: { config.isEnabled },
                     set: { newValue in
@@ -64,7 +84,7 @@ struct LLMSettingsView: View {
                         .foregroundStyle(.appText)
                 }
                 .tint(.appAccent)
-                
+
                 Toggle(isOn: Binding(
                     get: { config.autoScan && config.autoRefactor },
                     set: { newValue in
@@ -99,13 +119,37 @@ struct LLMSettingsView: View {
                     .padding(.vertical, DesignTokens.Spacing.tiny)
                 }
                 .tint(.appAccent)
-            } header: {
-                Text(L10n.AI.LLM.serviceStatus)
             }
-            .appListRowBackground()
-            
-            // 2. 提供商选择与详细参数配置
-            Section {
+            .cardStyle(
+                horizontalPadding: DesignTokens.Spacing.standardPadding,
+                verticalPadding: DesignTokens.Spacing.standardPadding
+            )
+        }
+    }
+
+    // MARK: - 提供商配置
+
+    private var providerSection: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
+            HStack {
+                Text(L10n.AI.LLM.providerConfig)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.appText)
+                Spacer()
+                Button(action: {
+                    testResult = nil
+                    config.provider = .deepSeek
+                    isCustomModelInput = false
+                }) {
+                    Text(L10n.Common.reset)
+                        .font(.caption)
+                        .foregroundStyle(.appAccent)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, DesignTokens.Spacing.small)
+
+            VStack(alignment: .leading, spacing: 0) {
                 DisclosureGroup(isExpanded: $isProvidersExpanded) {
                     VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
                         ForEach(LLMProvider.allCases) { provider in
@@ -135,10 +179,10 @@ struct LLMSettingsView: View {
                             }
                             .buttonStyle(.plain)
                         }
-                        
+
                         Divider()
                             .padding(.vertical, DesignTokens.Spacing.small)
-                        
+
                         // 联动参数配置块
                         configurationContent
                     }
@@ -153,28 +197,27 @@ struct LLMSettingsView: View {
                             .foregroundStyle(.appAccent)
                     }
                 }
-            } header: {
-                HStack {
-                    Text(L10n.AI.LLM.providerConfig)
-                    Spacer()
-                    Button(action: {
-                        testResult = nil
-                        config.provider = .deepSeek
-                        isCustomModelInput = false
-                    }) {
-                        Text(L10n.Common.reset)
-                            .font(.caption)
-                            .foregroundStyle(.appAccent)
-                    }
-                    .buttonStyle(.plain)
-                }
-            } footer: {
-                Text(L10n.AI.LLM.info.localKey)
             }
-            .appListRowBackground()
-            
-            // 3. 连通性测试验证
-            Section {
+            .cardStyle(
+                horizontalPadding: DesignTokens.Spacing.standardPadding,
+                verticalPadding: DesignTokens.Spacing.standardPadding
+            )
+
+            Text(L10n.AI.LLM.info.localKey)
+                .font(.caption)
+                .foregroundStyle(.appSecondary)
+                .padding(.horizontal, DesignTokens.Spacing.small)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: - 连通性测试
+
+    private var validationSection: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
+            sectionHeader(L10n.AI.LLM.validation)
+
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
                 Button(action: testConnection) {
                     HStack {
                         if testing {
@@ -187,57 +230,62 @@ struct LLMSettingsView: View {
                         Text(testing ? L10n.AI.LLM.testing : L10n.AI.LLM.testConnection)
                             .foregroundStyle(.appText)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .disabled(testing || config.apiKey.isEmpty || (config.provider == .custom && config.baseURL.isEmpty))
-                .opacity(config.apiKey.isEmpty ? 0.6 : 1.0)
-                
+                .opacity(config.apiKey.isEmpty ? DesignTokens.Opacity.soft : 1.0)
+
                 if let result = testResult {
                     VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
                         switch result {
                         case .success(let latency, _, _):
-                          HStack {
-                              Image(systemName: DesignTokens.Icons.checkCircle)
-                                  .foregroundStyle(Color.theme.green)
-                              Text(L10n.AI.OnDevice.connected)
-                                  .font(.subheadline.bold())
-                                  .foregroundStyle(Color.theme.green)
-                              Spacer()
-                              latencyText(latency)
-                          }
+                            HStack {
+                                Image(systemName: DesignTokens.Icons.checkCircle)
+                                    .foregroundStyle(Color.theme.green)
+                                Text(L10n.AI.OnDevice.connected)
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(Color.theme.green)
+                                Spacer()
+                                latencyText(latency)
+                            }
                         case .failure(let code, let message, let latency, _):
-                          HStack(alignment: .top) {
-                              Image(systemName: DesignTokens.Icons.errorCircle)
-                                  .foregroundStyle(Color.theme.red)
-                              VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
-                                  Text(L10n.AI.OnDevice.errorFormat("\(code)"))
-                                      .font(.subheadline.bold())
-                                  Text(message)
-                                      .font(.caption)
-                                      .foregroundStyle(.appSecondary)
-                              }
-                              Spacer()
-                              if let latency = latency {
-                                  latencyText(latency)
-                              }
-                          }
+                            HStack(alignment: .top) {
+                                Image(systemName: DesignTokens.Icons.errorCircle)
+                                    .foregroundStyle(Color.theme.red)
+                                VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
+                                    Text(L10n.AI.OnDevice.errorFormat("\(code)"))
+                                        .font(.subheadline.bold())
+                                    Text(message)
+                                        .font(.caption)
+                                        .foregroundStyle(.appSecondary)
+                                }
+                                Spacer()
+                                if let latency = latency {
+                                    latencyText(latency)
+                                }
+                            }
                         }
                     }
                     .padding(.vertical, DesignTokens.Spacing.tiny)
                 }
-            } header: {
-                Text(L10n.AI.LLM.validation)
             }
-            .appListRowBackground()
-        }
-        .insetGroupedListStyleIfIOS()
-        .scrollContentBackground(.hidden)
-        .alert(L10n.Common.configureAI, isPresented: $showAlert) {
-            Button(L10n.Common.ok, role: .cancel) { }
-        } message: {
-            Text(alertMessage)
+            .cardStyle(
+                horizontalPadding: DesignTokens.Spacing.standardPadding,
+                verticalPadding: DesignTokens.Spacing.standardPadding
+            )
         }
     }
-    
+
+    /// 区块标题头样式，与「大模型策略」页保持一致
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.appText)
+            .padding(.horizontal, DesignTokens.Spacing.small)
+    }
+
     /// 配置内容视图（API Key / Base URL / Model 选择与编辑）
     private var configurationContent: some View {
         @Bindable var config = config
@@ -271,7 +319,7 @@ struct LLMSettingsView: View {
                     Text(L10n.AI.LLM.apiAddress)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.appSecondary)
-                    monospacedTextField(FeatureConstants.Placeholder.apiBaseURL, text: $config.baseURL, keyboardType: .URL)
+                    monospacedTextField(FeatureConstants.Placeholder.apiBaseURL, text: $config.baseURL, keyboardType: .url)
                 }
             }
             
@@ -302,9 +350,15 @@ struct LLMSettingsView: View {
                 } else {
                     // 官方提供商 Dropdown 下拉选择菜单
                     Menu {
-                        Picker(L10n.AI.LLM.model, selection: $config.model) {
-                            ForEach(config.provider.suggestedModels, id: \.self) { modelName in
-                                Text(modelName).tag(modelName)
+                        ForEach(config.provider.suggestedModels, id: \.self) { modelName in
+                            Button {
+                                config.model = modelName
+                            } label: {
+                                if modelName == config.model {
+                                    Label(modelName, systemImage: DesignTokens.Icons.check)
+                                } else {
+                                    Text(modelName)
+                                }
                             }
                         }
                     } label: {
@@ -319,6 +373,8 @@ struct LLMSettingsView: View {
                         }
                         .borderedCardStyle(horizontalPadding: DesignTokens.Spacing.standardPadding, verticalPadding: DesignTokens.Spacing.standardPadding, backgroundOpacity: DesignTokens.Opacity.prominent, cornerRadius: DesignTokens.SystemRadius.small)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.AI.LLM.model)
                 }
             }
         }
@@ -327,16 +383,14 @@ struct LLMSettingsView: View {
 
     /// 等宽字体 TextField + borderedCardStyle，消除 baseURL 与 model 输入框的重复
     @ViewBuilder
-    private func monospacedTextField(_ placeholder: String, text: Binding<String>, keyboardType: UIKeyboardType?) -> some View {
+    private func monospacedTextField(_ placeholder: String, text: Binding<String>, keyboardType: AppKeyboardType?) -> some View {
         TextField(placeholder, text: text)
             .textFieldStyle(.plain)
             .font(.system(.body, design: .monospaced))
             .foregroundStyle(.appText)
             .borderedCardStyle(horizontalPadding: DesignTokens.Spacing.standardPadding, verticalPadding: DesignTokens.Spacing.standardPadding, backgroundOpacity: DesignTokens.Opacity.prominent, cornerRadius: DesignTokens.SystemRadius.small)
-            .skipOnWatch {
-                $0.autocapitalization(.none)
-                if let keyboardType { $0.keyboardType(keyboardType) }
-            }
+            .appAutocapitalizationDisabled()
+            .appKeyboardType(keyboardType)
     }
 
     func testConnection() {

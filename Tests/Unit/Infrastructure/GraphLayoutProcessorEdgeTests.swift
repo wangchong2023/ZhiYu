@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class GraphLayoutProcessorEdgeTests: XCTestCase {
 
@@ -159,5 +159,100 @@ final class GraphLayoutProcessorEdgeTests: XCTestCase {
             config: GraphLayoutProcessor.Config.default
         )
         XCTAssertTrue(nodes.isEmpty)
+    }
+
+    // MARK: - 重复节点 ID、负数迭代与 NaN 坐标防护（缺陷 #111）
+
+    func testApplyForces_duplicateNodeIDsAndNaNPositionDoNotCrash() {
+        let sharedID = UUID()
+        var nodes = [
+            GraphNode(id: sharedID, title: "DupA", pageType: .concept, position: CGPoint(x: 100, y: 100)),
+            GraphNode(id: sharedID, title: "DupB", pageType: .concept, position: CGPoint(x: CGFloat.nan, y: 200))
+        ]
+        let edge = GraphEdge(source: sharedID, target: sharedID)
+        GraphLayoutProcessor.applyForces(
+            nodes: &nodes,
+            edges: [edge],
+            canvasWidth: 800,
+            canvasHeight: 600,
+            config: GraphLayoutProcessor.Config.default
+        )
+        XCTAssertEqual(nodes.count, 2)
+
+        var negativeIterConfig = GraphLayoutProcessor.Config.default
+        negativeIterConfig.iterations = -5
+        let page = KnowledgePage(title: "SafeNode")
+        let result = GraphLayoutProcessor.layout(
+            pages: [page],
+            linkResolver: { _ in nil },
+            canvasSize: CGSize(width: 800, height: 600),
+            config: negativeIterConfig
+        )
+        XCTAssertEqual(result.nodes.count, 1)
+    }
+
+    // MARK: - 缺陷 #189 回归：零/负/NaN 画布尺寸与窄画布边界防护
+
+    func testLayout_invalidCanvasSizes_alwaysProduceFinitePositions() {
+        let pages = [KnowledgePage(title: "甲"), KnowledgePage(title: "乙"), KnowledgePage(title: "丙")]
+        let invalidSizes: [CGSize] = [
+            .zero,
+            CGSize(width: -200, height: -100),
+            CGSize(width: CGFloat.nan, height: 600),
+            CGSize(width: CGFloat.infinity, height: CGFloat.nan)
+        ]
+
+        for size in invalidSizes {
+            let result = GraphLayoutProcessor.layout(
+                pages: pages,
+                linkResolver: { _ in nil },
+                canvasSize: size
+            )
+            XCTAssertEqual(result.nodes.count, pages.count)
+            for node in result.nodes {
+                XCTAssertTrue(node.position.x.isFinite, "非法画布 \(size) 下 x 坐标必须为有限值")
+                XCTAssertTrue(node.position.y.isFinite, "非法画布 \(size) 下 y 坐标必须为有限值")
+            }
+        }
+    }
+
+    func testApplyForces_narrowCanvasSmallerThanDoublePadding_staysWithinCanvasBounds() {
+        var nodes = [
+            GraphNode(id: UUID(), title: "N1", pageType: .concept, position: CGPoint(x: 10, y: 10)),
+            GraphNode(id: UUID(), title: "N2", pageType: .concept, position: CGPoint(x: CGFloat.nan, y: 20))
+        ]
+        var config = GraphLayoutProcessor.Config.default
+        config.padding = 40
+        GraphLayoutProcessor.applyForces(
+            nodes: &nodes,
+            edges: [],
+            canvasWidth: 30,
+            canvasHeight: 20,
+            config: config
+        )
+        for node in nodes {
+            XCTAssertTrue(node.position.x.isFinite && node.position.y.isFinite)
+            XCTAssertGreaterThanOrEqual(node.position.x, 0)
+            XCTAssertLessThanOrEqual(node.position.x, 30)
+            XCTAssertGreaterThanOrEqual(node.position.y, 0)
+            XCTAssertLessThanOrEqual(node.position.y, 20)
+        }
+    }
+
+    // MARK: - 缺陷 #370 回归：layout 输入重复 page.id 必须去重保证 GraphNode.id 唯一
+
+    func testLayout_duplicatePageIDs_deduplicatesNodesByID() {
+        let dupID = UUID()
+        let page1 = KnowledgePage(id: dupID, title: "节点A")
+        let page2 = KnowledgePage(id: dupID, title: "节点A副本")
+        let page3 = KnowledgePage(id: UUID(), title: "节点B")
+
+        let result = GraphLayoutProcessor.layout(
+            pages: [page1, page2, page3],
+            linkResolver: { _ in nil },
+            canvasSize: CGSize(width: 800, height: 600)
+        )
+        XCTAssertEqual(result.nodes.count, 2, "重复 page.id 必须去重，避免重复 GraphNode.id 冲突")
+        XCTAssertEqual(Set(result.nodes.map(\.id)).count, 2)
     }
 }

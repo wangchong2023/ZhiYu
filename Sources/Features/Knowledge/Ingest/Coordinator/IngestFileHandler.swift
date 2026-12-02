@@ -21,6 +21,10 @@ extension IngestCoordinator {
         if checkImportCooldown() { return }
         switch result {
         case .success(let urls):
+            guard !useSmartIngest || isLLMConfigured else {
+                showLLMAlert = true
+                return
+            }
             for url in urls {
                 importSingleFile(at: url)
             }

@@ -18,19 +18,19 @@ import AppKit
 #endif
 
 // MARK: - 3D 图谱组件私有常量
-private enum Graph3DUIConstants {
+enum Graph3DUIConstants {
     static let controlPadding: CGFloat = DesignTokens.SystemSpacing.contentMedium
     static let filterOffsetX: CGFloat = -50
     static let filterOffsetY: CGFloat = -20
     static let filterShadowRadius: CGFloat = DesignTokens.SystemSpacing.element
     static let filterShadowX: CGFloat = -4
     static let filterShadowY: CGFloat = DesignTokens.SystemSpacing.tiny
-    static let filterPopupScale: CGFloat = CGFloat(DesignTokens.Reference.Opacity.eighty)
+    static let filterPopupScale: CGFloat = CGFloat(DesignTokens.SystemOpacity.textSecondary)
     static let cameraZMin: Float = Float(DesignTokens.SystemSpacing.extraSmall)
 }
 
 // MARK: - 3D 图谱场景配置（非 UI 语境）
-private enum Graph3DSceneConfig {
+enum Graph3DSceneConfig {
     static let filterSpringResponse: CGFloat = 0.35
     static let panDampening: Float = 0.005
     static let cameraZDefault: Float = 60
@@ -84,10 +84,10 @@ private func applyZoomScale(
 ) {
     if isChanged {
         let newZ = cameraZ / factor
-        // 约束限制防极端穿透飞出
-        cameraNode.position.z = max(Graph3DUIConstants.cameraZMin, min(newZ, Graph3DSceneConfig.cameraZMax))
+        // 约束限制防极端穿透飞出（iOS 相机分量为 Float，macOS 为 CGFloat，走跨平台桥接）
+        cameraNode.position = AppSceneKitVector3.withZ(max(Graph3DUIConstants.cameraZMin, min(newZ, Graph3DSceneConfig.cameraZMax)), in: cameraNode.position)
     } else if isEnded {
-        cameraZ = cameraNode.position.z
+        cameraZ = AppSceneKitVector3.z(cameraNode.position)
     }
 }
 /// 消除 iOS/macOS handlePan 的重复逻辑，接收原始 translation 与状态标志
@@ -106,12 +106,12 @@ private func applyPanRotation(
         let deltaY = Float(translationX) * dampening
         let deltaX = Float(translationY) * dampening
 
-        // 将位移积分转换为相机的 Euler 空间旋转
-        cameraNode.eulerAngles.y = currentAngleY - deltaY
-        cameraNode.eulerAngles.x = currentAngleX - deltaX
+        // 将位移积分转换为相机的 Euler 空间旋转（iOS 分量为 Float，macOS 为 CGFloat，走跨平台桥接）
+        cameraNode.eulerAngles = AppSceneKitVector3.withY(currentAngleY - deltaY, in: cameraNode.eulerAngles)
+        cameraNode.eulerAngles = AppSceneKitVector3.withX(currentAngleX - deltaX, in: cameraNode.eulerAngles)
     } else if isEnded {
-        currentAngleY = cameraNode.eulerAngles.y
-        currentAngleX = cameraNode.eulerAngles.x
+        currentAngleY = AppSceneKitVector3.y(cameraNode.eulerAngles)
+        currentAngleX = AppSceneKitVector3.x(cameraNode.eulerAngles)
     }
 }
 
@@ -132,9 +132,9 @@ class Graph3DCoordinatorBase: NSObject {
 
     /// 同步当前物理相机的几何空间参数
     func syncCameraState(from cameraNode: SCNNode) {
-        currentAngleX = cameraNode.eulerAngles.x
-        currentAngleY = cameraNode.eulerAngles.y
-        cameraZ = cameraNode.position.z
+        currentAngleX = AppSceneKitVector3.x(cameraNode.eulerAngles)
+        currentAngleY = AppSceneKitVector3.y(cameraNode.eulerAngles)
+        cameraZ = AppSceneKitVector3.z(cameraNode.position)
     }
 
     /// 提取相机节点，消除 handlePan/handlePinch/handleMagnify 的重复 guard
@@ -360,266 +360,3 @@ struct TappableSceneView: NSViewRepresentable {
     func makeCoordinator() -> Graph3DmacOSCoordinator { Graph3DmacOSCoordinator(onNodeTap: onNodeTap) }
 }
 #endif
-
-// MARK: - CGPoint3D
-/// 3D 坐标点
-/// 3D 坐标空间点模型
-/// 负责定义节点在 SceneKit 笛卡尔坐标系中的 X/Y/Z 位置
-struct CGPoint3D {
-    let x: CGFloat
-    let y: CGFloat
-    let z: CGFloat
-}
-
-// MARK: - Graph3D Controls Overlay
-/// 3D 图谱控制面板：自动旋转/重置相机/筛选按钮
-/// 3D 图谱控制面板组件
-/// 负责提供相机对焦、全屏切换、自动旋转及页面类型过滤等空间导航控制功能
-struct Graph3DControlsOverlay: View {
-    @Binding var autoRotate: Bool
-    @Binding var filterType: PageType?
-    @Binding var isFullScreen: Bool
-    @Binding var hideControls: Bool
-
-    let onAutoRotateToggle: () -> Void
-    let onResetCamera: () -> Void
-    let onZoomIn: () -> Void
-    let onZoomOut: () -> Void
-
-    var body: some View {
-        let iconColor: Color = isFullScreen ? .white : .appText
-
-        VStack(spacing: DesignTokens.Spacing.small) {
-            // Fullscreen toggle
-            controlButton(
-                icon: isFullScreen ? DesignTokens.Icons.fullscreenExit : DesignTokens.Icons.fullscreenEnter,
-                iconColor: iconColor,
-                accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dFullscreen
-            ) {
-                withAnimation(.spring()) {
-                    isFullScreen.toggle()
-                    showFilterPopup = false // 切换模式时自动折叠菜单
-                    if !isFullScreen { hideControls = false } // 退出全屏时强制显示
-                }
-            }
-
-            // Hide controls toggle - 仅在全屏模式下显示
-            if isFullScreen {
-                controlButton(
-                    icon: DesignTokens.Icons.eyeSlashOutline,
-                    iconColor: iconColor,
-                    accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dHideControls
-                ) {
-                    withAnimation(.spring()) {
-                        hideControls = true
-                    }
-                }
-            }
-
-            // Auto-rotate toggle - 仅在全屏模式下显示
-            if isFullScreen {
-                controlButton(
-                    icon: autoRotate ? DesignTokens.Icons.refreshCircleFill : DesignTokens.Icons.refreshCircle,
-                    iconColor: autoRotate ? Color.appAccent : iconColor,
-                    accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dAutoRotate
-                ) {
-                    onAutoRotateToggle()
-                }
-            }
-
-            // Reset camera
-            controlButton(
-                icon: DesignTokens.Icons.scope,
-                iconColor: iconColor,
-                accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dResetCamera
-            ) {
-                onResetCamera()
-            }
-
-            // Zoom In
-            controlButton(
-                icon: DesignTokens.Icons.plusMagnifyingglass,
-                iconColor: iconColor,
-                accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dZoomIn
-            ) {
-                onZoomIn()
-            }
-
-            // Zoom Out
-            controlButton(
-                icon: DesignTokens.Icons.minusMagnifyingglass,
-                iconColor: iconColor,
-                accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dZoomOut
-            ) {
-                onZoomOut()
-            }
-
-            // Filter - 全屏模式下根据用户要求隐藏
-            if !isFullScreen {
-                Button(action: { withAnimation(.spring(response: Graph3DSceneConfig.filterSpringResponse)) { showFilterPopup.toggle() } }) {
-                    Image(systemName: DesignTokens.Icons.filterCircle)
-                        .font(.title3)
-                        .foregroundStyle(filterType == nil ? iconColor : Color.appAccent)
-                        .padding(Graph3DUIConstants.controlPadding)
-                        .background(.ultraThinMaterial)
-                        .clipShape(Circle())
-                        .shadow(color: .black.opacity(filterType == nil ? 0 : DesignTokens.Colors.Opacity.dimmedOpacity), radius: DesignTokens.Spacing.tiny)
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if showFilterPopup {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(L10n.Graph.filter)
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.appSecondary)
-                                .padding(.horizontal, DesignTokens.Spacing.medium)
-                                .padding(.top, DesignTokens.SystemSpacing.tight)
-                                .padding(.bottom, DesignTokens.Spacing.tightPadding)
-                            
-                            Divider().background(Color.appBorder.opacity(DesignTokens.Opacity.shadow))
-                            
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: 0) {
-                                    filterPillRow(
-                                        icon: DesignTokens.Icons.gridOutline,
-                                        title: L10n.Graph.all,
-                                        isSelected: filterType == nil
-                                    ) {
-                                        filterType = nil
-                                        showFilterPopup = false
-                                    }
-
-                                    // 遍历用户可见页面类型，屏蔽 raw 选项
-                                    ForEach(PageType.allVisibleCases) { type in
-                                        filterPillRow(
-                                            icon: type.icon,
-                                            title: type.displayName,
-                                            isSelected: filterType == type
-                                        ) {
-                                            filterType = type
-                                            showFilterPopup = false
-                                        }
-                                    }
-                                }
-                                .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .frame(maxHeight: DesignTokens.Spacing.Grid.emptyStateHeight) 
-                        }
-                        .frame(width: DesignTokens.Metrics.graphControlWidth)
-                        .background(
-                            RoundedRectangle(cornerRadius: DesignTokens.Spacing.largeRadius)
-                                .fill(.regularMaterial)
-                                .shadow(color: .black.opacity(DesignTokens.Opacity.glass), radius: Graph3DUIConstants.filterShadowRadius, x: Graph3DUIConstants.filterShadowX, y: Graph3DUIConstants.filterShadowY)
-                        )
-                        .offset(x: Graph3DUIConstants.filterOffsetX, y: Graph3DUIConstants.filterOffsetY)
-                        .transition(.asymmetric(
-                            insertion: .scale(scale: Graph3DUIConstants.filterPopupScale).combined(with: .opacity),
-                            removal: .opacity
-                        ))
-                    }
-                }
-                .accessibilityIdentifier("graph3d-filter")
-            }
-        }
-        .onChange(of: isFullScreen) { _, _ in
-            showFilterPopup = false
-        }
-    }
-    
-    @State private var showFilterPopup = false
-
-    /// 3D 控制按钮，消除 5 处重复的 Image+padding+ultraThinMaterial+Circle 链
-    @ViewBuilder
-    private func controlButton(
-        icon: String,
-        iconColor: Color,
-        accessibilityID: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(iconColor)
-                .padding(Graph3DUIConstants.controlPadding)
-                .background(.ultraThinMaterial)
-                .clipShape(Circle())
-        }
-        .accessibilityIdentifier(accessibilityID)
-    }
-
-    /// 筛选 Pill 行，消除"全部"与各类型 Pill 的重复修饰符链
-    @ViewBuilder
-    private func filterPillRow(
-        icon: String,
-        title: String,
-        isSelected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack {
-                Image(systemName: icon)
-                    .font(.caption)
-                Text(title)
-                    .font(.footnote)
-                Spacer()
-                if isSelected {
-                    Image(systemName: DesignTokens.Icons.check)
-                        .font(.caption2.weight(.bold))
-                }
-            }
-            .padding(.horizontal, DesignTokens.Spacing.medium)
-            .padding(.vertical, DesignTokens.SystemSpacing.tight)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(isSelected ? Color.appAccent : .appText)
-    }
-}
-
-// MARK: - Graph3D Node Info Bar
-/// 3D 图谱节点信息栏：显示选中节点的类型、标题和""按钮
-/// 3D 节点详情浮栏组件
-/// 负责在选中 3D 节点时提供轻量级的信息摘要及进入详情页的快速入口
-struct Graph3DNodeInfoBar: View {
-    let page: KnowledgePage
-    let onViewPage: () -> Void
-
-    var body: some View {
-        HStack(spacing: DesignTokens.Spacing.medium) {
-            Circle()
-                .fill(Color.fromModelColorName(page.pageType.colorName))
-                .frame(width: DesignSystem.Timeline.indicatorSize, height: DesignSystem.Timeline.indicatorSize)
-                .overlay {
-                    Image(systemName: page.displayIcon)
-                        .font(.caption)
-                        .foregroundStyle(.white)
-                }
-
-            VStack(alignment: .leading, spacing: DesignTokens.Spacing.atomic) {
-                Text(page.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.appText)
-                Text(page.pageType.displayName)
-                    .font(.caption)
-                    .foregroundStyle(.appSecondary)
-            }
-
-            Spacer()
-
-            Button(action: onViewPage) {
-                Text(L10n.Graph.viewDetail)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.appAccent)
-                    .padding(.horizontal, DesignTokens.Spacing.medium)
-                    .padding(.vertical, DesignTokens.Spacing.tightPadding)
-                    .background(Color.appAccent.opacity(DesignTokens.Opacity.glass))
-                    .clipShape(Capsule())
-            }
-            .accessibilityIdentifier("graph3d-view-page")
-        }
-        .padding()
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.largeRadius))
-        .padding(.horizontal)
-        .padding(.bottom, DesignTokens.Spacing.small)
-    }
-}

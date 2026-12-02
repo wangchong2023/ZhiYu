@@ -38,11 +38,23 @@ final class PencilManager: NSObject {
     
 #if os(iOS)
 
-    /// 注册
+    /// 注册（幂等：先移除同一视图上已有的 UIPencilInteraction，防止重复叠加触发多次双击回调）
     func register(to view: UIView) {
-        let interaction = UIPencilInteraction()
-        interaction.delegate = self
-        view.addInteraction(interaction)
+        unregister(from: view)
+        let newInteraction = UIPencilInteraction()
+        newInteraction.delegate = self
+        view.addInteraction(newInteraction)
+        self.interaction = newInteraction
+    }
+
+    /// 注销视图上已绑定的 Apple Pencil 交互
+    func unregister(from view: UIView) {
+        for existing in view.interactions where existing is UIPencilInteraction {
+            view.removeInteraction(existing)
+            if existing === self.interaction {
+                self.interaction = nil
+            }
+        }
     }
 #endif
 }

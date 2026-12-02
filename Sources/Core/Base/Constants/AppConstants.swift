@@ -104,6 +104,16 @@ public struct AppConstants {
         }
     }
     
+    // MARK: - 外部端点与官网 URL
+    public struct URLs {
+        /// 智宇官方网站 / 帮助中心
+        public static let officialWebsite: String = "https://izhiyu.top"
+        /// Google OIDC 授权端点
+        public static let googleAuthorizationEndpoint: String = "https://accounts.google.com/o/oauth2/v2/auth"
+        /// Google OIDC 令牌端点
+        public static let googleTokenEndpoint: String = "https://oauth2.googleapis.com/token"
+    }
+    
     // MARK: - 存储与基础配置
     public struct Storage {
         /// 数据库文件名 (向下兼容)
@@ -285,6 +295,8 @@ public struct AppConstants {
             public static let hasCompletedOnboarding = "app_has_completed_onboarding"
             public static let selectedTab = "app_selected_tab"
             public static let firstLaunchTime = "app.firstLaunchTime"
+            /// 主侧栏列宽迁移标记（v2：260pt → 200pt，清理旧的 NSSplitView 自动保存帧）
+            public static let sidebarWidthMigration = "app.sidebarWidthMigration.v2"
             
             // ── 认证与会话 ──
             public static let authIsAuthenticated = "auth.isAuthenticated"
@@ -454,9 +466,9 @@ extension AppConstants {
         /// 引用 SystemConstants.Version.defaultSemVer 作为默认值
         public static let semVer: String = SystemConstants.Version.defaultSemVer
         /// Git 短提交哈希（构建时自动注入）
-        public static let gitShortHash = "86ed6a32"
+        public static let gitShortHash = "c9529d3d"
         /// 构建时间戳 ISO 8601（构建时自动注入）
-        public static let buildTimestamp = "2026-10-21T12:13:39Z"
+        public static let buildTimestamp = "2026-12-02T01:51:02Z"
     }
 
     /// 通用格式化常量

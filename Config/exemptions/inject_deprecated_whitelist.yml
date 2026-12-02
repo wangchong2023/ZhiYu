@@ -1,3 +1,4 @@
+# 废弃注入冻结白名单（已清理全部历史僵尸条目，当前精准锁死 47 项，禁止新增）
 inject_deprecated_whitelist:
 - file: Sources/Platforms/watchOS/WatchVoiceCaptureView.swift
   line: 20
@@ -32,12 +33,6 @@ inject_deprecated_whitelist:
 - file: Sources/Platforms/iOS/Services/iOSWatchSyncService.swift
   line: 72
   type: ServiceContainer.shared
-  reason: P7 渐进式迁移存量
-  added: '2026-08-12'
-  expiry_check: P7
-- file: Sources/Core/System/Security/KeychainService.swift
-  line: 30
-  type: '@Inject'
   reason: P7 渐进式迁移存量
   added: '2026-08-12'
   expiry_check: P7
@@ -91,13 +86,13 @@ inject_deprecated_whitelist:
   added: '2026-08-12'
   expiry_check: P7
 - file: Sources/Core/Base/Utils/Localized.swift
-  line: 101
+  line: 93
   type: ServiceContainer.shared
   reason: P7 渐进式迁移存量
   added: '2026-08-12'
   expiry_check: P7
 - file: Sources/Core/Base/Utils/Localized.swift
-  line: 113
+  line: 105
   type: ServiceContainer.shared
   reason: P7 渐进式迁移存量
   added: '2026-08-12'
@@ -210,18 +205,6 @@ inject_deprecated_whitelist:
   reason: P7 渐进式迁移存量
   added: '2026-08-12'
   expiry_check: P7
-- file: Sources/App/Lifecycle/AppWindowSceneDelegate.swift
-  line: 28
-  type: ServiceContainer.shared
-  reason: P7 渐进式迁移存量
-  added: '2026-08-12'
-  expiry_check: P7
-- file: Sources/App/Lifecycle/AppWindowSceneDelegate.swift
-  line: 29
-  type: ServiceContainer.shared
-  reason: P7 渐进式迁移存量
-  added: '2026-08-12'
-  expiry_check: P7
 - file: Sources/Shared/DesignSystem/Themes/ThemeManager.swift
   line: 115
   type: ServiceContainer.shared
@@ -235,22 +218,10 @@ inject_deprecated_whitelist:
   added: '2026-08-12'
   expiry_check: P7
 - file: Sources/Shared/Platforms/Adaptor/CrossPlatform.swift
-  line: 28
+  line: 38
   type: ServiceContainer.shared
   reason: P7 渐进式迁移存量
   added: '2026-08-12'
-  expiry_check: P7
-- file: Tests/Unit/Base/ServiceContainerTests.swift
-  line: 38
-  type: '@Inject'
-  reason: 测试 DI 容器本身的功能，保留 @Inject 验证
-  added: '2026-08-19'
-  expiry_check: P7
-- file: Tests/Unit/Base/ServiceContainerTests.swift
-  line: 111
-  type: '@Inject'
-  reason: 测试 DI 容器本身的功能，保留 @Inject 验证
-  added: '2026-08-19'
   expiry_check: P7
 - file: Sources/Platforms/iOS/Services/iOSWatchSyncService.swift
   line: 73
@@ -271,7 +242,7 @@ inject_deprecated_whitelist:
   added: '2026-09-13'
   expiry_check: P11
 - file: Sources/Features/AI/Chat/Model/AIWorkflowStore.swift
-  line: 245
+  line: 243
   type: ServiceContainer.shared
   reason: synthesisStore 局部解析，避免循环依赖
   added: '2026-09-13'
@@ -294,15 +265,15 @@ inject_deprecated_whitelist:
   reason: DI 核心初始化代码，registerStoresToContainer
   added: '2026-09-15'
   expiry_check: P11
-- file: Sources/Features/AI/Chat/Model/AIWorkflowStore.swift
-  line: 240
-  type: ServiceContainer.shared
-  reason: synthesisStore 局部解析，避免循环依赖
-  added: '2026-09-15'
-  expiry_check: P11
-- file: Sources/Infrastructure/LLM/LLMModels.swift
-  line: 257
+- file: Sources/Infrastructure/LLM/LLMConfigStore.swift
+  line: 83
   type: ServiceContainer.shared
   reason: LLMConfigStore.init() 中解析 keyStore，@Dependency 在存储属性未初始化时不可访问
   added: '2026-09-28'
+  expiry_check: P11
+- file: Sources/Features/System/ModelManager/ModelLabManager+Inference.swift
+  line: 99
+  type: ServiceContainer.shared
+  reason: 端侧推理服务解析，@Dependency 局部解析临时方案
+  added: '2026-11-06'
   expiry_check: P11

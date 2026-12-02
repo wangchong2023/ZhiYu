@@ -63,7 +63,13 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
     public private(set) var globalDBURL: URL?
 
     /// 是否运行于 Unit Test 单元测试管道中。
-    public var isInTesting: Bool = false
+    public var usesTransientStorage: Bool = false
+
+    /// 挂起的异步签名刷新任务（保证 releaseDatabaseConnection / setup 与后续 switchDatabase 串行，消除 WAL 签名竞态）。
+    private var pendingSignatureTask: Task<Void, Never>?
+
+    /// 切库串行化协调器（保证并发多 Vault 热切换按 FIFO 严格串行，杜绝交错关闭连接池与 dbURL/dbWriter 错配）。
+    private let switchSerializer = DatabaseSwitchSerializer()
 
     // MARK: - 注入点（业务能力通过闭包注入，本类型零业务依赖）
 
@@ -104,7 +110,7 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
     public func setupGlobal(at url: URL) throws {
         self.globalDBURL = url
         guard let globalMigrator else {
-            fatalError("[GenericDatabaseManager] globalMigrator 未注入，无法迁移全局库")
+            throw DatabaseError.migratorNotConfigured("globalMigrator")
         }
         let globalPool = try createAndMigrateDatabase(at: url, migrator: globalMigrator)
         self.globalWriter = globalPool
@@ -130,7 +136,7 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
             // 3. 建立默认专属物理库连接
             self.dbURL = url
             guard let vaultMigrator else {
-                fatalError("[GenericDatabaseManager] vaultMigrator 未注入，无法迁移专属库")
+                throw DatabaseError.migratorNotConfigured("vaultMigrator")
             }
             let dbPool = try createAndMigrateDatabase(at: url, migrator: vaultMigrator)
             self.dbWriter = dbPool
@@ -147,16 +153,16 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
         }
     }
 
-    /// 为单元测试管道强制重连与注入内存/临时物理数据库连接池。
-    /// - Parameter writer: 由测试套件临时开辟的 DatabaseWriter。
+    /// 配置瞬态数据库连接及独立的内存全局库，供临时工作区使用。
+    /// - Parameter writer: 调用方持有的瞬态 DatabaseWriter。
     /// - Throws: Schema 迁移异常。
-    public func setupForTesting(with writer: any DatabaseWriter) throws {
+    public func setupInMemory(with writer: any DatabaseWriter) throws {
         self.dbWriter = writer
-        self.isInTesting = true
+        self.usesTransientStorage = true
 
         // 对专属瞬态内存主数据库执行迁移
         guard let vaultMigrator else {
-            fatalError("[GenericDatabaseManager] vaultMigrator 未注入")
+            throw DatabaseError.migratorNotConfigured("vaultMigrator")
         }
         try vaultMigrator.migrate(writer)
 
@@ -164,7 +170,7 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
         let globalQueue = try DatabaseQueue()
         self.globalWriter = globalQueue
         guard let globalMigrator else {
-            fatalError("[GenericDatabaseManager] globalMigrator 未注入")
+            throw DatabaseError.migratorNotConfigured("globalMigrator")
         }
         try globalMigrator.migrate(globalQueue)
 
@@ -185,9 +191,11 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
         }
     }
 
-    /// 异步刷新物理签名。
+    /// 异步刷新物理签名（串行排队，避免并发切库时竞态）。
     private func scheduleSignatureUpdate(for url: URL) {
-        Task.detached { [weak self] in
+        let previousTask = pendingSignatureTask
+        pendingSignatureTask = Task.detached { [weak self] in
+            await previousTask?.value
             await self?.signatureUpdater?(url)
         }
     }
@@ -205,7 +213,7 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
             let memoryQueue = try DatabaseQueue()
             self.dbWriter = memoryQueue
             guard let vaultMigrator else {
-                fatalError("[GenericDatabaseManager] vaultMigrator 未注入")
+                throw DatabaseError.migratorNotConfigured("vaultMigrator")
             }
             try vaultMigrator.migrate(memoryQueue)
 
@@ -213,7 +221,7 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
             let memoryGlobalQueue = try DatabaseQueue()
             self.globalWriter = memoryGlobalQueue
             guard let globalMigrator else {
-                fatalError("[GenericDatabaseManager] globalMigrator 未注入")
+                throw DatabaseError.migratorNotConfigured("globalMigrator")
             }
             try globalMigrator.migrate(memoryGlobalQueue)
 
@@ -231,9 +239,21 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
     // MARK: - 多库热切换
 
     /// 物理热切换当前激活的专属数据库（Multi-Vault Switching）。
-    /// - Important: `async throws`，通过注入的事务排空闭包消除主线程信号量等待死锁隐患。
+    /// - Important: `async throws`，通过 `DatabaseSwitchSerializer` 严格串行化并发切库请求，
+    ///   并通过注入的事务排空闭包消除主线程信号量等待死锁隐患。
     public func switchDatabase(to vaultID: UUID, at url: URL) async throws {
+        try await switchSerializer.enqueue { [self] in
+            try await self.performSwitchDatabase(to: vaultID, at: url)
+        }
+    }
+
+    /// 实际执行单次物理热切换逻辑（由 `switchSerializer` 保证互斥串行）
+    private func performSwitchDatabase(to vaultID: UUID, at url: URL) async throws {
         MinimalLogger.shared.info(" [GenericDatabaseManager] Starting physical multi-database hot swap => Target: \(url.lastPathComponent)")
+
+        // 等待前一次释放连接或初始化触发的签名更新落盘，消除 exitVault → selectVault 竞态
+        await pendingSignatureTask?.value
+        pendingSignatureTask = nil
 
         // 0. 切换前对目标专属库进行完整性校验
         if FileManager.default.fileExists(atPath: url.path), let integrityVerifier {
@@ -265,10 +285,19 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
 
         // 2. 重新配置并开辟新库连接池，自动运行 Schema 迁移
         guard let vaultMigrator else {
-            fatalError("[GenericDatabaseManager] vaultMigrator 未注入")
+            throw DatabaseError.migratorNotConfigured("vaultMigrator")
         }
-        let dbPool = try createAndMigrateDatabase(at: url, migrator: vaultMigrator)
-        self.dbWriter = dbPool
+        // 缺陷 #82 修复：新库创建/迁移失败时降级到内存模式并重抛，避免留下
+        // 「dbURL 已指向新库但 dbWriter == nil」的半开不一致状态（旧连接已关闭不可回滚）。
+        do {
+            let dbPool = try createAndMigrateDatabase(at: url, migrator: vaultMigrator)
+            self.dbWriter = dbPool
+        } catch {
+            MinimalLogger.shared.error(" [GenericDatabaseManager] Database hot-swap failed, degrading to in-memory: \(error.localizedDescription)")
+            self.state = .corrupted(error.localizedDescription)
+            degradeToInMemory(error: error)
+            throw error
+        }
 
         MinimalLogger.shared.info(" [GenericDatabaseManager] Exclusive physical database successfully switched and remounted => \(url.lastPathComponent)")
 
@@ -313,8 +342,9 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
         config.maximumReaderCount = StorageConstants.maximumReaderCount
         config.qos = .userInitiated
 
+        let foreignKeysPragma = "PRAGMA foreign_keys = ON"
         config.prepareDatabase { db in
-            try db.execute(sql: "PRAGMA foreign_keys = ON")
+            try db.execute(sql: foreignKeysPragma)
             try db.execute(sql: "PRAGMA synchronous = \(StorageConstants.synchronousModeNormal)")
             try db.execute(sql: "PRAGMA temp_store = \(StorageConstants.tempStoreMemory)")
             try db.execute(sql: "PRAGMA cache_size = \(StorageConstants.cacheSizeBytes)")
@@ -341,15 +371,22 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
     /// 对指定数据库连接执行 Schema 迁移。
     public func migrate(_ writer: any DatabaseWriter) throws {
         guard let vaultMigrator else {
-            fatalError("[GenericDatabaseManager] vaultMigrator 未注入")
+            throw DatabaseError.migratorNotConfigured("vaultMigrator")
         }
         try vaultMigrator.migrate(writer)
     }
 
-    /// 确定性物理关闭 DatabasePool 连接池，强刷写 WAL 并释放文件描述符。
+    /// 确定性物理关闭 DatabasePool 连接池，强刷写 WAL 并释放文件描述符，随后刷新该文件签名。
     public func releaseDatabaseConnection() {
+        let closedURL = self.dbURL
         closeWriter(self.dbWriter)
         self.dbWriter = nil
+        self.dbURL = nil
+        // WAL checkpoint 在 closeWriter 完成后才会改写主 .sqlite3 文件，必须在关闭后立即刷新签名，
+        // 否则下次 switchDatabase 回到同一笔记本时会触发 HMAC 哈希不匹配。
+        if let closedURL, FileManager.default.fileExists(atPath: closedURL.path) {
+            scheduleSignatureUpdate(for: closedURL)
+        }
     }
 
     /// 物理关闭写入连接（强刷 WAL 并释放文件句柄）。
@@ -370,5 +407,22 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
     /// 重置单例状态用于测试隔离。
     public func resetStateForTesting() {
         reset()
+    }
+}
+
+/// 切库串行化协调器：按 FIFO 顺序串行化所有并发 `switchDatabase` 请求，防止交错关闭连接池。
+private actor DatabaseSwitchSerializer {
+    private var lastTask: Task<Void, Never>?
+
+    func enqueue<T: Sendable>(_ operation: @Sendable @escaping () async throws -> T) async throws -> T {
+        let previous = lastTask
+        let task = Task<T, Error> {
+            await previous?.value
+            return try await operation()
+        }
+        lastTask = Task {
+            _ = try? await task.value
+        }
+        return try await task.value
     }
 }

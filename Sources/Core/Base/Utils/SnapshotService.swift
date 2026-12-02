@@ -14,20 +14,18 @@ import Dependencies
 
 /// 知识版本快照服务 (Snapshot Service)
 /// 用于在页面发生重大变更（如智能折叠、重构）前后记录物理快照，提供“后悔药”机制。
-final class SnapshotService: @unchecked Sendable {
-    private let fileManager = FileManager.default
+final class SnapshotService: Sendable {
+    private enum SnapshotConstants {
+        static let directoryName = ".snapshots"
+    }
+
+    private var fileManager: FileManager { FileManager.default }
     private let snapshotsURL: URL
 
     init() {
-        let docs = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        self.snapshotsURL = docs.appendingPathComponent(".snapshots", isDirectory: true)
-        createDirectoryIfNeeded()
-    }
-
-    private func createDirectoryIfNeeded() {
-        if !fileManager.fileExists(atPath: snapshotsURL.path) {
-            try? fileManager.createDirectory(at: snapshotsURL, withIntermediateDirectories: true)
-        }
+        self.snapshotsURL = ApplicationStorageLocation.dataDirectory(
+            named: SnapshotConstants.directoryName
+        )
     }
 
     /// 为指定页面保存快照

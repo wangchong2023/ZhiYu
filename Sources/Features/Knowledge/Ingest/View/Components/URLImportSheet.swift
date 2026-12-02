@@ -62,7 +62,7 @@ struct URLImportSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(title: L10n.Ingest.batchURLTitle) {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
                     Text(L10n.Ingest.batchURLPlaceholder)
@@ -124,15 +124,16 @@ struct URLImportSheet: View {
                 .background(Color.appCard)
             }
             .accessibilityIdentifier("urlImportSheet") // 添加弹窗主面板测试标识符
-            .navigationTitle(L10n.Ingest.batchURLTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .automatic) {
-                    Button(L10n.Common.cancel) { dismiss() }
-                        .accessibilityIdentifier("urlImportCancelButton") // 添加取消按钮测试标识符
-                }
+        } headerActions: {
+            PanelCloseButton()
+                .accessibilityLabel(L10n.Common.close)
+        } footer: {
+            HStack {
+                Spacer()
+                Button(L10n.Common.cancel) { dismiss() }
+                    .accessibilityIdentifier("urlImportCancelButton")
             }
-            .background(PageBackgroundView(accentColor: .appAccent))
+            .padding(DesignTokens.Spacing.standardPadding)
         }
     }
 }

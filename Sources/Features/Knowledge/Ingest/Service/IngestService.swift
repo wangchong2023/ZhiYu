@@ -18,7 +18,13 @@ actor IngestService: IngestServiceProtocol {
     @Dependency(\.documentExtractionService) private var docExtractor: any DocumentExtractionServiceProtocol
     @Dependency(\.databaseManager) private var dbManager: DatabaseManager
     @ObservationIgnored @Dependency(\.taskCenter) private var taskCenter
-    let scraper = WebScraperProcessor()
+    let scraper: WebScraperProcessor
+
+    /// 初始化 IngestService
+    /// - Parameter scraper: 网页抓取处理器。默认构建生产抓取链；测试可注入带 Mock 责任链的实例。
+    init(scraper: WebScraperProcessor = WebScraperProcessor()) {
+        self.scraper = scraper
+    }
 
     /// 将原始内容摄入知识库：执行安全脱敏、进行 RAG 分块与向量索引、自动抽取并链接已知页面概念。
     /// - Parameters:
@@ -45,13 +51,13 @@ actor IngestService: IngestServiceProtocol {
         fileSize: Int64? = nil,
         sourceType: String? = nil
     ) async throws -> KnowledgePage {
+        try Task.checkCancellation()
         let startTime = Date()
         let manager = dbManager  // 捕获以跨 actor 边界传递
         // Finding #18 修复：通过 TransactionGatekeeper 获取事务许可，排空期间抛 draining
         try await manager.incrementActiveTransactions()
 
-        // Bug #120 修复：defer 中 fire-and-forget Task 不保证及时执行，
-        // 改为在所有退出路径前 await 释放事务许可
+        // Bug #120 & #336 修复：所有退出路径严格精确释放一次事务许可（不在 throw 前重复 decrement）
         do {
             let pageID = UUID()
 
@@ -65,7 +71,7 @@ actor IngestService: IngestServiceProtocol {
             )
 
             // 2. 创建包含归档信息的原始页面
-            // Bug #136 修复：anyCreatePage 失败时返回 nil，需处理
+            // Bug #136 修复：anyCreatePage 失败时返回 nil，由统一 catch 释放事务许可，避免双重 decrement
             guard let rawPage = await pageStore.anyCreatePage(
                 title: title,
                 pageType: type,
@@ -78,7 +84,6 @@ actor IngestService: IngestServiceProtocol {
                 sourceType: sourceType,
                 forceDeepScan: forceDeepScan
             ) else {
-                await manager.decrementActiveTransactions()
                 throw AppError.ingest(L10n.Ingest.error)
             }
 
@@ -170,9 +175,15 @@ actor IngestService: IngestServiceProtocol {
         return page
     }
 
-    /// 安全地将文本中的概念匹配替换为双链（Bug #58 修复：保护已有双链、Markdown 链接与代码块）
+    /// 安全地将文本中的概念匹配替换为双链（保护已有双链、Markdown 链接与代码块，裁剪空白并按大小写去重）
     static func linkConceptsSafely(content: String, concepts: [String]) -> String {
-        guard !concepts.isEmpty else { return content }
+        var seenLower: Set<String> = []
+        let validConcepts = concepts.compactMap { raw -> String? in
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seenLower.insert(trimmed.lowercased()).inserted else { return nil }
+            return trimmed
+        }
+        guard !validConcepts.isEmpty else { return content }
 
         // 1. 保护已有双链、Markdown 链接和代码块
         var protectedMap: [String: String] = [:]
@@ -201,7 +212,7 @@ actor IngestService: IngestServiceProtocol {
         }
 
         // 2. 按 concept 长度降序匹配并替换为双链占位符
-        let sortedConcepts = concepts.sorted { $0.count > $1.count }
+        let sortedConcepts = validConcepts.sorted { $0.count > $1.count }
         var placeholderMap: [String: String] = [:]
         var placeholderIndex = 0
         for concept in sortedConcepts {
@@ -270,9 +281,13 @@ actor IngestService: IngestServiceProtocol {
     /// - Returns: 识别到的现有知识标题字符串列表
     func extractConcepts(from content: String, pages: [KnowledgePage]) -> [String] {
         var found: [String] = []
-        // Bug #122 修复：跳过空标题页面，避免 contains("") 永真导致内容污染
-        for page in pages where !page.title.isEmpty && content.lowercased().contains(page.title.lowercased()) {
+        // 跳过空或纯空白标题页面，避免误匹配空格并造成 [[   ]] 污染
+        let lowerContent = content.lowercased()
+        for page in pages {
+            let trimmedTitle = page.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedTitle.isEmpty && lowerContent.contains(page.title.lowercased()) {
                 found.append(page.title)
+            }
         }
         return found
     }
@@ -298,11 +313,30 @@ actor IngestService: IngestServiceProtocol {
 
         do {
             let text = try await docExtractor.extractText(from: url)
-            if text.isEmpty { return nil }
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
             return try await ingestRawContent(title: extractedTitle, content: text, type: type, forceDeepScan: forceDeepScan, pageStore: pageStore)
         } catch {
             Logger.shared.error("Failed to" + " extract text" + " from document" + " \(url.path):" + " \(error)", error: error)
             return nil
+        }
+    }
+
+    /// 过滤目录中的常规文件 URL（排除子目录条目，防止把目录当作文档摄入并拉高进度分母）
+    nonisolated internal static func regularFileURLs(in directoryURL: URL) -> [URL]? {
+        guard let enumerator = FileManager.default.enumerator(
+            at: directoryURL,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return nil
+        }
+        return enumerator.compactMap { item -> URL? in
+            guard let fileURL = item as? URL,
+                  let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
+                  values.isRegularFile == true else {
+                return nil
+            }
+            return fileURL
         }
     }
 
@@ -318,21 +352,17 @@ actor IngestService: IngestServiceProtocol {
         pageStore: any AnyPageStore
     ) async -> [KnowledgePage] {
 
-        guard let enumerator = FileManager.default.enumerator(
-            at: url,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else {
+        guard let enumeratorArray = Self.regularFileURLs(in: url) else {
             Logger.shared.warning(FeatureConstants.LogDetails.failedTo + FeatureConstants.LogDetails.enumerateFolder + " \(url.path)")
             return []
         }
+        guard !enumeratorArray.isEmpty else { return [] }
 
         let isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
         if isLowPowerMode {
             Logger.shared.info(L10n.Ingest.ecoIndexingLowPower)
         }
 
-        let enumeratorArray = enumerator.compactMap { $0 as? URL }
         let totalCount = enumeratorArray.count
         
         // 接入 TaskCenter (由 TaskCenter 统一触发灵动岛)
@@ -345,18 +375,12 @@ actor IngestService: IngestServiceProtocol {
         return await withTaskGroup(of: (KnowledgePage?, String).self) { group in
             for fileURL in enumeratorArray {
                 group.addTask { [self, pageStore, type] in
-                    // 智适应节流：低功耗模式下每个文件处理后强制休息，释放 CPU
-                    if isLowPowerMode {
-                        try? await Task.sleep(nanoseconds: 200_000_000)
-                    }
-
-                    let page = await self.ingestDocument(at: fileURL, type: type, pageStore: pageStore)
-                    if page != nil {
-                        await MainActor.run {
-                            LocalAnalyticsService.shared.trackEvent(FeatureConstants.AnalyticsKey.documentIngested, properties: [FeatureConstants.AnalyticsKey.format: fileURL.pathExtension])
-                        }
-                    }
-                    return (page, fileURL.lastPathComponent)
+                    await self.processFolderFile(
+                        fileURL,
+                        type: type,
+                        pageStore: pageStore,
+                        isLowPowerMode: isLowPowerMode
+                    )
                 }
             }
 
@@ -373,11 +397,42 @@ actor IngestService: IngestServiceProtocol {
                 await taskCenter.updateLatestStatus(status)
             }
             
-            // Bug #130 修复：确保 completeTask 在异常路径也执行
-            await taskCenter.completeTask(id: taskID)
+            if Task.isCancelled {
+                await taskCenter.failTask(id: taskID, error: CancellationError().localizedDescription)
+            } else {
+                // Bug #130 修复：确保完整执行完毕后标记完成
+                await taskCenter.completeTask(id: taskID)
+            }
             
             return results
         }
+    }
+
+    /// 文件夹批量导入中的单文件摄取辅助（带取消校验与低功耗节流）
+    private func processFolderFile(
+        _ fileURL: URL,
+        type: PageType,
+        pageStore: any AnyPageStore,
+        isLowPowerMode: Bool
+    ) async -> (KnowledgePage?, String) {
+        let filename = fileURL.lastPathComponent
+        guard !Task.isCancelled else { return (nil, filename) }
+        if isLowPowerMode {
+            let lowPowerCooldownNs: UInt64 = 200_000_000
+            try? await Task.sleep(nanoseconds: lowPowerCooldownNs)
+        }
+        guard !Task.isCancelled else { return (nil, filename) }
+
+        let page = await ingestDocument(at: fileURL, type: type, pageStore: pageStore)
+        if page != nil {
+            await MainActor.run {
+                LocalAnalyticsService.shared.trackEvent(
+                    FeatureConstants.AnalyticsKey.documentIngested,
+                    properties: [FeatureConstants.AnalyticsKey.format: fileURL.pathExtension]
+                )
+            }
+        }
+        return (page, filename)
     }
 }
 

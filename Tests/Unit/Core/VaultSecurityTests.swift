@@ -11,7 +11,7 @@
 import XCTest
 import UFPCore
 import LocalAuthentication
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 /// Mock 生物识别提供者，用于控制测试环境下的认证结果
 @MainActor
@@ -129,13 +129,13 @@ final class VaultSecurityTests: XCTestCase {
 
     // MARK: - 生物识别交互
 
-    func testAuthenticateWithBiometricsReturnsTrueIfNoProvider() async {
+    func testAuthenticateWithBiometricsReturnsFalseIfNoProvider() async {
         // 配置一个不支持生物识别的 Provider
         mockProvider.isAvailable = false
         ServiceContainer.shared.register(mockProvider, for: BiometricAuthProviderProtocol.self)
         
         let result = await vault.authenticateWithBiometrics()
-        XCTAssertTrue(result, "在无硬件或未配置策略时，应返回 true 以免死锁")
+        XCTAssertFalse(result, "无可用生物识别时必须 fail-closed，禁止绕过认证")
     }
     
     func testAuthenticateWithBiometricsSuccess() async {
@@ -175,5 +175,29 @@ final class VaultSecurityTests: XCTestCase {
         let result = await vault.unlock()
         XCTAssertFalse(result, "失败的解锁应当返回 false")
         XCTAssertTrue(vault.isLocked, "解锁失败后，金库仍应处于锁定状态")
+    }
+
+    // MARK: - 缺陷 #307 回归：解锁挂起期间触发 lock() 不得被陈旧解锁结果绕过
+
+    /// 验证 unlock() 挂起等待生物识别期间若调用 lock()，陈旧认证成功回调必须被 lockGeneration 拦截，保持锁定态
+    func testUnlock_lockedWhileBiometricsPending_doesNotBypassLock() async {
+        mockProvider.isAvailable = true
+        mockProvider.shouldAuthSucceed = true
+        mockProvider.evaluateDelay = 0.08
+        ServiceContainer.shared.register(mockProvider as any BiometricAuthProviderProtocol,
+                                         for: (any BiometricAuthProviderProtocol).self)
+        vault.lock()
+        XCTAssertTrue(vault.isLocked)
+
+        let unlockTask = Task { @MainActor in
+            await self.vault.unlock()
+        }
+        try? await Task.sleep(nanoseconds: 15_000_000)
+        // 解锁认证中途再次切后台强制锁定
+        vault.lock()
+
+        let unlocked = await unlockTask.value
+        XCTAssertFalse(unlocked, "解锁途中触发 lock() 后陈旧生物识别结果必须返回 false")
+        XCTAssertTrue(vault.isLocked, "陈旧生物识别回调绝不得绕过新的 lock() 将 isLocked 置为 false")
     }
 }

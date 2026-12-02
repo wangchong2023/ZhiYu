@@ -9,6 +9,7 @@
 //  核心职责：实现 LLM 模块的核心业务逻辑服务。
 //
 import Foundation
+import ZhiYuDomain
 import UFPCore
 import Combine
 import Dependencies
@@ -49,12 +50,8 @@ class LLMService: ObservableObject, LLMServiceProtocol {
     }
     
     /// 安全的访问密钥 API Key。
-    /// UI 自动化测试模式下自愈：拦截并返回测试专用的虚假 Key，解决测试环境因未填写密钥而阻断导入卡片交互的问题。
     var apiKey: String {
         get {
-            if ProcessInfo.processInfo.arguments.contains(LLMConstants.UITesting.launchArg) {
-                return "mock_api_key_for_testing"
-            }
             return configManager?.apiKey ?? ""
         }
         set { configManager?.apiKey = newValue; objectWillChange.send() }
@@ -73,12 +70,8 @@ class LLMService: ObservableObject, LLMServiceProtocol {
     }
     
     /// AI 模块是否处于开启状态。
-    /// UI 自动化测试模式下自愈：强制返回开启状态，以便测试卡片可交互。
     var isEnabled: Bool {
         get {
-            if ProcessInfo.processInfo.arguments.contains(LLMConstants.UITesting.launchArg) {
-                return true
-            }
             return configManager?.isEnabled ?? false
         }
         set { configManager?.isEnabled = newValue; objectWillChange.send() }
@@ -97,11 +90,7 @@ class LLMService: ObservableObject, LLMServiceProtocol {
     }
 
     /// 判断大模型所需的密钥、地址及开关是否已配置就绪。
-    /// UI 自动化测试模式下自愈：默认返回就绪状态，确保 RAG 链路和导入入口彻底打通。
     var isReady: Bool {
-        if ProcessInfo.processInfo.arguments.contains(LLMConstants.UITesting.launchArg) {
-            return true
-        }
         return configManager?.isReady ?? false
     }
 
@@ -235,10 +224,17 @@ class LLMService: ObservableObject, LLMServiceProtocol {
         return await reranker.generateHypotheticalDocument(query: query)
     }
 
+    private enum ValidationConstants {
+        static let errorCodeGeneric = "ERR"
+        static let errorCodeUnauthorized = "401"
+        static let errorCodeRateLimited = "429"
+        static let errorCodeStreamEmpty = "STREAM_EMPTY"
+    }
+
     /// AI 模块连通性与响应测速测试 — 同时验证非流式与流式信道。
     /// 阶段 1：非流式探活（generate "Hi" → 期望 "OK"）
     /// 阶段 2：流式信道验证（chatStream "ping" → 读取首个非空 chunk）
-    /// 任一阶段失败均返回失败 ValidationResult 并携带错误信息。
+    /// 任一阶段失败（含流式返回空流未吐出任何非空 chunk）均返回失败 ValidationResult 并携带错误信息。
     func validateAPIKey() async throws -> ValidationResult {
         let start = Date()
         var streamTested = false
@@ -248,15 +244,26 @@ class LLMService: ObservableObject, LLMServiceProtocol {
             // 阶段 1：非流式快速探活
             _ = try await generate(prompt: LLMConstants.HealthCheck.prompt, systemPrompt: LLMConstants.HealthCheck.systemPrompt)
 
-            // 阶段 2：流式信道验证 — 确保聊天管道可用
+            // 阶段 2：流式信道验证 — 确保聊天管道可用且至少产出 1 个非空 chunk
+            streamTested = true
             let stream = chatStream(query: LLMConstants.HealthCheck.prompt, history: [], pages: [])
             for try await chunk in stream where !chunk.isEmpty {
-                    streamTested = true
-                    streamOK = true
-                    break
+                streamOK = true
+                break
             }
 
             let latency = LLMLatencyCalculator.milliseconds(since: start)
+            guard streamOK else {
+                return ValidationResult(
+                    isSuccess: false,
+                    latencyMS: latency,
+                    streamTested: streamTested,
+                    streamOK: false,
+                    errorCode: ValidationConstants.errorCodeStreamEmpty,
+                    errorMessage: LLMError.invalidResponse.localizedDescription
+                )
+            }
+
             return ValidationResult(
                 isSuccess: true,
                 latencyMS: latency,
@@ -267,15 +274,15 @@ class LLMService: ObservableObject, LLMServiceProtocol {
             )
         } catch {
             let latency = LLMLatencyCalculator.milliseconds(since: start)
-            var code = "ERR"
+            var code = ValidationConstants.errorCodeGeneric
             if let llmErr = error as? LLMError {
                 switch llmErr {
                 case .unauthorized:
-                    code = "401"
+                    code = ValidationConstants.errorCodeUnauthorized
                 case .httpError(let statusCode):
                     code = "\(statusCode)"
                 case .rateLimited:
-                    code = "429"
+                    code = ValidationConstants.errorCodeRateLimited
                 default:
                     break
                 }

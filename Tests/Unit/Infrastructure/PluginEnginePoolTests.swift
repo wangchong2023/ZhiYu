@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 #if !os(watchOS)
 import JavaScriptCore
@@ -172,6 +172,25 @@ final class PluginEnginePoolTests: XCTestCase {
         let result = ctx.evaluateScript("globalThis.add(3, 4)")
         XCTAssertEqual(result?.toNumber().intValue, 7)
         pool.returnContext(ctx)
+    }
+
+    // MARK: - 缺陷 #339 回归：禁止重复归还同一 JSContext 导致并发借出同一实例
+
+    func testReturnContext_duplicateReturnDoesNotHandOutSameInstanceConcurrently() {
+        let localPool = PluginEnginePool()
+        let first = localPool.borrowContext()
+
+        // 模拟异常路径重复归还同一上下文实例
+        localPool.returnContext(first)
+        localPool.returnContext(first)
+
+        let borrowed1 = localPool.borrowContext()
+        let borrowed2 = localPool.borrowContext()
+        XCTAssertTrue(borrowed1 === first, "首次借出应复用已归还上下文")
+        XCTAssertFalse(borrowed1 === borrowed2, "重复归还不得导致同一 JSContext 被并发借出两次")
+
+        localPool.returnContext(borrowed1)
+        localPool.returnContext(borrowed2)
     }
 }
 

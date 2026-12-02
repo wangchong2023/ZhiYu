@@ -27,13 +27,13 @@ public struct SSRFGuard: Sendable {
     /// - Note: 本方法为基础防护，不防御 DNS rebinding（TOCTOU）攻击。
     ///         若威胁模型包含 DNS rebinding，需在调用方解析 DNS 后锁定 IP。
     public static func isSafeURL(_ url: URL) -> Bool {
-        guard let host = url.host?.lowercased() else { return false }
+        guard let host = normalizedHost(from: url) else { return false }
 
-        // 1. 拒绝环回地址（IPv4 字符串精确匹配 + IPv6 归一化字节级检测）
+        // 1. 拒绝环回地址与危险 IPv6（含 ::、::1、IPv4-mapped、fc00::/7、fe80::/10）
         if host == NetworkConstants.Loopback.localhost || host == NetworkConstants.Loopback.loopbackIPv4 {
             return false
         }
-        if isIPv6Loopback(host) {
+        if isIPv6Loopback(host) || isUnsafeIPv6(host) {
             return false
         }
 
@@ -71,6 +71,15 @@ public struct SSRFGuard: Sendable {
 
     // MARK: - IP 格式判断
 
+    /// 提取并规范化 URL 主机名（转小写并剥离 FQDN 尾随点号）
+    private static func normalizedHost(from url: URL) -> String? {
+        guard var host = url.host?.lowercased() else { return nil }
+        while host.hasSuffix(SystemConstants.Character.dot) {
+            host.removeLast()
+        }
+        return host.isEmpty ? nil : host
+    }
+
     /// 判断 host 是否为 IPv6 格式（含冒号或被方括号包裹）
     static func isIPv6Format(_ host: String) -> Bool {
         // 方括号包裹的 IPv6，如 [::1]
@@ -83,12 +92,9 @@ public struct SSRFGuard: Sendable {
         return colonCount >= 2
     }
 
-    /// 判断 host 是否为 IPv6 环回地址（::1 的任何等价形式）
-    /// 使用 POSIX inet_pton 归一化为 16 字节后做字节级检测，
-    /// 覆盖 ::1、0:0:0:0:0:0:0:1、[::1]、[0:0:0:0:0:0:0:1] 等所有形式
+    /// 判断 host 是否为 IPv6 环回地址（::1 的任何等价形式，自动剥离 Zone ID）
     static func isIPv6Loopback(_ host: String) -> Bool {
-        let cleaned = host.replacingOccurrences(of: "[", with: "")
-            .replacingOccurrences(of: "]", with: "")
+        let cleaned = IPAddressUtility.stripIPv6BracketsAndZone(host)
         var address = in6_addr()
         let result = cleaned.withCString { ptr in
             inet_pton(AF_INET6, ptr, &address)
@@ -101,10 +107,23 @@ public struct SSRFGuard: Sendable {
     private static func isIPv6LoopbackBytes(_ address: in6_addr) -> Bool {
         withUnsafeBytes(of: address) { bytes in
             guard bytes.count == NetworkConstants.IPv6PrivateRange.totalBytes else { return false }
-            for index in 0..<NetworkConstants.IPv6PrivateRange.lastByteIndex {
-                if bytes[index] != 0 { return false }
+            for index in 0..<NetworkConstants.IPv6PrivateRange.lastByteIndex where bytes[index] != 0 {
+                return false
             }
             return bytes[NetworkConstants.IPv6PrivateRange.lastByteIndex] == NetworkConstants.IPv6PrivateRange.loopbackMarker
+        }
+    }
+
+    /// 字节级检测危险 IPv6 地址（含 Zone ID 剥离、未指定地址 ::、IPv4 映射/兼容/NAT64 与私有/链路本地段）
+    static func isUnsafeIPv6(_ host: String) -> Bool {
+        let cleaned = IPAddressUtility.stripIPv6BracketsAndZone(host)
+        var address = in6_addr()
+        let result = cleaned.withCString { ptr in
+            inet_pton(AF_INET6, ptr, &address)
+        }
+        guard result == 1 else { return false }
+        return withUnsafeBytes(of: address) { bytes in
+            IPAddressUtility.isDangerousIPv6Bytes(bytes)
         }
     }
 
@@ -113,13 +132,10 @@ public struct SSRFGuard: Sendable {
     // 消除 SSRFGuard 与 IPAddressUtility 之间的 5 处代码重复（~243 tokens）。
     // 调用方直接使用 IPAddressUtility.normalizeIP / IPAddressUtility.isPrivateIPv4。
 
-    /// 校验 IPv6 地址是否属于私有地址段（fc00::/7, fe80::/10）
+    /// 校验 IPv6 地址是否属于私有地址段（fc00::/7, fe80::/10，自动剥离方括号与 Zone ID）
     /// - Note: 调用前应先通过 isIPv6Format 确认 host 为 IPv6 格式
     static func isPrivateIPv6(_ host: String) -> Bool {
-        // 去除方括号
-        let cleaned = host.replacingOccurrences(of: "[", with: "")
-            .replacingOccurrences(of: "]", with: "")
-            .lowercased()
+        let cleaned = IPAddressUtility.stripIPv6BracketsAndZone(host).lowercased()
 
         // fc00::/7 私有地址（fc, fd 开头）
         if cleaned.hasPrefix(NetworkConstants.IPv6PrivateRange.uniqueLocalPrefixFC) || cleaned.hasPrefix(NetworkConstants.IPv6PrivateRange.uniqueLocalPrefixFD) {

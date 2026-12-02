@@ -21,6 +21,36 @@ struct IdentifiableURL: Identifiable {
 
 // MARK: - Mermaid HTML 生成共享函数
 
+/// 转义注入 JS 模板字面量的 Mermaid 代码（含防 `</script>` 闭合逃逸）
+private func escapeMermaidForScript(_ mermaidCode: String) -> String {
+    mermaidCode
+        .replacingOccurrences(of: "\\", with: "\\\\")
+        .replacingOccurrences(of: "`", with: "\\`")
+        .replacingOccurrences(of: "$", with: "\\$")
+        .replacingOccurrences(of: "</", with: "<\\/")
+        .replacingOccurrences(of: "\n", with: "\\n")
+        .replacingOccurrences(of: "\r", with: "")
+}
+
+/// 生成渲染失败时的纯文本安全 DOM 回退脚本（通过 textContent 彻底免疫 XSS）
+private func mermaidFallbackScript(escapedCode: String, fallbackBulletPrefix: String) -> String {
+    """
+    const rawCode = `\(escapedCode)`;
+    const lines = rawCode.split('\\n').filter(l => l.trim() && !l.trim().startsWith('```'));
+    root.textContent = '';
+    const box = document.createElement('div');
+    box.className = 'fallback-box';
+    lines.forEach(line => {
+        const trimmed = line.trim();
+        const node = document.createElement(trimmed.startsWith('#') ? 'h3' : 'div');
+        node.className = trimmed.startsWith('#') ? 'fallback-h3' : 'fallback-item';
+        node.textContent = trimmed.startsWith('#') ? trimmed.replace(/^#+\\s*/, '') : '\(fallbackBulletPrefix)' + trimmed;
+        box.appendChild(node);
+    });
+    root.appendChild(box);
+    """
+}
+
 /// 为 iOS/macOS 双平台提供统一的 Mermaid 渲染 HTML 模板，消除两处 `generateHTML()` 的重复。
 /// - Parameters:
 ///   - mermaidCode: 原始 Mermaid 图表代码
@@ -28,20 +58,15 @@ struct IdentifiableURL: Identifiable {
 ///   - viewportMeta: 是否注入 `<meta name="viewport">` 标签（仅 iOS 需要）
 ///   - bodyExtraStyle: 追加到 body CSS 的额外样式片段
 ///   - fallbackBulletPrefix: fallback 列表项前缀（iOS 无，macOS 使用 `'• '`）
-private func generateMermaidHTML(
+func generateMermaidHTML(
     mermaidCode: String,
     theme: String,
     viewportMeta: Bool = false,
     bodyExtraStyle: String = "",
     fallbackBulletPrefix: String = ""
 ) -> String {
-    let escapedCode = mermaidCode
-        .replacingOccurrences(of: "\\", with: "\\\\")
-        .replacingOccurrences(of: "`", with: "\\`")
-        .replacingOccurrences(of: "$", with: "\\$")
-        .replacingOccurrences(of: "\n", with: "\\n")
-        .replacingOccurrences(of: "\r", with: "")
-
+    let escapedCode = escapeMermaidForScript(mermaidCode)
+    let fallbackJS = mermaidFallbackScript(escapedCode: escapedCode, fallbackBulletPrefix: fallbackBulletPrefix)
     let viewportTag = viewportMeta
         ? "<meta " + "name=\"viewport\" " + "content=\"width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes\">"
         : ""
@@ -65,32 +90,15 @@ private func generateMermaidHTML(
     <body>
         <div id="mermaid-root"></div>
         <script>
-            mermaid.initialize({
-                startOnLoad: false,
-                theme: '\(theme)',
-                securityLevel: 'loose',
-                mindmap: { useMaxWidth: true }
-            });
             (async () => {
                 const root = document.getElementById('mermaid-root');
                 try {
+                    mermaid.initialize({ startOnLoad: false, theme: '\(theme)', securityLevel: 'strict', mindmap: { useMaxWidth: true } });
                     const { svg } = await mermaid.render('mindmap-svg', `\(escapedCode)`);
                     root.innerHTML = svg;
                 } catch (e) {
-                    const rawCode = `\(escapedCode)`;
-                    const lines = rawCode.split('\\n').filter(l => l.trim() && !l.trim().startsWith('```'));
-                    let listHtml = '<div class="fallback-box">';
-                    lines.forEach(line => {
-                        const trimmed = line.trim();
-                        if (trimmed.startsWith('#')) {
-                            const headerText = trimmed.replace(/^#+\\s*/, '');
-                            listHtml += `<h3 class="fallback-h3">${headerText}</h3>`;
-                        } else {
-                            listHtml += `<div class="fallback-item">\(fallbackBulletPrefix)${trimmed}</div>`;
-                        }
-                    });
-                    listHtml += '</div>';
-                    root.innerHTML = listHtml;
+                    document.getElementById('dmindmap-svg')?.remove();
+                    \(fallbackJS)
                 }
             })();
         </script>
@@ -101,36 +109,42 @@ private func generateMermaidHTML(
 
 @MainActor
 /// Mermaid 图表渲染视图
-/// 负责在 WebKit 容器中加载 Mermaid.js 并渲染流程图、甘特图等知识图谱扩展内容
+/// 负责在 WebKit 容器中加载 Mermaid.js 并渲染流程图、甘特图等知识图谱扩展内容。
+/// 平台容器由 Sources/Platforms/{iOS,macOS}/Views 下的 `MermaidPlatformWebView` 提供，本文件不含平台宏。
 struct MermaidWebView: View {
     let mermaidCode: String
     #if canImport(WebKit)
     @State private var webView: WKWebView?
     #endif
-    @State private var showExportSheet = false
-    @State private var identifiablePDFURL: IdentifiableURL?
+
+    /// 缩放步进系数
+    private enum ZoomStep {
+        static let zoomOut: CGFloat = 0.8
+        static let zoomIn: CGFloat = 1.2
+    }
 
     var body: some View {
         #if canImport(WebKit)
         ZStack(alignment: .bottomTrailing) {
-            #if os(macOS)
-            MermaidWKWebViewMac(mermaidCode: mermaidCode, webView: $webView)
+            MermaidPlatformWebView(mermaidCode: mermaidCode, webView: $webView)
                 .appCardClip()
-            #else
-            MermaidWKWebView(mermaidCode: mermaidCode, webView: $webView)
-                .appCardClip()
-            #endif
-            
+
             // Zoom Controls (统一图谱风格：合拢式排列)
             HStack(spacing: 0) {
-                zoomButton(icon: DesignTokens.Icons.minusMagnifyingglass) { zoom(by: 0.8) }
-                zoomButton(icon: DesignTokens.Icons.plusMagnifyingglass) { zoom(by: 1.2) }
-                
+                zoomButton(icon: DesignTokens.Icons.minusMagnifyingglass) {
+                    MermaidPlatformWebView.zoom(webView, by: ZoomStep.zoomOut)
+                }
+                zoomButton(icon: DesignTokens.Icons.plusMagnifyingglass) {
+                    MermaidPlatformWebView.zoom(webView, by: ZoomStep.zoomIn)
+                }
+
                 Divider()
                     .frame(width: DesignTokens.Metrics.dividerThickness, height: DesignTokens.IconSize.small)
                     .background(Color.appBorder.opacity(DesignTokens.Opacity.soft))
-                
-                zoomButton(icon: DesignTokens.Icons.refresh) { resetZoom() }
+
+                zoomButton(icon: DesignTokens.Icons.refresh) {
+                    MermaidPlatformWebView.resetZoom(webView)
+                }
             }
             .background(.ultraThinMaterial)
             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
@@ -142,11 +156,6 @@ struct MermaidWebView: View {
             .padding(DesignSystem.Layout.cardContentPadding)
         }
         .frame(minHeight: DesignTokens.Spacing.Grid.emptyStateHeight)
-        .sheet(item: $identifiablePDFURL) { identifiable in
-            #if os(iOS)
-            ActivityView(activityItems: [identifiable.url])
-            #endif
-        }
         #else
         VStack {
             Image(systemName: DesignTokens.Icons.chartBarDoc)
@@ -173,109 +182,4 @@ struct MermaidWebView: View {
         }
         .buttonStyle(ScaleButtonStyle()) // 使用统一的缩放反馈样式
     }
-
-    private func zoom(by factor: CGFloat) {
-        #if os(iOS)
-        guard let webView = webView else { return }
-        let currentScale = webView.scrollView.zoomScale
-        let newScale = min(max(currentScale * factor, webView.scrollView.minimumZoomScale), webView.scrollView.maximumZoomScale)
-        webView.scrollView.setZoomScale(newScale, animated: true)
-        #endif
-    }
-
-    private func resetZoom() {
-        #if os(iOS)
-        webView?.scrollView.setZoomScale(1.0, animated: true)
-        #endif
-    }
 }
-
-#if canImport(WebKit)
-#if os(iOS)
-struct MermaidWKWebView: UIViewRepresentable {
-    let mermaidCode: String
-    @Binding var webView: WKWebView?
-    
-    /// 创建UIView
-    /// - Parameter context: context
-    /// - Returns: 返回值
-    func makeUIView(context: Context) -> WKWebView {
-        let webView = WKWebView()
-        webView.isOpaque = false
-        webView.backgroundColor = .clear
-        webView.scrollView.isScrollEnabled = true
-        webView.scrollView.maximumZoomScale = 5.0
-        webView.scrollView.minimumZoomScale = 1.0
-        DispatchQueue.main.async {
-            self.webView = webView
-        }
-        return webView
-    }
-    
-    /// 更新UIView
-    /// - Parameter uiView: uiView
-    /// - Parameter context: context
-    func updateUIView(_ uiView: WKWebView, context: Context) {
-        uiView.loadHTMLString(generateHTML(), baseURL: Bundle.main.bundleURL)
-    }
-    
-    private func generateHTML() -> String {
-        generateMermaidHTML(
-            mermaidCode: mermaidCode,
-            theme: "neutral",
-            viewportMeta: true,
-            bodyExtraStyle: " width: 100vw;"
-        )
-    }
-}
-
-struct ActivityView: UIViewControllerRepresentable {
-    let activityItems: [Any]
-
-    /// 创建UIViewController
-    /// - Parameter context: context
-    /// - Returns: 返回值
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
-    }
-
-    /// 更新UIViewController
-    /// - Parameter uiViewController: uiViewController
-    /// - Parameter context: context
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
-}
-
-#elseif os(macOS)
-struct MermaidWKWebViewMac: NSViewRepresentable {
-    let mermaidCode: String
-    @Binding var webView: WKWebView?
-    
-    /// 创建NSView
-    /// - Parameter context: context
-    /// - Returns: 返回值
-    func makeNSView(context: Context) -> WKWebView {
-        let webView = WKWebView()
-        webView.setValue(false, forKey: "drawsBackground")
-        DispatchQueue.main.async {
-            self.webView = webView
-        }
-        return webView
-    }
-    
-    /// 更新NSView
-    /// - Parameter nsView: nsView
-    /// - Parameter context: context
-    func updateNSView(_ nsView: WKWebView, context: Context) {
-        nsView.loadHTMLString(generateHTML(), baseURL: Bundle.main.bundleURL)
-    }
-    
-    private func generateHTML() -> String {
-        generateMermaidHTML(
-            mermaidCode: mermaidCode,
-            theme: "dark",
-            fallbackBulletPrefix: "• "
-        )
-    }
-}
-#endif
-#endif

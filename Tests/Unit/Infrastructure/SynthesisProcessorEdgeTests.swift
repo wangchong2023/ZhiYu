@@ -7,7 +7,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class SynthesisProcessorEdgeTests: XCTestCase {
 
@@ -200,5 +200,26 @@ final class SynthesisProcessorEdgeTests: XCTestCase {
         let text = "# 标题\n## 章节1\n- 要点1\n- 要点2"
         let result = SynthesisProcessor.formatSlidesIfNeeded(text, fallbackTitle: "标题")
         XCTAssertTrue(result.contains("---"))
+    }
+
+    // MARK: - 缺陷 #128 回归：Mermaid 反向括号行不得触发 Range lowerBound > upperBound 致命崩溃
+
+    func testFormatMermaid_reversedBracketsDoNotCrash() {
+        let malformed = "graph TD\nA] --> B["
+        let result = SynthesisProcessor.formatMermaid(malformed, fallbackPrefix: "graph TD")
+        XCTAssertTrue(result.contains("graph TD"))
+    }
+
+    // MARK: - 缺陷 #369 回归：同行多方括号节点保留 `-->` 边连接符，不得跨节点吞噬
+
+    func testFormatMermaid_multipleBracketNodesOnSameLine_preservesEdgeArrow() {
+        let flowchart = """
+        graph TD
+        A[起点] --> B[终点]
+        """
+        let result = SynthesisProcessor.formatMermaid(flowchart, fallbackPrefix: "graph TD")
+        XCTAssertTrue(result.contains("-->"), "同行双节点流程图必须完整保留边连接符 `-->`，got: \(result)")
+        XCTAssertTrue(result.contains("A[\"起点\"]"), "左节点标签应独立引号包裹，got: \(result)")
+        XCTAssertTrue(result.contains("B[\"终点\"]"), "右节点标签应独立引号包裹，got: \(result)")
     }
 }

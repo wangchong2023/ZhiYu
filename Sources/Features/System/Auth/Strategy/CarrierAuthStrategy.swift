@@ -48,21 +48,31 @@ public final class CarrierAuthStrategy: AuthStrategy {
     // MARK: - SDK 全局状态
 
     private static var isInitialized = false
+    private static var configuredAppKey: String?
+
+    /// 运营商登录是否可用：未完成实体 SDK 初始化前入口必须禁用
+    public static var isAvailable: Bool { isInitialized }
 
     /// 重置 SDK 初始化状态（供测试隔离使用）
     /// - Note: internal 可见性，仅测试通过 @testable 调用；生产代码不依赖此方法。
     static func resetInitializedState() {
         isInitialized = false
+        configuredAppKey = nil
     }
     // MARK: - 初始化
 
     /// 初始化运营商 SDK 并预取手机掩码号
-    /// - Parameter appKey: ATAuthSDK 应用密钥
+    /// - Parameter appKey: ATAuthSDK 应用密钥（空或纯空白将被拒绝并保持未初始化态）
     /// 初始化成功后调用 SDK 预取接口将掩码号写入 `AuthService.shared.carrierMaskedPhone`，
     /// 驱动 `AuthPhonePanel` 在用户点击登录之前即可展示真实号码。
     public static func initializeSDK(with appKey: String) {
-        // SDK 接入初始化预留
-        _ = appKey
+        let trimmedKey = appKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty else {
+            isInitialized = false
+            configuredAppKey = nil
+            return
+        }
+        configuredAppKey = trimmedKey
         isInitialized = true
 
         // 预取运营商掩码号：接入 ATAuthSDK 时调用：
@@ -85,7 +95,7 @@ public final class CarrierAuthStrategy: AuthStrategy {
 
     /// 调起运营商授权页，获取 carrierToken
     public func acquireCredentials() async throws -> AuthCredential {
-        guard Self.isInitialized else {
+        guard Self.isInitialized, let appKey = Self.configuredAppKey else {
             throw AuthError.carrierSDKNotInitialized
         }
 
@@ -97,7 +107,7 @@ public final class CarrierAuthStrategy: AuthStrategy {
             credential: "",
             extraInfo: [
                 "carrierToken": carrierToken,
-                "appKey": "zhiyu_app_key",
+                "appKey": appKey,
                 "privacyConsent": "true"
             ]
         )
@@ -110,6 +120,8 @@ public final class CarrierAuthStrategy: AuthStrategy {
 @MainActor
 public final class CarrierAuthStrategy: AuthStrategy {
     public var identityType: String { "carrier" }
+    /// watchOS 不支持运营商登录
+    public static var isAvailable: Bool { false }
     public init() {}
     /// 获取运营商凭证（watchOS 不支持，直接抛错）
     public func acquireCredentials() async throws -> AuthCredential {

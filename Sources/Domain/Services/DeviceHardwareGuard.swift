@@ -45,6 +45,14 @@ public final class DeviceHardwareGuard: Sendable {
     public func evaluateEligibility(for manifest: LLMManifest) -> DeviceEligibility {
         let availableMemoryGb = physicalMemoryInGb
         let requiredMemoryGb = manifest.minDeviceMemoryInGb
+
+        // Fail-closed 防御：物理内存不可读(0)、或清单内存要求为 NaN/Infinity/非正数时一律强限制，防止低内存设备 OOM 强杀
+        guard totalPhysicalMemory > 0,
+              availableMemoryGb.isFinite,
+              requiredMemoryGb.isFinite,
+              requiredMemoryGb > 0 else {
+            return .restricted
+        }
         
         // 1. 内存严重不足以加载该模型
         if availableMemoryGb < requiredMemoryGb - 1.0 {

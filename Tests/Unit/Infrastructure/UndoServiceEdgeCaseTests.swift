@@ -8,7 +8,7 @@
 //
 
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 final class UndoServiceEdgeTests: XCTestCase {
 
@@ -180,5 +180,63 @@ final class UndoServiceEdgeTests: XCTestCase {
 
         XCTAssertFalse(undoService.canRedo, "新操作后 redo 应被清空")
         XCTAssertTrue(undoService.canUndo, "新操作后 undo 应可用")
+    }
+
+    // MARK: - 多 Vault 切换数据隔离（缺陷 #173）
+
+    /// 验证：收到 .vaultWillSwitch 或 .databaseDidSwitch 通知时必须立即清空 undo/redo 栈，
+    /// 防止切换到 Vault B 后按撤销将 Vault A 快照覆盖写入 Vault B。
+    func testVaultSwitchClearsUndoAndRedoStacks() {
+        undoService.pushSnapshot(makePages(count: 2))
+        undoService.pushSnapshot(makePages(count: 3))
+        _ = undoService.undo(currentPages: makePages(count: 4))
+        XCTAssertTrue(undoService.canUndo)
+        XCTAssertTrue(undoService.canRedo)
+
+        NotificationCenter.default.post(name: .vaultWillSwitch, object: nil)
+        XCTAssertFalse(undoService.canUndo, ".vaultWillSwitch 后必须清空 undoStack")
+        XCTAssertFalse(undoService.canRedo, ".vaultWillSwitch 后必须清空 redoStack")
+        XCTAssertNil(undoService.undo(currentPages: makePages(count: 1)))
+
+        undoService.pushSnapshot(makePages(count: 2))
+        XCTAssertTrue(undoService.canUndo)
+        NotificationCenter.default.post(name: .databaseDidSwitch, object: nil)
+        XCTAssertFalse(undoService.canUndo, ".databaseDidSwitch 后必须清空 undoStack")
+    }
+
+    // MARK: - 多线程并发读写与后台通知安全（缺陷 #260）
+
+    /// 验证：高并发 pushSnapshot/undo/redo 与后台线程发送 .vaultWillSwitch 并发交错时无数据竞争崩溃
+    func testConcurrentOperationsAndBackgroundVaultSwitchAreThreadSafe() async throws {
+        // 使用独立 NotificationCenter 隔离后台并发通知，避免向测试宿主中的全局 @MainActor 观察者误广播
+        let isolatedCenter = NotificationCenter()
+        let service = UndoService(notificationCenter: isolatedCenter)
+        let samplePages = makePages(count: 2)
+
+        await withTaskGroup(of: Void.self) { group in
+            for worker in 0..<8 {
+                group.addTask {
+                    for step in 0..<40 {
+                        service.pushSnapshot(samplePages)
+                        if step % 3 == 0 {
+                            _ = service.undo(currentPages: samplePages)
+                        }
+                        if step % 5 == 0 {
+                            _ = service.redo(currentPages: samplePages)
+                        }
+                        if worker == 0 && step % 10 == 0 {
+                            isolatedCenter.post(name: .vaultWillSwitch, object: nil)
+                        }
+                    }
+                }
+            }
+        }
+
+        await MainActor.run {
+            service.clear()
+            XCTAssertFalse(service.canUndo, "并发结束后清空应无残留 undo 状态")
+            XCTAssertFalse(service.canRedo, "并发结束后清空应无残留 redo 状态")
+            XCTAssertNil(service.undo(currentPages: samplePages))
+        }
     }
 }

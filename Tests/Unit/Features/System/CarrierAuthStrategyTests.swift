@@ -9,7 +9,7 @@
 //  核心职责：针对 CarrierAuthStrategy 开展自动化单元测试验证。
 //
 import XCTest
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class CarrierAuthStrategyTests: XCTestCase {
@@ -75,5 +75,17 @@ final class CarrierAuthStrategyTests: XCTestCase {
         } catch let error as AuthError {
             XCTAssertEqual(error, AuthError.carrierTimeout)
         }
+    }
+
+    // MARK: - 缺陷 #366 回归：空/纯空白 appKey 拒绝初始化且真实 appKey 透传至凭证
+
+    func testInitializeSDK_blankAppKeyRemainsUnavailableAndValidKeyPropagates() async throws {
+        CarrierAuthStrategy.initializeSDK(with: "   \t  ")
+        XCTAssertFalse(CarrierAuthStrategy.isAvailable, "纯空白 appKey 不得将运营商 SDK 标记为已初始化")
+
+        CarrierAuthStrategy.initializeSDK(with: "  real_carrier_key_2026  ")
+        XCTAssertTrue(CarrierAuthStrategy.isAvailable)
+        let credential = try await strategy.acquireCredentials()
+        XCTAssertEqual(credential.extraInfo?["appKey"], "real_carrier_key_2026", "应透传裁剪后的真实 appKey")
     }
 }

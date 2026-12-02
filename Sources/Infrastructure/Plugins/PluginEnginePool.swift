@@ -9,7 +9,7 @@
 //  核心职责：提供高并发安全的 JSContext 连接池，控制沙箱资源并防止内存碎片与 OOM。
 //
 
-#if !os(watchOS)
+#if canImport(JavaScriptCore)
 
 import Foundation
 import JavaScriptCore
@@ -95,7 +95,9 @@ final class PluginEnginePool: @unchecked Sendable {
         os_unfair_lock_lock(lockPointer)
         defer { os_unfair_lock_unlock(lockPointer) }
 
-        guard availableContexts.count < maxPoolSize else { return }
+        // 防止同一 JSContext 实例被重复归还后并发借出给多个插件引发 JSC 竞争崩溃
+        guard !availableContexts.contains(where: { $0 === context }),
+              availableContexts.count < maxPoolSize else { return }
 
         context.exception = nil
 
@@ -122,6 +124,7 @@ final class PluginEnginePool: @unchecked Sendable {
             }
         })();
         """)
+        context.exception = nil
         availableContexts.append(context)
     }
 }

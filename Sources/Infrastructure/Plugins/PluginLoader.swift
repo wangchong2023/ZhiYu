@@ -24,35 +24,54 @@ final class PluginLoader {
     /// ZIPFoundation 适配层注入（通过 FileArchiverProtocol 间接调用，不直接 import ZIPFoundation）
     @Dependency(\.fileArchiver) private var archiver: any FileArchiverProtocol
 
-    /// 插件签名密钥的 Keychain 存储键（审查修复 HIGH-3：不再硬编码盐值）
-    private static let signatureKeychainKey = "com.zhiyu.plugin.signature_key"
+    private enum SignatureConstants {
+        static let keychainKey = "com.zhiyu.plugin.signature_key"
+        static let keyByteCount = 32
+    }
 
     // MARK: - 文件名安全校验
 
-    /// 校验 fileName 不含路径穿越字符
+    /// 校验 fileName 非空、非隐藏文件（拒绝前导 `.`）、不含控制字符/换行与路径穿越字符（..、/、\）
     /// - Parameter fileName: 待校验的文件名
-    /// - Returns: 校验通过返回 true，含路径穿越返回 false
-    private func isFileNameSafe(_ fileName: String) -> Bool {
-        !fileName.contains(PluginConstants.FileNameSecurity.pathTraversalMarker)
-            && !fileName.contains(PluginConstants.FileNameSecurity.pathSeparator)
+    /// - Returns: 校验通过返回 true，为空、隐藏文件或含非法字符返回 false
+    internal func isFileNameSafe(_ fileName: String) -> Bool {
+        let disallowed = CharacterSet.controlCharacters.union(.newlines)
+        guard fileName.rangeOfCharacter(from: disallowed) == nil else { return false }
+        let trimmed = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !trimmed.hasPrefix(SystemConstants.Character.dot) else { return false }
+        return !trimmed.contains(PluginConstants.FileNameSecurity.pathTraversalMarker)
+            && !trimmed.contains(PluginConstants.FileNameSecurity.pathSeparator)
+            && !trimmed.contains(PluginConstants.FileNameSecurity.backslashSeparator)
     }
 
     // MARK: - 插件签名校验（VULN-001 修复）
 
-    /// 获取或生成插件签名密钥（审查修复 HIGH-3：密钥存 Keychain，不硬编码在二进制中）
+    /// 获取或生成插件签名密钥（严格区分 Keychain 读取异常与密钥不存在，严禁锁屏/异常时覆写旧密钥）
     /// - Returns: HMAC-SHA256 对称密钥
     private static func getSignatureKey() -> SymmetricKey? {
-        // 尝试从 Keychain 读取
-        if let stored = try? KeychainService.shared.retrieve(key: signatureKeychainKey),
-           let keyData = Data(base64Encoded: stored) {
-            return SymmetricKey(data: keyData)
+        do {
+            if let stored = try KeychainService.shared.retrieve(key: SignatureConstants.keychainKey),
+               let keyData = Data(base64Encoded: stored) {
+                return SymmetricKey(data: keyData)
+            }
+        } catch {
+            // Keychain 临时不可用（如锁屏 errSecInteractionNotAllowed）时直接拒绝，严禁生成新密钥覆写旧密钥
+            Logger.shared.error("[PluginLoader] Keychain unavailable when loading signature key", error: error)
+            return nil
         }
-        // 生成 32 字节随机密钥并存入 Keychain
-        var randomBytes = [UInt8](repeating: 0, count: 32)
+
+        // 仅当 Keychain 明确返回 nil（不存在）时才生成 32 字节随机密钥并持久化
+        var randomBytes = [UInt8](repeating: 0, count: SignatureConstants.keyByteCount)
         let status = SecRandomCopyBytes(kSecRandomDefault, randomBytes.count, &randomBytes)
         guard status == errSecSuccess else { return nil }
         let keyData = Data(randomBytes)
-        try? KeychainService.shared.store(key: signatureKeychainKey, value: keyData.base64EncodedString())
+        do {
+            try KeychainService.shared.store(key: SignatureConstants.keychainKey, value: keyData.base64EncodedString())
+        } catch {
+            Logger.shared.error("[PluginLoader] Failed to persist generated signature key", error: error)
+            return nil
+        }
         return SymmetricKey(data: keyData)
     }
 
@@ -60,16 +79,8 @@ final class PluginLoader {
     /// - Parameters:
     ///   - script: 插件 JS 脚本内容
     ///   - manifest: 插件清单（含 codeSignature 字段）
-    ///   - isTrustedLocal: 是否为内部生成的可信本地插件（loadPluginFromRawJS 路径）
     /// - Returns: true 表示签名有效或为内置信任插件；false 表示签名缺失或不匹配
-    static func verifyPluginSignature(script: String, manifest: PluginManifest, isTrustedLocal: Bool = false) -> Bool {
-        // 审查修复 HIGH-2: local. 豁免仅限 loadPluginFromRawJS 内部生成路径
-        // 外部 manifest（.zyplugin / 明文目录）的 local. 前缀视为可疑，强制要求签名
-        if isTrustedLocal {
-            Logger.shared.warning("[PluginRegistry] \(manifest.id): 内部本地开发插件跳过签名校验")
-            return true
-        }
-
+    static func verifyPluginSignature(script: String, manifest: PluginManifest) -> Bool {
         // 外部 manifest 的 local. 前缀视为可疑，拒绝加载
         if manifest.id.hasPrefix(PluginConstants.DefaultManifest.idPrefix) {
             Logger.shared.error("[PluginRegistry] \(manifest.id): 外部插件使用 local. 前缀，视为可疑，拒绝加载")
@@ -116,14 +127,9 @@ final class PluginLoader {
 
     // MARK: - 插件自动发现机制
 
-    /// 获取 Documents 目录 URL（失败返回 nil）
-    private func documentsURL() -> URL? {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-    }
-
-    /// 获取 Documents/Plugins 目录 URL（失败返回 nil）
+    /// 获取应用私有 Plugins 目录 URL（自动创建并迁移旧 Documents/Plugins）
     private func pluginsDirectoryURL() -> URL? {
-        documentsURL()?.appendingPathComponent("Plugins")
+        ApplicationStorageLocation.dataDirectory(named: StorageConstants.Subdirectory.plugins)
     }
 
     /// 从本地沙盒目录扫描并加载外部脚本插件 (规范化加载机制)
@@ -139,7 +145,9 @@ final class PluginLoader {
         }
 
         do {
-            let files = try fileManager.contentsOfDirectory(at: pluginsDirectory, includingPropertiesForKeys: nil)
+            let files = try fileManager
+                .contentsOfDirectory(at: pluginsDirectory, includingPropertiesForKeys: nil)
+                .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
 
             for file in files {
                 // 🛡️ 检查是否为物理子目录以支持明文文件夹形式的插件
@@ -198,6 +206,10 @@ final class PluginLoader {
                 Logger.shared.warning("[PluginRegistry] \(manifest.id): readmeFiles 缺少 \(locale) 语言")
                 continue
             }
+            guard isFileNameSafe(filename) else {
+                Logger.shared.warning("[PluginRegistry] \(manifest.id): \(locale) README 文件名 (\(filename)) 含非法字符，已跳过")
+                continue
+            }
             let fileURL = extractedDir.appendingPathComponent(filename)
             if !FileManager.default.fileExists(atPath: fileURL.path) {
                 Logger.shared.warning("[PluginRegistry] \(manifest.id): \(locale) README 文件 (\(filename)) 未找到")
@@ -207,24 +219,36 @@ final class PluginLoader {
 
     // MARK: - 持久化资源
 
-    /// 从解压目录复制 icon.png + README 到 Documents/Plugins/{id}_*
-    private func persistPluginAssets(manifest: PluginManifest, extractedDir: URL) {
+    /// 从解压目录复制 icon.png + README 到 Application Support/Plugins/{id}_*
+    internal func persistPluginAssets(manifest: PluginManifest, extractedDir: URL) {
+        guard isFileNameSafe(manifest.id) else {
+            Logger.shared.warning("[PluginRegistry] \(manifest.id): 插件 ID 含非法路径字符，已拒绝持久化资源")
+            return
+        }
         let fileManager = FileManager.default
         guard let assetsDir = pluginsDirectoryURL() else { return }
         try? fileManager.createDirectory(at: assetsDir, withIntermediateDirectories: true)
 
-        // 保存图标
+        // 保存图标（校验 iconFile 路径安全性，防御路径穿越）
         if let iconFile = manifest.iconFile {
-            copyPluginAsset(
-                from: extractedDir.appendingPathComponent(iconFile),
-                to: assetsDir.appendingPathComponent("\(manifest.id)_icon.png"),
-                successLog: "[PluginRegistry] \(manifest.id): icon_saved"
-            )
+            if isFileNameSafe(iconFile) {
+                copyPluginAsset(
+                    from: extractedDir.appendingPathComponent(iconFile),
+                    to: assetsDir.appendingPathComponent("\(manifest.id)_icon.png"),
+                    successLog: "[PluginRegistry] \(manifest.id): icon_saved"
+                )
+            } else {
+                Logger.shared.warning("[PluginRegistry] \(manifest.id): iconFile (\(iconFile)) 含非法路径字符，已跳过")
+            }
         }
 
-        // 保存多语言 README
+        // 保存多语言 README（校验 locale 与 filename 路径安全性，防御路径穿越）
         if let readmeMap = manifest.readmeFiles {
             for (locale, filename) in readmeMap {
+                guard isFileNameSafe(locale), isFileNameSafe(filename) else {
+                    Logger.shared.warning("[PluginRegistry] \(manifest.id): README (\(locale): \(filename)) 含非法路径字符，已跳过")
+                    continue
+                }
                 copyPluginAsset(
                     from: extractedDir.appendingPathComponent(filename),
                     to: assetsDir.appendingPathComponent("\(manifest.id)_\(locale).md")
@@ -233,19 +257,19 @@ final class PluginLoader {
         }
     }
 
-    /// 原子性复制插件资源文件：先删除目标，源存在则复制，可选记录日志
+    /// 原子性复制插件资源文件：源存在且与目标非同一路径时才替换目标，可选记录日志
     /// - Parameters:
     ///   - src: 源文件 URL
     ///   - dst: 目标文件 URL
     ///   - successLog: 复制成功时记录的日志消息（可选）
     private func copyPluginAsset(from src: URL, to dst: URL, successLog: String? = nil) {
+        guard src.standardizedFileURL != dst.standardizedFileURL else { return }
         let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: src.path) else { return }
         try? fileManager.removeItem(at: dst)
-        if fileManager.fileExists(atPath: src.path) {
-            try? fileManager.copyItem(at: src, to: dst)
-            if let log = successLog {
-                Logger.shared.info(log)
-            }
+        try? fileManager.copyItem(at: src, to: dst)
+        if let log = successLog {
+            Logger.shared.info(log)
         }
     }
 
@@ -262,11 +286,11 @@ final class PluginLoader {
         guard isFileNameSafe(pluginID) else { return nil }
         let lang = Locale.current.language.languageCode?.identifier ?? "en"
         let fileManager = FileManager.default
-        guard let documentsURL = documentsURL() else { return nil }
+        guard let pluginsDirectory = pluginsDirectoryURL() else { return nil }
 
         // 尝试用户语言 → en fallback
         for locale in [lang, "en"] {
-            let url = documentsURL.appendingPathComponent("Plugins/\(pluginID)_\(locale).md")
+            let url = pluginsDirectory.appendingPathComponent("\(pluginID)_\(locale).md")
             if fileManager.fileExists(atPath: url.path) {
                 return try? String(contentsOf: url, encoding: .utf8)
             }
@@ -378,7 +402,7 @@ final class PluginLoader {
         validateReadmeFiles(manifest: manifest, extractedDir: extractedDir)
         persistPluginAssets(manifest: manifest, extractedDir: extractedDir)
 
-        #if canImport(JavaScriptCore) && !os(watchOS)
+        #if canImport(JavaScriptCore)
         if let jsPlugin = JavaScriptPlugin(script: script, manifest: manifest) {
             registry?.loadPlugin(jsPlugin)
             Logger.shared.info(successLog(manifest))
@@ -388,44 +412,13 @@ final class PluginLoader {
         #endif
     }
 
-    // MARK: - 裸 .js 加载（兼容旧格式，仅 DEBUG 模式允许跳过签名）
+    // MARK: - 裸脚本加载防护
 
+    /// 未携带 manifest 签名的脚本在所有构建配置中均拒绝加载。
     private func loadPluginFromRawJS(_ fileURL: URL) {
-        // 安全红线：裸 .js 无 manifest 签名，Release 模式下拒绝加载，防止恶意 JS 投递
-        #if !DEBUG
-        Logger.shared.error("[PluginRegistry] Release 模式禁止加载未签名裸 .js: \(fileURL.lastPathComponent)")
-        return
-        #else
-        do {
-            let scriptContent = try String(contentsOf: fileURL, encoding: .utf8)
-            let displayName = fileURL.deletingPathExtension().lastPathComponent
-            let manifest = PluginManifest(
-                id: "\(PluginConstants.DefaultManifest.idPrefix)\(displayName)",
-                version: PluginConstants.DefaultManifest.version,
-                author: PluginConstants.DefaultManifest.author,
-                permissions: PluginConstants.DefaultManifest.permissions,
-                names: [CoreConstants.LanguageCode.en: displayName],
-                descriptions: [CoreConstants.LanguageCode.en: PluginConstants.DefaultManifest.descriptionEn]
-            )
-
-            // 🛡️ VULN-001 修复 + 审查修复 HIGH-2: DEBUG 模式下本地 .js 插件通过 isTrustedLocal 豁免签名
-            // 仅此路径（内部生成 id）允许豁免，外部 manifest 的 local. 前缀会被拒绝
-            guard Self.verifyPluginSignature(script: scriptContent, manifest: manifest, isTrustedLocal: true) else {
-                Logger.shared.error("[PluginRegistry] 拒绝加载未签名 .js: \(displayName)")
-                return
-            }
-
-            #if canImport(JavaScriptCore) && !os(watchOS)
-            if let jsPlugin = JavaScriptPlugin(script: scriptContent, manifest: manifest) {
-                registry?.loadPlugin(jsPlugin)
-                Logger.shared.info("[PluginRegistry] Loaded legacy .js: \(displayName)")
-            }
-            #endif
-        } catch {
-            Logger.shared.error("[PluginRegistry] Failed to load .js: \(fileURL.lastPathComponent)", error: error)
-        }
-        #endif
+        Logger.shared.error("[PluginRegistry] Unsigned script rejected: \(fileURL.lastPathComponent)")
     }
+
 }
 
 // MARK: - 辅助扩展

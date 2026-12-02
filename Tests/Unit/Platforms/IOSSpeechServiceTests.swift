@@ -11,7 +11,8 @@
 
 #if !os(watchOS)
 import XCTest
-@testable import ZhiYu
+import AVFoundation
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class IOSSpeechServiceTests: XCTestCase {
@@ -163,6 +164,80 @@ final class IOSSpeechServiceTests: XCTestCase {
             XCTAssertNotNil(result)
         } catch {
             XCTAssertFalse(error.localizedDescription.isEmpty, "transcribeFile 不存在音频抛错原因不应为空：\(error)")
+        }
+    }
+
+    // MARK: - calculateAudioLevel 边界防御（零帧/非 Float32 缓冲/空历史数组）
+
+    /// 零帧缓冲与非 Float32（floatChannelData == nil）缓冲不得触发除零 NaN 或空指针崩溃
+    func testCalculateAudioLevel_zeroFrameAndInt16Buffer_doesNotCrashOrProduceNaN() async throws {
+        let service = iOSSpeechService()
+        service.audioLevelHistory = []
+
+        // 1. Float32 零帧缓冲
+        let floatFormat = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let zeroBuffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: floatFormat, frameCapacity: 1024))
+        zeroBuffer.frameLength = 0
+        service.calculateAudioLevel(from: zeroBuffer)
+
+        // 2. Int16 非浮点缓冲（floatChannelData 为 nil，frameLength > 0）
+        let int16Format = try XCTUnwrap(
+            AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 44_100, channels: 1, interleaved: false)
+        )
+        let int16Buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: int16Format, frameCapacity: 512))
+        int16Buffer.frameLength = 512
+        service.calculateAudioLevel(from: int16Buffer)
+
+        // 3. 合法 Float32 缓冲在空 audioLevelHistory 下也不得触发 removeFirst() 崩溃
+        let validBuffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: floatFormat, frameCapacity: 256))
+        validBuffer.frameLength = 256
+        if let samples = validBuffer.floatChannelData?[0] {
+            for idx in 0..<256 { samples[idx] = 0.25 }
+        }
+        service.calculateAudioLevel(from: validBuffer)
+
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertTrue(service.audioLevel.isFinite, "audioLevel 必须为有限数值而非 NaN")
+        XCTAssertGreaterThan(service.audioLevel, 0, "有效浮点音频帧应计算出正音量电平")
+        XCTAssertEqual(service.audioLevelHistory.count, 1, "空历史数组收到首帧后应安全追加而非崩溃")
+    }
+
+    // MARK: - 缺陷 #294 回归：停录释放资源与代际递增、同秒录音唯一文件名
+
+    /// 验证 stopRecording 递增录音代际令牌并彻底释放音频引擎与识别请求引用
+    func testStopRecording_clearsResourcesAndAdvancesGeneration() {
+        let service = iOSSpeechService()
+        service.audioEngine = AVAudioEngine()
+        let beforeGeneration = service.recordingGeneration
+
+        service.stopRecording()
+
+        XCTAssertEqual(service.recordingGeneration, beforeGeneration + 1, "stopRecording 必须递增代际令牌以阻断过期回调")
+        XCTAssertNil(service.audioEngine, "stopRecording 后必须释放 audioEngine 防止泄漏")
+        XCTAssertNil(service.audioRecorder, "stopRecording 后必须释放 audioRecorder 防止泄漏")
+        XCTAssertNil(service.recognitionRequest, "stopRecording 后必须释放 recognitionRequest")
+        XCTAssertNil(service.recognitionTask, "stopRecording 后必须释放 recognitionTask")
+    }
+
+    /// 验证同秒连续调用 startAudioRecorder 生成不同路径，防止覆盖前一录音文件
+    func testStartAudioRecorder_rapidConsecutiveCalls_generatesDistinctPaths() {
+        let service = iOSSpeechService()
+        service.startAudioRecorder()
+        let firstURL = service.currentAudioFileURL
+        service.stopRecording()
+
+        service.startAudioRecorder()
+        let secondURL = service.currentAudioFileURL
+        service.stopRecording()
+
+        defer {
+            if let firstURL { try? FileManager.default.removeItem(at: firstURL) }
+            if let secondURL { try? FileManager.default.removeItem(at: secondURL) }
+        }
+
+        if let firstURL, let secondURL {
+            XCTAssertNotEqual(firstURL.lastPathComponent, secondURL.lastPathComponent,
+                              "同秒连续录音必须生成唯一文件名防止覆盖前一次录音")
         }
     }
 }

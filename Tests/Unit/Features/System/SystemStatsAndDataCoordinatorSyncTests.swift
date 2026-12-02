@@ -10,7 +10,7 @@ import XCTest
 import SwiftUI
 import UFPCore
 import Dependencies
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 @MainActor
 final class SystemStatsAndDataCoordinatorSyncTests: XCTestCase {
@@ -44,5 +44,17 @@ final class SystemStatsAndDataCoordinatorSyncTests: XCTestCase {
         let service = MaintenanceService()
         let result = await service.generateInitialNotebooks()
         XCTAssertGreaterThanOrEqual(result.total, 0)
+    }
+
+    // MARK: - 缺陷 #314 回归：切库通知立即取消 DataCoordinator 在途同步任务
+
+    /// 验证 DataCoordinator.sync() 启动后收到 .vaultWillSwitch 通知时立即取消在途同步任务，防止跨库污染 Spotlight
+    func testDataCoordinator_vaultWillSwitch_cancelsActiveSyncTask() {
+        let coordinator = DataCoordinator()
+        coordinator.sync()
+        XCTAssertTrue(coordinator.hasActiveSyncTask, "调用 sync() 后应存在活跃同步任务")
+
+        NotificationCenter.default.post(name: .vaultWillSwitch, object: nil)
+        XCTAssertFalse(coordinator.hasActiveSyncTask, "收到 .vaultWillSwitch 后必须立即取消并清空在途同步任务")
     }
 }

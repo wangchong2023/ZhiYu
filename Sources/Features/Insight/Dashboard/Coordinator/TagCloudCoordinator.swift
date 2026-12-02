@@ -41,10 +41,11 @@ final class TagCloudCoordinator {
 
     // ── 计算属性 ──
 
-    /// 经过搜索过滤后的标签列表
+    /// 经过搜索过滤后的标签列表（忽略搜索词首尾空白，避免纯空格清空全量标签）
     var filteredTags: [(tag: String, count: Int)] {
-        if searchText.isEmpty { return tags }
-        return tags.filter { $0.tag.localizedCaseInsensitiveContains(searchText) }
+        let trimmedQuery = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedQuery.isEmpty { return tags }
+        return tags.filter { $0.tag.localizedCaseInsensitiveContains(trimmedQuery) }
     }
 
     /// 基于选中标签筛选的页面列表
@@ -61,26 +62,33 @@ final class TagCloudCoordinator {
         self.tags = allTags.map { (tag: $0.key, count: $0.value) }.sorted { $0.tag < $1.tag }
     }
 
-    /// 执行标签重命名逻辑
+    /// 执行标签重命名逻辑（剥离首尾空白与换行、跳过同名无操作，并同步更新批量选中集合）
     func performRename() {
-        guard let old = tagToRename, !newTagName.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        let trimmed = newTagName.trimmingCharacters(in: .whitespaces)
-        // Bug 修复：同步更新 selectedTag，避免异步 Task 延迟导致 UI 状态不一致
+        guard let old = tagToRename else { return }
+        let trimmed = newTagName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        tagToRename = nil
+        guard trimmed != old else { return }
+
+        // Bug 修复：同步更新 selectedTag 与 selectedTagsForBulk，避免异步 Task 延迟导致 UI 状态不一致
         if selectedTag == old { selectedTag = trimmed }
+        if selectedTagsForBulk.remove(old) != nil {
+            selectedTagsForBulk.insert(trimmed)
+        }
         Task {
             await store.renameTag(old, to: trimmed)
             await fetchData()
         }
-        tagToRename = nil
         haptic.trigger(.success)
     }
 
     /// 执行标签删除逻辑
     func performDelete() {
         if let tag = tagToDelete {
+            selectedTagsForBulk.remove(tag)
+            if selectedTag == tag { selectedTag = nil }
             Task {
                 await store.deleteTag(tag)
-                if selectedTag == tag { selectedTag = nil }
                 await fetchData()
             }
         }
@@ -88,9 +96,9 @@ final class TagCloudCoordinator {
         haptic.trigger(.success)
     }
 
-    /// 创建新标签并自动设为选中状态
+    /// 创建新标签并自动设为选中状态（剥离首尾空白与换行）
     func performAddTag() {
-        let trimmed = addTagName.trimmingCharacters(in: .whitespaces)
+        let trimmed = addTagName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         
         Task {
@@ -109,15 +117,20 @@ final class TagCloudCoordinator {
         haptic.trigger(.success)
     }
     
-    /// 批量删除
+    /// 批量删除（同步快照待删集合防连击重入，并清理指向已删标签的 selectedTag）
     func performBulkDelete() {
         guard !selectedTagsForBulk.isEmpty else { return }
-        Task {
-            await store.bulkDeleteTags(Array(selectedTagsForBulk))
-            selectedTagsForBulk.removeAll()
-            await fetchData()
+        let deletedSet = selectedTagsForBulk
+        let tagsToDelete = Array(deletedSet)
+        selectedTagsForBulk.removeAll()
+        if let current = selectedTag, deletedSet.contains(current) {
+            selectedTag = nil
         }
         isEditMode = false
+        Task {
+            await store.bulkDeleteTags(tagsToDelete)
+            await fetchData()
+        }
         haptic.trigger(.success)
     }
     

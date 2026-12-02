@@ -11,7 +11,7 @@
 
 import XCTest
 import Combine
-@testable import ZhiYu
+@testable import ZhiYuUnitTestHost
 
 /// Mock 云存储提供商
 final class MockCloudStorageProvider: CloudStorageProvider, @unchecked Sendable {
@@ -116,34 +116,33 @@ final class AppSyncOrchestratorTests: XCTestCase {
         }
     }
     
-    /// 测试云端没有快照数据时（例如首次同步，pull 抛出异常），系统自愈自动执行全量 Push 并重置 lastSyncDate
-    func testPerformSyncWhenCloudIsEmpty() async throws {
+    /// 测试云端拉取失败时，严禁用本地数据覆盖云端，必须抛错并置 error 状态
+    func testPerformSyncWhenCloudPullFails_doesNotPushAndReportsError() async throws {
         // Arrange
-        var pushCalled = false
-        nonisolated(unsafe) var pushedPages: [KnowledgePage] = []
-        nonisolated(unsafe) var pushedLogs: [LogEntry] = []
-        
+        nonisolated(unsafe) var pushCalled = false
         provider.pullHandler = {
-            // 模拟云端为空抛出错误
+            // 模拟云端拉取失败（如网络/权限异常）
             throw NSError(domain: "iCloud", code: 404, userInfo: nil)
         }
-        provider.pushHandler = { pages, logs in
+        provider.pushHandler = { _, _ in
             pushCalled = true
-            pushedPages = pages
-            pushedLogs = logs
         }
-        
-        // Act
-        let (pages, logs) = try await orchestrator.performSync(localPages: localPages, localLogs: localLogs)
-        
-        // Assert
-        XCTAssertTrue(pushCalled, "当云端为空时，应自动执行 push操作")
-        XCTAssertEqual(pushedPages, localPages, "推送的数据应为本地的主权数据集")
-        assertLogEntriesEqual(pushedLogs, localLogs)
-        XCTAssertEqual(pages, localPages)
-        assertLogEntriesEqual(logs, localLogs)
-        XCTAssertEqual(orchestrator.syncStatus, .synced, "同步状态应处于已同步 synced")
-        XCTAssertNotNil(orchestrator.lastSyncDate, "拉取失败后，自愈推送应刷新最后同步时间")
+        let previousSyncDate = orchestrator.lastSyncDate
+
+        // Act & Assert
+        do {
+            _ = try await orchestrator.performSync(localPages: localPages, localLogs: localLogs)
+            XCTFail("拉取失败应向上抛出错误")
+        } catch {
+            XCTAssertEqual((error as NSError).code, 404, "应透传原始拉取错误")
+        }
+
+        XCTAssertFalse(pushCalled, "拉取失败时严禁用本地数据覆盖云端")
+        if case .error = orchestrator.syncStatus {
+        } else {
+            XCTFail("同步状态应处于 error，实际为 \(orchestrator.syncStatus)")
+        }
+        XCTAssertEqual(orchestrator.lastSyncDate, previousSyncDate, "拉取失败不应刷新最后同步时间")
     }
     
     /// 测试当云端数据未更新（上一次同步后云端无修改），则跳过冲突解决，维持本地不变
@@ -220,5 +219,46 @@ final class AppSyncOrchestratorTests: XCTestCase {
         assertLogEntriesEqual(pushedLogs, remoteLogs)
         XCTAssertEqual(orchestrator.syncStatus, .synced, "同步状态应为 synced")
         XCTAssertNotNil(orchestrator.lastSyncDate)
+    }
+
+    /// 缺陷 #122 回归：推送云端抛错时 syncStatus 必须回落至 .error，不得永久卡死在 .syncing
+    func testPerformSyncWhenPushFailsTransitionsToErrorStatus() async {
+        struct PushError: Error, LocalizedError {
+            var errorDescription: String? { "iCloud quota exceeded" }
+        }
+        provider.pullHandler = {
+            CloudSnapshot(pages: self.localPages, logs: self.localLogs, lastModified: Date())
+        }
+        provider.pushHandler = { _, _ in
+            throw PushError()
+        }
+
+        do {
+            _ = try await orchestrator.performSync(localPages: localPages, localLogs: localLogs)
+            XCTFail("push 抛错应继续向上抛出")
+        } catch {
+            if case .error(let msg) = orchestrator.syncStatus {
+                XCTAssertEqual(msg, "iCloud quota exceeded")
+            } else {
+                XCTFail("push 失败后 syncStatus 必须为 .error，实际为 \(orchestrator.syncStatus)")
+            }
+        }
+    }
+
+    // MARK: - 缺陷 #359 回归：并发重入互斥守卫与 CancellationError 恢复 .idle
+
+    func testPerformSync_whenCancelledDuringPull_restoresIdleStatus() async {
+        provider.pullHandler = {
+            throw CancellationError()
+        }
+
+        do {
+            _ = try await orchestrator.performSync(localPages: localPages, localLogs: localLogs)
+            XCTFail("取消同步应抛出 CancellationError")
+        } catch is CancellationError {
+            XCTAssertEqual(orchestrator.syncStatus, .idle, "同步被取消时应恢复为 .idle，而非卡死在 .syncing 或误报 .error")
+        } catch {
+            XCTFail("应抛出 CancellationError，实际为: \(error)")
+        }
     }
 }

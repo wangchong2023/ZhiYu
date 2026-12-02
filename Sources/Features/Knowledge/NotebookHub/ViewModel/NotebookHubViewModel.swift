@@ -96,10 +96,11 @@ public final class NotebookHubViewModel {
     public var notebooks: [Vault] {
         var result = vaultService.vaults
         
-        // 1. 过滤
-        if !searchText.isEmpty {
-            result = result.filter { 
-                $0.name.localizedCaseInsensitiveContains(searchText) 
+        // 1. 过滤（忽略纯空白搜索词，避免用户输入空格把全部笔记本误过滤为空）
+        let trimmedQuery = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedQuery.isEmpty {
+            result = result.filter {
+                $0.name.localizedCaseInsensitiveContains(trimmedQuery)
             }
         }
         
@@ -123,29 +124,25 @@ public final class NotebookHubViewModel {
     /// 选择Notebook
     /// - Parameter notebook: notebook
     public func selectNotebook(_ notebook: Vault) {
-        // Phase 1: 同步重置路由状态，让 SwiftUI 在当前渲染周期中安全处理
-        Router.shared.sidebarSelection = nil
-        Router.shared.selectedTab = .knowledge
-        Router.shared.path = NavigationPath()
-        // Phase 2: 同步触发视图层级切换 (NotebookHubView → mainContent)
-        // vaultService.selectVault 内部已将数据库切换封装为后台 Task，
-        // selectedVaultID 同步设置即可驱动视图层级立即切换
-        vaultService.selectVault(notebook)
+        Router.shared.openNotebook(notebook, using: vaultService)
     }
     
     /// 创建新笔记本
     public func createNotebook() {
-        guard !newNotebookName.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        
-        let icon = newNotebookIcon.trimmingCharacters(in: .whitespaces).isEmpty ? nil : newNotebookIcon
-        let description = newNotebookDescription.trimmingCharacters(in: .whitespaces).isEmpty ? nil : newNotebookDescription
-        
+        let trimmedName = newNotebookName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else { return }
+
+        let trimmedIcon = newNotebookIcon.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDescription = newNotebookDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        let icon = trimmedIcon.isEmpty ? nil : trimmedIcon
+        let description = trimmedDescription.isEmpty ? nil : trimmedDescription
+
         vaultService.createVault(
-            name: newNotebookName,
+            name: trimmedName,
             icon: icon,
             description: description
         )
-        
+
         // 重置状态
         newNotebookName = ""
         newNotebookIcon = DesignTokens.Icons.Notebook.options.first ?? DesignTokens.Icons.Notebook.fallback
@@ -168,14 +165,19 @@ public final class NotebookHubViewModel {
         isShowingEditSheet = true
     }
     
-    /// 执行编辑保存
+    /// 执行编辑保存（拒绝空或纯空白名称，并规范化裁剪名称/图标/描述首尾空白）
     public func confirmEdit() {
         guard let vault = editingVault else { return }
+        let trimmedName = editingName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else { return }
+
+        let trimmedIcon = editingIcon.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDescription = editingDescription.trimmingCharacters(in: .whitespacesAndNewlines)
         vaultService.updateVault(
             id: vault.id,
-            name: editingName,
-            icon: editingIcon.isEmpty ? nil : editingIcon,
-            description: editingDescription.isEmpty ? nil : editingDescription
+            name: trimmedName,
+            icon: trimmedIcon.isEmpty ? nil : trimmedIcon,
+            description: trimmedDescription.isEmpty ? nil : trimmedDescription
         )
         editingVault = nil
         isShowingEditSheet = false
@@ -191,7 +193,7 @@ public final class NotebookHubViewModel {
     /// 执行重命名保存
     public func confirmRename() {
         guard let vault = editingVault else { return }
-        let trimmed = editingName.trimmingCharacters(in: .whitespaces)
+        let trimmed = editingName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         renameNotebook(id: vault.id, newName: trimmed)
         editingVault = nil
