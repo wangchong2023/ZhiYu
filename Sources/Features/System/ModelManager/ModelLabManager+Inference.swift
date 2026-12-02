@@ -187,6 +187,7 @@ extension ModelLabManager {
         }
     }
 
+    /// 按用例类型重置并填充模型实验室辅助展示面板数据（轨迹、置信度与面板标题）
     func setupExtraData(for useCase: UseCaseType) {
         traceSteps = []
         confidenceItems = []

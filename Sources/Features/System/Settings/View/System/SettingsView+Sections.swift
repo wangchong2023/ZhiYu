@@ -92,6 +92,7 @@ extension SettingsView {
         }
     }
 
+    /// 构建设置页隐私与安全分区（含会员权限校验、隐私模式开关与生物识别项）
     func securitySection(store _: AppStore) -> some View {
         @Bindable var settingsStore = settingsStore
         let hasFeature = AuthSession.shared.currentUser?.hasPrivacySecurity == true

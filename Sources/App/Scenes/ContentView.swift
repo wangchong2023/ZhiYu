@@ -356,6 +356,7 @@ private struct MainOverlayCoversModifier: ViewModifier {
     let themeManager: ThemeManager
     let authService: AuthService
 
+    /// 非 macOS 平台挂载全屏设置与登录覆盖层，macOS 平台透传原内容由独立窗口承载
     func body(content: Content) -> some View {
         if idiom == .mac {
             content

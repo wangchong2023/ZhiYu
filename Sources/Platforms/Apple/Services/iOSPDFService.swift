@@ -213,6 +213,7 @@ final class iOSPDFService: PDFServiceProtocol {
         return PDFRenderLayout(width: pixelWidth, height: pixelHeight, effectiveScale: effectiveScale)
     }
 
+    /// 逐页渲染 PDF 为图片数据（受最大页数限制与像素维度钳位保护，防超大 PDF 触发 OOM）
     func extractImages(from url: URL) async -> [Data] {
         guard let document = PDFDocument(url: url) else { return [] }
         let maxPages = AppConstants.Keys.ImportLimits.maxPagesForImageExtraction

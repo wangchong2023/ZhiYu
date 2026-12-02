@@ -24,6 +24,7 @@ extension Graph3DView {
         node.runAction(SCNAction.repeatForever(pulseAction))
     }
 
+    /// 根据页面出链关系批量构建 3D 图谱边节点，使用标题映射表去重并避免 O(N^2) 查找
     func createEdgeNodes(pages: [KnowledgePage], nodeMap: [UUID: SCNNode], scene: SCNScene) {
         var processedEdges = Set<String>()
         // 性能优化：建立标题到页面的映射表，将查找复杂度从 O(N) 降至 O(1)
