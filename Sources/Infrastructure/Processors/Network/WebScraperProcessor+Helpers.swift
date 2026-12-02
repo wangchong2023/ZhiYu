@@ -72,20 +72,23 @@ extension WebScraperHandler {
         }
     }
 
-    /// 责任链失败兜底：记录错误日志并转交下一节点
+    /// 责任链失败兜底：协作取消时立即短路透传不触发下游网络降级，其余错误记录日志并转交下一节点
     /// - Parameters:
     ///   - error: 捕获的错误
     ///   - url: 当前抓取 URL
     ///   - startTime: 启动时间
     ///   - failureLog: 失败日志消息
     /// - Returns: 下一节点的处理结果
-    /// - Throws: 当无下一节点时抛出原错误
+    /// - Throws: 当取消或无下一节点时抛出原错误
     func forwardToNext(
         error: Error,
         url: URL,
         startTime: Date,
         failureLog: String
     ) async throws -> (markdown: String, title: String) {
+        if error is CancellationError || (error as? URLError)?.code == .cancelled || Task.isCancelled {
+            throw error
+        }
         Logger.shared.error(failureLog, error: error)
         guard let next = next else { throw error }
         return try await next.handle(url: url, startTime: startTime)

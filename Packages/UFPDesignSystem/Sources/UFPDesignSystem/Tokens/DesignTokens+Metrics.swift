@@ -94,7 +94,13 @@ extension DesignTokens {
         public static let macNotebookHubWindowWidth: CGFloat = 920
         /// Mac 笔记本中心窗口默认高度 (640pt)
         public static let macNotebookHubWindowHeight: CGFloat = 640
-        /// Mac 侧边栏宽度 (260pt)
+        /// Mac 主侧边栏默认宽度 (200pt)
+        public static let macNavigationSidebarWidth: CGFloat = 200
+        /// Mac 主侧边栏最小宽度 (170pt)，允许用户拖拽收窄
+        public static let macNavigationSidebarMinWidth: CGFloat = 170
+        /// Mac 主侧边栏最大宽度 (280pt)，允许用户拖拽展宽
+        public static let macNavigationSidebarMaxWidth: CGFloat = 280
+        /// Mac 知识库二级列表列宽度 (260pt)
         public static let macSidebarWidth: CGFloat = 260
         /// 笔记本名称最大长度限制 (24字符)
         public static let maxNotebookNameLength: Int = 24

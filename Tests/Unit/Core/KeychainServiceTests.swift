@@ -186,4 +186,29 @@ final class KeychainServiceTests: XCTestCase {
         let finalValue = try service.retrieve(key: key)
         XCTAssertEqual(finalValue, "token_20", "所有覆盖写入完成后应保留最新值")
     }
+
+    // MARK: - 缺陷 #341 回归：拦截空/纯空白 Keychain 键名
+
+    func testBlankOrWhitespaceKeyRejectedByStoreAndDeleteAndReturnsNilOnRetrieve() throws {
+        XCTAssertThrowsError(try service.store(key: "", value: "secret")) { error in
+            guard case KeychainError.invalidKey = error else {
+                XCTFail("空 key 应抛出 KeychainError.invalidKey，实际：\(error)")
+                return
+            }
+        }
+        XCTAssertThrowsError(try service.store(key: "   \n\t ", value: "secret")) { error in
+            guard case KeychainError.invalidKey = error else {
+                XCTFail("纯空白 key 应抛出 KeychainError.invalidKey，实际：\(error)")
+                return
+            }
+        }
+        XCTAssertThrowsError(try service.delete(key: "   ")) { error in
+            guard case KeychainError.invalidKey = error else {
+                XCTFail("删除纯空白 key 应抛出 KeychainError.invalidKey，实际：\(error)")
+                return
+            }
+        }
+        XCTAssertNil(try service.retrieve(key: "   \n "), "读取纯空白 key 应安全返回 nil")
+        XCTAssertFalse(KeychainError.invalidKey.errorDescription?.isEmpty ?? true)
+    }
 }

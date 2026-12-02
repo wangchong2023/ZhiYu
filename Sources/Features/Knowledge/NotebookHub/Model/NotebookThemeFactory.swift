@@ -44,13 +44,13 @@ public struct NotebookThemeFactory {
                 break
         }
         
-        // 2. 如果未匹配，使用哈希分发默认配色
+        // 2. 如果未匹配，使用稳定哈希分发默认配色（避免每进程随机种子导致主题漂移）
         if palette.isEmpty {
-            let hash = abs(name.hashValue)
-            palette = defaultPalettes[hash % defaultPalettes.count]
+            let index = NotebookStableHash.index(for: name, count: defaultPalettes.count)
+            palette = defaultPalettes[index]
         }
         
-        let seed = abs(id.hashValue)
+        let seed = NotebookStableHash.value(of: id.uuidString)
         
         // 默认返回 mesh 类型，打造 AI 驱动的流体感
         return NotebookThemeConfig(

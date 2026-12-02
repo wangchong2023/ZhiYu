@@ -124,16 +124,23 @@ actor PaymentRetryQueue {
                 await self?.clearScheduledTask(generation: generation, reschedule: false)
                 return
             }
-            await self?.performRetry(transactionId: transactionId)
+            await self?.performRetry(transactionId: transactionId, generation: generation)
             await self?.clearScheduledTask(generation: generation, reschedule: true)
         }
     }
 
-    /// 取出最早应重试（未达上限）的待重试项
+    /// 取出最早应重试（未达上限）的待重试项（同时间按 transactionId 字典序稳定排序）
     private func oldestPending() -> (String, PendingVerify)? {
         pending
             .filter { $0.value.attemptCount < maxAttempts }
-            .min { ($0.value.lastAttemptAt ?? .distantPast) < ($1.value.lastAttemptAt ?? .distantPast) }
+            .min { lhs, rhs in
+                let lhsTime = lhs.value.lastAttemptAt ?? .distantPast
+                let rhsTime = rhs.value.lastAttemptAt ?? .distantPast
+                if lhsTime != rhsTime {
+                    return lhsTime < rhsTime
+                }
+                return lhs.key < rhs.key
+            }
     }
 
     internal func backoffDelay(for attemptCount: Int) -> TimeInterval {
@@ -162,8 +169,9 @@ actor PaymentRetryQueue {
     // MARK: - 重试执行
 
     /// 对指定交易执行一次后端验证；成功移除队列，失败则按退避调度下一次重试
-    private func performRetry(transactionId: String) async {
-        guard var item = pending[transactionId] else { return }
+    private func performRetry(transactionId: String, generation: UInt64) async {
+        guard generation == scheduleGeneration,
+              var item = pending[transactionId] else { return }
 
         item.attemptCount += 1
         item.lastAttemptAt = Date()
@@ -183,10 +191,12 @@ actor PaymentRetryQueue {
                 ),
                 requiresAuth: true
             )
+            guard generation == scheduleGeneration, pending[transactionId] != nil else { return }
             pending.removeValue(forKey: transactionId)
             persist()
             Logger.shared.info("[PaymentRetryQueue] 支付验证重试成功 transactionId=\(transactionId)")
         } catch {
+            guard generation == scheduleGeneration, pending[transactionId] != nil else { return }
             if item.attemptCount >= maxAttempts {
                 pending.removeValue(forKey: transactionId)
                 persist()
@@ -211,18 +221,26 @@ actor PaymentRetryQueue {
     private func persist() {
         do {
             let data = try JSONEncoder().encode(Array(pending.values))
-            keyStore?.set(data, forKey: storageKey)
+            let store = keyStore ?? UserDefaultsKeyStore.shared
+            store.set(data, forKey: storageKey)
         } catch {
             Logger.shared.error("[PaymentRetryQueue] 队列持久化失败", error: error)
         }
     }
 
-    /// 解析持久化的待重试队列 JSON，遇到重复 transactionId 安全合并（保留更高 attemptCount）防止字典构造崩溃
+    /// 解析持久化的待重试队列 JSON，过滤空白脏数据与已达上限条目，遇到重复 transactionId 安全合并（保留更高 attemptCount）
     internal static func decodePersistedItems(from data: Data) -> [String: PendingVerify] {
+        let maxRetryCount = BackoffIntervals.allCases.count
         do {
             let items = try JSONDecoder().decode([PendingVerify].self, from: data)
+            let validItems = items.filter { item in
+                !item.transactionId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && !item.productId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && !item.receiptData.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && item.attemptCount < maxRetryCount
+            }
             return Dictionary(
-                items.map { ($0.transactionId, $0) },
+                validItems.map { ($0.transactionId, $0) },
                 uniquingKeysWith: { existing, incoming in
                     existing.attemptCount >= incoming.attemptCount ? existing : incoming
                 }

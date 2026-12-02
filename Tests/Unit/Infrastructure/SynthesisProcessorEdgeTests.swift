@@ -209,4 +209,17 @@ final class SynthesisProcessorEdgeTests: XCTestCase {
         let result = SynthesisProcessor.formatMermaid(malformed, fallbackPrefix: "graph TD")
         XCTAssertTrue(result.contains("graph TD"))
     }
+
+    // MARK: - 缺陷 #369 回归：同行多方括号节点保留 `-->` 边连接符，不得跨节点吞噬
+
+    func testFormatMermaid_multipleBracketNodesOnSameLine_preservesEdgeArrow() {
+        let flowchart = """
+        graph TD
+        A[起点] --> B[终点]
+        """
+        let result = SynthesisProcessor.formatMermaid(flowchart, fallbackPrefix: "graph TD")
+        XCTAssertTrue(result.contains("-->"), "同行双节点流程图必须完整保留边连接符 `-->`，got: \(result)")
+        XCTAssertTrue(result.contains("A[\"起点\"]"), "左节点标签应独立引号包裹，got: \(result)")
+        XCTAssertTrue(result.contains("B[\"终点\"]"), "右节点标签应独立引号包裹，got: \(result)")
+    }
 }

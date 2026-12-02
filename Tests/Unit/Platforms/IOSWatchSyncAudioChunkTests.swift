@@ -101,5 +101,62 @@ final class IOSWatchSyncAudioChunkTests: XCTestCase {
         )
         XCTAssertEqual(service.lastReceivedText, "", "超出 4MB 组装预算的分片必须被拒绝不得合并")
     }
+
+    // MARK: - 缺陷 #293 回归：分片 total 一致性校验与空合并音频拦截
+
+    /// 同一 transferId 后续分片声明不一致的 total 时，必须拒绝提前截断拼接并清理缓存
+    func testHandleReceivedAudioChunk_mismatchedTotal_abortsWithoutPrematureMerge() {
+        let service = iOSWatchSyncService()
+        let transferId = "mismatch-total-\(UUID().uuidString)"
+        service.handleReceivedAudioChunk(
+            transferId: transferId,
+            index: 0,
+            total: 3,
+            filename: "note.m4a",
+            data: Data([0x01, 0x02])
+        )
+        service.handleReceivedAudioChunk(
+            transferId: transferId,
+            index: 1,
+            total: 3,
+            filename: "note.m4a",
+            data: Data([0x03, 0x04])
+        )
+        // 恶意或异常包将 total 篡改为 2，企图触发提前截断合并
+        service.handleReceivedAudioChunk(
+            transferId: transferId,
+            index: 1,
+            total: 2,
+            filename: "note.m4a",
+            data: Data([0x05])
+        )
+
+        XCTAssertEqual(service.lastReceivedText, "", "total 不一致的分片必须被拒绝，不得提前截断合并")
+    }
+
+    /// 合并后为空字节的音频载荷不得触发通知广播或更新 lastReceivedText
+    func testHandleReceivedAudioChunk_emptyMergedPayload_rejectedWithoutBroadcast() {
+        let service = iOSWatchSyncService()
+        var receivedNotification = false
+        let token = NotificationCenter.default.addObserver(
+            forName: .didReceiveWatchAudio,
+            object: nil,
+            queue: .main
+        ) { _ in
+            receivedNotification = true
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        service.handleReceivedAudioChunk(
+            transferId: "empty-audio-\(UUID().uuidString)",
+            index: 0,
+            total: 1,
+            filename: "empty.m4a",
+            data: Data()
+        )
+
+        XCTAssertEqual(service.lastReceivedText, "", "空音频载荷不得更新 lastReceivedText")
+        XCTAssertFalse(receivedNotification, "空音频载荷不得广播 didReceiveWatchAudio 通知")
+    }
 }
 #endif

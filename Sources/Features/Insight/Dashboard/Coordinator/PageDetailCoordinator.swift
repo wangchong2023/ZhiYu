@@ -57,11 +57,28 @@ final class PageDetailCoordinator {
         page = updated
     }
 
+    /// 将生成内容追加到当前页面，保存成功后同步详情页状态。
+    func mergeAIResult(_ result: String) async throws {
+        var updated = store.pages.first(where: { $0.id == page.id }) ?? page
+        updated.content += "\n\n" + result
+        try await store.knowledgeStore.updatePageChecked(updated)
+        page = store.pages.first(where: { $0.id == updated.id }) ?? updated
+    }
+
     // ── AI 任务编排 ──
+
+    private func checkAIConfiguration() -> Bool {
+        guard aiStore.isLLMReady else {
+            toastManager.show(type: .error, message: L10n.AI.LLM.Error.notConfigured)
+            return false
+        }
+        return true
+    }
 
     /// 通用 AI 任务执行模板，统一处理 Toast/Haptic/错误提示
     /// - Parameter operation: 异步 AI 操作
     private func runAIOperation(_ operation: @escaping () async throws -> Void) {
+        guard checkAIConfiguration() else { return }
         Task {
             toastManager.show(type: .processing, message: L10n.Common.aiThinking, duration: 0)
             do {
@@ -101,6 +118,7 @@ final class PageDetailCoordinator {
     
     /// 查找RelatedLinks
     func findRelatedLinks() {
+        guard checkAIConfiguration() else { return }
         hasScannedForLinks = true
         Task {
             await aiStore.runAIScan(forPage: page)

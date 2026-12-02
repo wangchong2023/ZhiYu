@@ -24,10 +24,15 @@ final class MultipeerCollaborationProvider: CollaborationProviderProtocol {
     private var connections: [NWConnection] = []
     private var pendingJoinConnection: NWConnection?
 
-    /// 构造带唯一后缀的 PeerID（`userName|uuid前8位`）
-    private func makePeerID(userName: String) -> String {
+    /// 构造带唯一后缀的 PeerID（`userName|uuid前8位`），剔除分隔符与空白避免 parseDisplayName 截断错乱
+    internal static func makePeerID(userName: String) -> String {
+        let separator = String(PlatformConstants.NetworkCollaboration.peerIDSeparator)
+        let cleanedName = userName
+            .replacingOccurrences(of: separator, with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeName = cleanedName.isEmpty ? PlatformConstants.NetworkCollaboration.unknownOwner : cleanedName
         let suffix = String(UUID().uuidString.prefix(PlatformConstants.NetworkCollaboration.peerIDSuffixLength))
-        return "\(userName)\(PlatformConstants.NetworkCollaboration.peerIDSeparator)\(suffix)"
+        return "\(safeName)\(separator)\(suffix)"
     }
 
     /// 当前已就绪的活跃连接数（供状态校验与单测验证）
@@ -53,7 +58,7 @@ final class MultipeerCollaborationProvider: CollaborationProviderProtocol {
     func startHosting(roomName: String, userName: String) {
         listener?.cancel()
         listener = nil
-        let peerID = makePeerID(userName: userName)
+        let peerID = Self.makePeerID(userName: userName)
         self.myPeerID = peerID
 
         let parameters = makePeerToPeerParameters()
@@ -89,7 +94,7 @@ final class MultipeerCollaborationProvider: CollaborationProviderProtocol {
     func startBrowsing(userName: String) {
         browser?.cancel()
         browser = nil
-        let peerID = makePeerID(userName: userName)
+        let peerID = Self.makePeerID(userName: userName)
         self.myPeerID = peerID
 
         let parameters = makePeerToPeerParameters()
@@ -191,9 +196,8 @@ final class MultipeerCollaborationProvider: CollaborationProviderProtocol {
     internal func handleIncomingConnectionState(_ connection: NWConnection, state: NWConnection.State) {
         switch state {
         case .ready:
-            if !connections.contains(where: { $0 === connection }) {
-                connections.append(connection)
-            }
+            guard !connections.contains(where: { $0 === connection }) else { return }
+            connections.append(connection)
             let peerID = extractPeerID(from: connection.endpoint) ?? UUID().uuidString
             notifyPeerConnected(peerID: peerID, connection: connection)
         case .failed, .cancelled:
@@ -207,17 +211,22 @@ final class MultipeerCollaborationProvider: CollaborationProviderProtocol {
     internal func handleConnectionStateChange(_ connection: NWConnection, state: NWConnection.State, roomID: String) {
         switch state {
         case .ready:
-            if !connections.contains(where: { $0 === connection }) {
-                connections.append(connection)
+            if pendingJoinConnection === connection {
+                pendingJoinConnection = nil
             }
-            pendingJoinConnection = nil
+            guard !connections.contains(where: { $0 === connection }) else { return }
+            connections.append(connection)
             notifyPeerConnected(peerID: roomID, connection: connection)
         case .failed:
-            pendingJoinConnection = nil
+            if pendingJoinConnection === connection {
+                pendingJoinConnection = nil
+            }
             removeConnectionIfPresent(connection, peerID: roomID)
             delegate?.providerDidEncounterError(L10n.Collaboration.Status.disconnected)
         case .cancelled:
-            pendingJoinConnection = nil
+            if pendingJoinConnection === connection {
+                pendingJoinConnection = nil
+            }
             removeConnectionIfPresent(connection, peerID: roomID)
         default:
             if state == .preparing {

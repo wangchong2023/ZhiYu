@@ -118,4 +118,38 @@ final class DeviceHardwareGuardTests: XCTestCase {
         XCTAssertEqual(batchResult["gemma-2b-it"], .supported)
         XCTAssertEqual(batchResult["llama3-8b-instruct"], .restricted)
     }
+
+    // MARK: - 缺陷 #363 回归：非法/NaN/Infinity/非正内存要求与 0 字节物理内存必须 fail-closed 拦截
+
+    func testEvaluateEligibility_invalidManifestMemoryOrZeroPhysicalMemory_failsClosedAsRestricted() {
+        let guard8G = DeviceHardwareGuard(physicalMemory: eightGbBytes)
+        let invalidRequirements: [Double] = [.nan, .infinity, -.infinity, 0.0, -4.0]
+
+        for badReq in invalidRequirements {
+            let badManifest = LLMManifest(
+                modelId: "bad-\(badReq)",
+                displayName: "Bad",
+                vendor: "Test",
+                fileSizeInBytes: 1000,
+                minDeviceMemoryInGb: badReq,
+                remoteURLString: "https://cdn.test.com/bad.bin",
+                sha256Checksum: "chk",
+                parameterCount: "1B",
+                description: "Invalid",
+                defaultParameters: InferenceParameters()
+            )
+            XCTAssertEqual(
+                guard8G.evaluateEligibility(for: badManifest),
+                .restricted,
+                "非法内存需求 \(badReq) 必须 fail-closed 判定为 .restricted，严禁放行触发 OOM"
+            )
+        }
+
+        let zeroMemGuard = DeviceHardwareGuard(physicalMemory: 0)
+        XCTAssertEqual(
+            zeroMemGuard.evaluateEligibility(for: gemmaManifest),
+            .restricted,
+            "物理内存不可读(0) 时必须 fail-closed 判定为 .restricted"
+        )
+    }
 }

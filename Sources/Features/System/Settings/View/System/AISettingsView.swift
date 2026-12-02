@@ -47,7 +47,7 @@ struct AISettingsView: View {
                 }
                 .labelsHidden()
                 .segmentedPickerStyleIfAvailable()
-                .padding(.horizontal)
+                .padding(.horizontal, DesignTokens.Spacing.giant)
                 .padding(.vertical, DesignTokens.Spacing.small)
                 .zIndex(10)
  

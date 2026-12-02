@@ -81,6 +81,45 @@ final class MacNativeUITests: MacBaseUITestCase {
 
     // MARK: - 4. 用户资料菜单与侧边栏核心导航
 
+    /// 从工具栏直接切换笔记本后，仍可通过同一入口返回工作台。
+    func testNotebookPickerSwitchesNotebookAndReturnsToHub() {
+        XCTAssertTrue(waitForMainWindow())
+        let badge = app.buttons["vaultBadgeButton"]
+        let cards = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "UITest_EnterVault_")
+        )
+        if !badge.exists {
+            XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 10))
+            cards.firstMatch.click()
+        }
+        XCTAssertTrue(badge.waitForExistence(timeout: 10))
+        let toggle = app.buttons["toggleKnowledgeSidebarButton"]
+        XCTAssertTrue(toggle.exists)
+        XCTAssertLessThan(toggle.frame.maxX, badge.frame.minX)
+
+        badge.click()
+        let other = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@ AND enabled == YES", "vaultChoice_")
+        ).firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout: 5))
+        let chosenID = other.identifier
+        other.click()
+
+        XCTAssertTrue(badge.waitForExistence(timeout: 5))
+        let window = app.windows.firstMatch
+        let knowledgeRow = window.descendants(matching: .any)["SidebarTab_knowledge"]
+        XCTAssertTrue(knowledgeRow.waitForExistence(timeout: 5))
+        let toolbar = window.toolbars.firstMatch
+        XCTAssertTrue(toolbar.exists)
+        XCTAssertLessThanOrEqual(toolbar.frame.maxY, knowledgeRow.frame.minY)
+        badge.click()
+        let selected = app.buttons[chosenID]
+        XCTAssertTrue(selected.waitForExistence(timeout: 5))
+        XCTAssertFalse(selected.isEnabled)
+        app.buttons["vaultBackToHubButton"].click()
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 10))
+    }
+
     /// 点击用户资料菜单按钮应能弹出菜单项（AI 设置/插件中心/设置入口）
     func testUserProfileMenuOpensPopoverOrMenu() {
         guard waitForMainWindow() else {

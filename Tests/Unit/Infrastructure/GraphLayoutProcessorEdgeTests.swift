@@ -238,4 +238,21 @@ final class GraphLayoutProcessorEdgeTests: XCTestCase {
             XCTAssertLessThanOrEqual(node.position.y, 20)
         }
     }
+
+    // MARK: - 缺陷 #370 回归：layout 输入重复 page.id 必须去重保证 GraphNode.id 唯一
+
+    func testLayout_duplicatePageIDs_deduplicatesNodesByID() {
+        let dupID = UUID()
+        let page1 = KnowledgePage(id: dupID, title: "节点A")
+        let page2 = KnowledgePage(id: dupID, title: "节点A副本")
+        let page3 = KnowledgePage(id: UUID(), title: "节点B")
+
+        let result = GraphLayoutProcessor.layout(
+            pages: [page1, page2, page3],
+            linkResolver: { _ in nil },
+            canvasSize: CGSize(width: 800, height: 600)
+        )
+        XCTAssertEqual(result.nodes.count, 2, "重复 page.id 必须去重，避免重复 GraphNode.id 冲突")
+        XCTAssertEqual(Set(result.nodes.map(\.id)).count, 2)
+    }
 }

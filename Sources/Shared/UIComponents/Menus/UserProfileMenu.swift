@@ -110,7 +110,7 @@ struct UserProfileMenu: View {
                     case .profile: targetId = "profile"
                     case .plan: targetId = "plan"
                     case .plugins: targetId = "plugins"
-                    case .aiSettings: targetId = "ai-settings"
+                    case .aiSettings: targetId = AuxiliaryWindowID.aiSettings
                     case .settings: return
                     }
                     // 互斥关闭其余已打开的头像菜单辅助窗口与设置窗口，确保同时最多只打开 1 个
@@ -298,7 +298,7 @@ private enum ProfilePopoverConstants {
     static let macMenuWidth: CGFloat = 236
     static let menuHeight: CGFloat = 360
     static let iconBoxSize: CGFloat = 30
-    static let auxWindowIDs: [String] = ["profile", "plan", "ai-settings", "plugins"]
+    static let auxWindowIDs: [String] = ["profile", "plan", AuxiliaryWindowID.aiSettings, "plugins"]
 }
 
 struct CustomProfilePopover<SettingsRow: View>: View {

@@ -14,9 +14,16 @@ import UFPDesignSystem
 
 /// 笔记本共享组件扩展，收拢 NotebookCard 与 NotebookListRow 的重复逻辑
 extension Vault {
-    /// 获取根据笔记本 ID 哈希值计算出来的兜底默认 Emoji 图标，收拢至强类型设计令牌
+    /// 优先使用持久化的自定义图标；缺失时按稳定哈希挑选兜底 Emoji。
+    /// 注意：不能使用 `hashValue`，Swift 每进程随机加盐会导致图标每次启动变化。
     var defaultEmojiIcon: String {
-        let index = abs(id.hashValue) % DesignTokens.Icons.Notebook.options.count
+        if let icon, !icon.isEmpty {
+            return icon
+        }
+        let index = NotebookStableHash.index(
+            for: id.uuidString,
+            count: DesignTokens.Icons.Notebook.options.count
+        )
         return DesignTokens.Icons.Notebook.options[index]
     }
 }

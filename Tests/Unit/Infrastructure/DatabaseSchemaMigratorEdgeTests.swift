@@ -244,4 +244,26 @@ final class DatabaseSchemaMigratorEdgeTests: XCTestCase {
             // 预期抛出约束冲突错误
         }
     }
+
+    // MARK: - 缺陷 #378 回归：显式更新 pages.updated_at 时触发器不得强制覆写同步时间戳
+
+    func testPagesUpdateTrigger_preservesExplicitUpdatedAtTimestamp() async throws {
+        let explicitTime = "2020-01-01 00:00:00"
+        let initialTime = "2019-01-01 00:00:00"
+        try await dbQueue.write { db in
+            try db.execute(
+                sql: "INSERT INTO pages (id, title, page_type, content, status, confidence, is_pinned, lamport_timestamp, created_at, updated_at) VALUES (X'00112233445566778899AABBCCDDEEFF', 'trigger-test', 'concept', 'v1', 'active', 'medium', 0, 0, ?, ?)",
+                arguments: [initialTime, initialTime]
+            )
+            try db.execute(
+                sql: "UPDATE pages SET content = 'v2', updated_at = ? WHERE title = 'trigger-test'",
+                arguments: [explicitTime]
+            )
+        }
+
+        let storedUpdatedAt = try await dbQueue.read { db in
+            try String.fetchOne(db, sql: "SELECT updated_at FROM pages WHERE title = 'trigger-test'")
+        }
+        XCTAssertEqual(storedUpdatedAt, explicitTime, "显式写入 updated_at（如 LWW 同步）时触发器不得强行覆写为 CURRENT_TIMESTAMP")
+    }
 }

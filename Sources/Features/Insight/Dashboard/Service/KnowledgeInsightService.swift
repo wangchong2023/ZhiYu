@@ -39,11 +39,7 @@ private enum InsightConfig {
 /// 知识见解服务 (PM 视角：价值闭环)
 /// 负责生成知识周报与核心趋势分析。
 actor KnowledgeInsightService {
-    @ObservationIgnored private let taskCenter: TaskCenter
-
-    init() {
-        self.taskCenter = runOnMainSync { TaskCenter(activityService: ActivityService.shared) }
-    }
+    init() {}
 
     public struct WeeklyInsight: Codable, Equatable {
         public let dateRange: String
@@ -65,8 +61,9 @@ actor KnowledgeInsightService {
     func generateDailyRecap(pages: [KnowledgePage], llmService: any LLMServiceProtocol, forceRefresh: Bool = false) async throws -> DailyRecap {
         guard !pages.isEmpty else { throw AppError.insight(L10n.Dashboard.insight.addPagesFirst) }
 
-        // 1. 尝试从本地加载有效缓存
-        if let cached = await loadValidCache(pages: pages, forceRefresh: forceRefresh) {
+        // 1. 捕获初始 Vault 作用域并尝试加载有效缓存（防止生成期间切库后跨库污染缓存）
+        let capturedVaultScope = await activeVaultScope()
+        if let cached = await loadValidCache(pages: pages, forceRefresh: forceRefresh, vaultScope: capturedVaultScope) {
             return cached
         }
 
@@ -88,17 +85,19 @@ actor KnowledgeInsightService {
         let response = try await llmService.generate(prompt: prompt, systemPrompt: L10n.Dashboard.insight.daily.systemPrompt)
         updateStatus(L10n.AI.Status.generating)
 
-        // 4. 提取并解析 LLM 的回复
+        // 4. 提取并解析 LLM 的回复；仅当仍处于同一 Vault 时才写入缓存
         let recap = parseDailyRecapResponse(response, target: target)
-        await saveCachedDailyRecap(recap)
+        if await activeVaultScope() == capturedVaultScope {
+            await saveCachedDailyRecap(recap, vaultScope: capturedVaultScope)
+        }
         return recap
     }
 
     /// 载入满足数据完整度的今日见解缓存
     /// 缓存命中需同时满足：非强制刷新 + 缓存存在 + 缓存中的目标页面仍在当前页面列表中
     /// 最后一条校验避免用户删除页面后仍看到引用已删除页面 ID 的过期洞察
-    private func loadValidCache(pages: [KnowledgePage], forceRefresh: Bool) async -> DailyRecap? {
-        guard !forceRefresh, let cached = await loadCachedDailyRecap() else { return nil }
+    private func loadValidCache(pages: [KnowledgePage], forceRefresh: Bool, vaultScope: String) async -> DailyRecap? {
+        guard !forceRefresh, let cached = await loadCachedDailyRecap(vaultScope: vaultScope) else { return nil }
         guard pages.contains(where: { $0.id == cached.targetPageID }) else { return nil }
         return cached
     }
@@ -164,37 +163,56 @@ actor KnowledgeInsightService {
         "\(AppConstants.Keys.Storage.weeklyInsightPrefix)\(vaultScope)_\(year)_\(week)_\(language)"
     }
 
-    private func cacheKey() async -> String {
+    private func cacheKey(vaultScope: String) -> String {
         let lang = Localized.currentLanguage
         let dateStr = DateFormatterFactory.shared.string(from: Date(), format: InsightConfig.cacheDateFormat)
-        let scope = await activeVaultScope()
-        return Self.buildDailyCacheKey(dateString: dateStr, language: lang, vaultScope: scope)
+        return Self.buildDailyCacheKey(dateString: dateStr, language: lang, vaultScope: vaultScope)
     }
 
-    private func loadCachedDailyRecap() async -> DailyRecap? {
-        await loadCached(DailyRecap.self, forKey: await cacheKey())
+    private func loadCachedDailyRecap(vaultScope: String) async -> DailyRecap? {
+        await loadCached(DailyRecap.self, forKey: cacheKey(vaultScope: vaultScope))
     }
 
-    private func saveCachedDailyRecap(_ recap: DailyRecap) async {
-        await saveCached(recap, forKey: await cacheKey())
+    private func saveCachedDailyRecap(_ recap: DailyRecap, vaultScope: String) async {
+        await saveCached(recap, forKey: cacheKey(vaultScope: vaultScope))
     }
 
-    private func weeklyCacheKey() async -> String {
+    private func weeklyCacheKey(vaultScope: String) -> String {
         let calendar = Calendar.current
         let comps = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: Date())
         let year = comps.yearForWeekOfYear ?? 1970
         let week = comps.weekOfYear ?? 1
         let lang = Localized.currentLanguage
-        let scope = await activeVaultScope()
-        return Self.buildWeeklyCacheKey(year: year, week: week, language: lang, vaultScope: scope)
+        return Self.buildWeeklyCacheKey(year: year, week: week, language: lang, vaultScope: vaultScope)
     }
 
-    private func loadCachedWeeklyInsight() async -> WeeklyInsight? {
-        await loadCached(WeeklyInsight.self, forKey: await weeklyCacheKey())
+    private func loadCachedWeeklyInsight(vaultScope: String) async -> WeeklyInsight? {
+        await loadCached(WeeklyInsight.self, forKey: weeklyCacheKey(vaultScope: vaultScope))
     }
 
-    private func saveCachedWeeklyInsight(_ insight: WeeklyInsight) async {
-        await saveCached(insight, forKey: await weeklyCacheKey())
+    private func saveCachedWeeklyInsight(_ insight: WeeklyInsight, vaultScope: String) async {
+        await saveCached(insight, forKey: weeklyCacheKey(vaultScope: vaultScope))
+    }
+
+    /// 过滤纯空白标签并按频次降序 + 名称升序确定性提取 Top N 关键词
+    internal static func extractTopKeywords(from pages: [KnowledgePage], limit: Int = InsightConfig.topKeywordsCount) -> [String] {
+        guard limit > 0 else { return [] }
+        var tagFrequency: [String: Int] = [:]
+        for page in pages {
+            for rawTag in page.tags {
+                let trimmed = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                tagFrequency[trimmed, default: 0] += 1
+            }
+        }
+        return tagFrequency.sorted { lhs, rhs in
+            if lhs.value != rhs.value {
+                return lhs.value > rhs.value
+            }
+            return lhs.key.localizedCaseInsensitiveCompare(rhs.key) == .orderedAscending
+        }
+        .prefix(limit)
+        .map(\.key)
     }
 
     /// 泛型缓存读取辅助方法
@@ -219,8 +237,9 @@ actor KnowledgeInsightService {
 
     /// 生成最近一周的知识洞察 (仅在 forceRefresh 为 true 或无本地缓存时才向 AI 请求新周报)
     func generateWeeklyInsight(pages: [KnowledgePage], llmService: any LLMServiceProtocol, forceRefresh: Bool = false) async throws -> WeeklyInsight {
+        let capturedVaultScope = await activeVaultScope()
         if !forceRefresh,
-           let cached = await loadCachedWeeklyInsight(),
+           let cached = await loadCachedWeeklyInsight(vaultScope: capturedVaultScope),
            !(pages.isEmpty && cached.totalNewPages > 0) {
             return cached
         }
@@ -235,12 +254,7 @@ actor KnowledgeInsightService {
         let prompt = L10n.Dashboard.insight.weekly.prompt(newTitles)
 
         let summary = try await llmService.generate(prompt: prompt, systemPrompt: L10n.Dashboard.insight.weekly.systemPrompt)
-        let allTags = newPages.flatMap { $0.tags }
-        // Bug #132 修复：按频率降序排序取 Top 5，而非字典序
-        let tagFrequency = Dictionary(allTags.map { ($0, 1) }, uniquingKeysWith: +)
-        let keywords = tagFrequency.sorted { $0.value > $1.value }
-            .prefix(InsightConfig.topKeywordsCount)
-            .map { $0.key }
+        let keywords = Self.extractTopKeywords(from: newPages, limit: InsightConfig.topKeywordsCount)
 
         let dateRange = "\(DateFormatterFactory.shared.string(from: lastWeek, dateStyle: .medium, timeStyle: .none, locale: Locale(identifier: Localized.currentLanguage))) - \(DateFormatterFactory.shared.string(from: Date(), dateStyle: .medium, timeStyle: .none, locale: Locale(identifier: Localized.currentLanguage)))"
 
@@ -252,12 +266,15 @@ actor KnowledgeInsightService {
             growthTraction: newPages.count > InsightConfig.explosiveGrowthThreshold ? L10n.Dashboard.insight.growth.explosive : L10n.Dashboard.insight.growth.steady
         )
 
-        await saveCachedWeeklyInsight(insight)
+        if await activeVaultScope() == capturedVaultScope {
+            await saveCachedWeeklyInsight(insight, vaultScope: capturedVaultScope)
+        }
         return insight
     }
 
     private func updateStatus(_ text: String) {
         Task { @MainActor in
+            @Dependency(\.taskCenter) var taskCenter: TaskCenter
             taskCenter.updateLatestStatus(text)
         }
     }

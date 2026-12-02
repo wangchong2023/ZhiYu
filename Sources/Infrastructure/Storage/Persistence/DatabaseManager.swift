@@ -23,6 +23,12 @@ private enum DatabaseManagerConstants {
     static let quickCheckSQL = ["PRAGMA", "quick_check"].joined(separator: " ")
     /// SQLite quick_check 健康返回值。
     static let quickCheckOK = "ok"
+    /// SQLite3 文件固定魔数头（16 字节：ASCII "SQLite format 3\0"）及最小文件头长度（100 字节）。
+    static let sqliteHeaderMagic = Data([
+        0x53, 0x51, 0x4C, 0x69, 0x74, 0x65, 0x20, 0x66,
+        0x6F, 0x72, 0x6D, 0x61, 0x74, 0x20, 0x33, 0x00
+    ])
+    static let sqliteMinHeaderBytes: UInt64 = 100
 }
 
 /// 数据库中枢管理器（DatabaseManager）。
@@ -244,8 +250,27 @@ final class DatabaseManager: TestStateResettable {
         )
     }
 
-    /// 只读检查物理 SQLite 文件是否完整可读（不触发 WAL checkpoint 写回）。
+    /// 校验物理文件具备合法 SQLite3 文件头（>=100 字节且魔数匹配），防止 0 字节截断文件在 quick_check 中误判为健康。
+    internal nonisolated static func hasValidSQLiteHeader(at url: URL) -> Bool {
+        guard url.isFileURL,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let fileSize = (attrs[.size] as? NSNumber)?.uint64Value,
+              fileSize >= DatabaseManagerConstants.sqliteMinHeaderBytes,
+              let handle = try? FileHandle(forReadingFrom: url) else {
+            return false
+        }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: DatabaseManagerConstants.sqliteHeaderMagic.count) else {
+            return false
+        }
+        return header == DatabaseManagerConstants.sqliteHeaderMagic
+    }
+
+    /// 只读检查物理 SQLite 文件是否完整可读（不触发 WAL checkpoint 写回，且先验 SQLite3 魔数头防 0 字节文件误放行）。
     private nonisolated func isSQLiteFileHealthy(at url: URL) -> Bool {
+        guard Self.hasValidSQLiteHeader(at: url) else {
+            return false
+        }
         var config = Configuration()
         config.readonly = true
         guard let queue = try? DatabaseQueue(path: url.path, configuration: config) else {

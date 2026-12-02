@@ -170,5 +170,25 @@ final class IOSSpotlightIndexerTests: XCTestCase {
         XCTAssertEqual(partition.items.first?.uniqueIdentifier, publicPage.id.uuidString)
         XCTAssertEqual(partition.privateIDs, [privatePage.id.uuidString], "私密页面必须进入撤销队列以清理历史索引")
     }
+
+    // MARK: - 缺陷 #373 回归：同 ID 公开/私密冲突强制隐私优先隔离，关键词去空白与去重
+
+    func testPartitionPagesForIndexing_sameIDPrivateOverridesPublicAndDeduplicatesKeywords() {
+        let sharedID = UUID()
+        let stalePublic = KnowledgePage(id: sharedID, title: "旧公开版本", content: "内容", tags: ["public"])
+        let latestPrivate = KnowledgePage(id: sharedID, title: "最新私密版本", content: "机密", tags: [TestConstants.privateTag])
+        let cleanPublic = KnowledgePage(
+            title: "正常公开页",
+            content: "正文",
+            aliases: ["  Swift  ", "", "   ", "Swift"],
+            tags: ["Swift", " iOS ", ""]
+        )
+
+        let partition = iOSSpotlightIndexer.partitionPagesForIndexing([stalePublic, latestPrivate, cleanPublic])
+        XCTAssertEqual(partition.items.count, 1, "同 ID 存在私密版本时绝不得生成公开索引项")
+        XCTAssertEqual(partition.items.first?.uniqueIdentifier, cleanPublic.id.uuidString)
+        XCTAssertEqual(partition.privateIDs, [sharedID.uuidString], "私密 ID 应去重后进入撤销队列")
+        XCTAssertEqual(partition.items.first?.attributeSet.keywords, ["Swift", "iOS"], "关键词必须裁剪空白、过滤空串并保序去重")
+    }
 }
 #endif

@@ -110,4 +110,22 @@ final class VaultDataCoordinatorTests: XCTestCase {
         let vaults = VaultService.shared.buildDefaultDemoVaults()
         XCTAssertEqual(vaults[1].englishName, BuiltinVaultEnglishName.projectResearch)
     }
+
+    // MARK: - 缺陷 #367 回归：autoRestoreActiveVault 清理指向已删除笔记本的失效持久化 ID
+
+    func testAutoRestoreActiveVault_staleSelectedIDClearedSoDefaultPolicyCanTakeOver() {
+        let staleID = UUID()
+        let activeVault = Vault(id: UUID(), name: "现存笔记本", createdAt: Date(), updatedAt: Date(), pageCount: 0, themePayload: nil, icon: nil, description: nil)
+
+        VaultService.shared.vaults = [activeVault]
+        VaultService.shared.selectedVaultID = staleID
+        UserDefaults.standard.set(staleID.uuidString, forKey: AppConstants.Keys.Storage.vaultsSelectedID)
+        defer {
+            UserDefaults.standard.removeObject(forKey: AppConstants.Keys.Storage.vaultsSelectedID)
+            VaultService.shared.selectedVaultID = nil
+        }
+
+        VaultService.shared.autoRestoreActiveVault()
+        XCTAssertNil(VaultService.shared.selectedVaultID, "指向已删除笔记本的失效 selectedVaultID 必须重置为 nil")
+    }
 }

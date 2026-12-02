@@ -85,4 +85,37 @@ final class DashboardCoordinatorEdgeStatsTests: XCTestCase {
         await coordinator.refreshInsights()
         XCTAssertFalse(coordinator.isGeneratingInsights)
     }
+
+    // MARK: - 缺陷 #299 回归：反链大小写/空白归一化、空白标签过滤与同分确定性排序
+
+    /// 验证 calculateStats 对 [[swift]] / [[ Swift ]] 等大小写与空白差异双链正确归并入度，且同分确定性排序
+    func testCalculateStats_normalizesBacklinkCaseAndWhitespaceAndSortsDeterministically() async throws {
+        let store = AppStore()
+        let coordinator = DashboardCoordinator()
+        let swiftPage = KnowledgePage(
+            title: "Swift",
+            pageType: .concept,
+            content: "核心语言",
+            tags: ["  ", "\t", "Beta", "Alpha"]
+        )
+        let refPage = KnowledgePage(
+            title: "Guide",
+            pageType: .entity,
+            content: "参考 [[swift]] 与 [[  SWIFT  ]] 教程",
+            tags: ["Alpha"]
+        )
+        await store.savePage(swiftPage)
+        await store.savePage(refPage)
+
+        await coordinator.calculateStats(store: store)
+        coordinator.updateTags(store: store)
+
+        let swiftDensity = try XCTUnwrap(coordinator.densityData.first(where: { $0.name == "Swift" }))
+        XCTAssertEqual(swiftDensity.inbound, 2.0, "大小写与首尾空白差异的双链应被归一化并计入 Swift 入度")
+
+        XCTAssertFalse(coordinator.tags.contains(where: { $0.tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+                       "纯空白标签不得进入 Dashboard 标签统计")
+        XCTAssertEqual(coordinator.tags.first?.tag, "Alpha")
+        XCTAssertEqual(coordinator.tags.first?.count, 2)
+    }
 }

@@ -176,4 +176,24 @@ final class LLMRefactorServiceErrorPathTests: XCTestCase {
         XCTAssertNotNil(messages, "请求体应包含 messages 数组")
         XCTAssertEqual(messages?.first?["role"] as? String, "user")
     }
+
+    // MARK: - 缺陷 #334 回归：空白折叠响应防数据丢失 & 链接建议去空白去重
+
+    func testFoldContentWhitespaceOnlyResponseFallsBackToConcatenation() async throws {
+        mockClient.mockResponse = [
+            "choices": [["message": ["content": "   \n\t  "]]]
+        ]
+        let service = LLMRefactorService(client: mockClient, model: "test")
+        let result = try await service.foldContent(existingContent: "已有正文", newContent: "新增内容", title: "T")
+        XCTAssertEqual(result, "已有正文\n\n新增内容", "LLM 返回纯空白时必须回退拼接，严禁覆写销毁已有正文")
+    }
+
+    func testDiscoverPotentialLinksFiltersBlankAndDuplicates() async throws {
+        mockClient.mockResponse = [
+            "choices": [["message": ["content": #"[" Swift ", "", "   ", "Swift", "GRDB"]"#]]]
+        ]
+        let service = LLMRefactorService(client: mockClient, model: "test")
+        let links = try await service.discoverPotentialLinks(content: "正文", existingTitles: ["Swift", "  ", "GRDB"])
+        XCTAssertEqual(links, ["Swift", "GRDB"], "应裁剪空白并去重重复链接建议")
+    }
 }

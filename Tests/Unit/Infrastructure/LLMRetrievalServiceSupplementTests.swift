@@ -319,6 +319,6 @@ final class LLMRetrievalServiceSupplementTests: XCTestCase {
 
         let result = await service.generateHypotheticalDocument(query: "what is X?")
 
-        XCTAssertEqual(result, "Reasoning-based answer", "应支持 reasoning_content 字段")
+        XCTAssertEqual(result, "what is X?", "缺少最终答案时应回退原始查询")
     }
 }

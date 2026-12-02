@@ -101,10 +101,10 @@ struct NotebookCard: View {
         .accessibilityHint("\(L10n.Vault.lastEdited) \(notebook.updatedAt.formatted(.relative(presentation: .numeric)))\(L10n.Accessibility.notebookCardHint)")
     }
     
-    /// 根据笔记本名称的哈希值自动计算底座主色调，确保不同笔记本具有差异化的视觉令牌颜色
+    /// 根据笔记本名称的稳定哈希自动计算底座主色调，确保不同笔记本具有差异化且跨进程一致的颜色
     private var colorForVault: Color {
         let colors: [Color] = [Color.theme.blue, Color.theme.purple, Color.theme.orange, Color.theme.green, Color.theme.pink, Color.theme.teal]
-        let index = abs(notebook.name.hashValue) % colors.count
+        let index = NotebookStableHash.index(for: notebook.name, count: colors.count)
         return colors[index]
     }
     

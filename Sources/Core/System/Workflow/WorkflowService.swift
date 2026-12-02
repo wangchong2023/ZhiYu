@@ -40,8 +40,66 @@ final class WorkflowService: ObservableObject {
         await reminderService.requestAccess()
     }
     
+    private enum TaskParserConstants {
+        static let asteriskTaskOpen = "* [ ] "
+        static let asteriskTaskDone = "* [x]"
+        static let asteriskTaskDoneUpper = "* [X]"
+        static let taskPrefixLength: Int = 6
+        static let bulletPrefixLength: Int = 2
+        static let orderedListDot: Character = "."
+        static let orderedListSpace: Character = " "
+        static let asteriskToken = "*"
+        static let underscoreToken = "_"
+        static let backtickToken = "`"
+    }
+
+    /// 从 Markdown 文本提取未完成待办事项：严格匹配列表前缀，排除 `---`/`***` 分割线、`**粗体**`、`2026.05` 日期及已完成任务
+    internal static func extractActionItems(from text: String) -> [String] {
+        text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .compactMap { stripTaskPrefixIfActionable($0) }
+            .map { stripInlineMarkdownFormatting($0) }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func stripTaskPrefixIfActionable(_ line: String) -> String? {
+        let isCompletedTask = line.hasPrefix(CoreConstants.MarkdownSyntax.taskDone)
+            || line.hasPrefix(CoreConstants.MarkdownSyntax.taskDoneUpper)
+            || line.hasPrefix(TaskParserConstants.asteriskTaskDone)
+            || line.hasPrefix(TaskParserConstants.asteriskTaskDoneUpper)
+        guard !isCompletedTask else { return nil }
+
+        if line.hasPrefix(CoreConstants.MarkdownSyntax.taskOpen) || line.hasPrefix(TaskParserConstants.asteriskTaskOpen) {
+            return String(line.dropFirst(TaskParserConstants.taskPrefixLength))
+        }
+        if line.hasPrefix(CoreConstants.MarkdownSyntax.dashSpace) || line.hasPrefix(CoreConstants.MarkdownSyntax.asteriskSpace) {
+            return String(line.dropFirst(TaskParserConstants.bulletPrefixLength))
+        }
+        let digits = line.prefix(while: { $0.isASCII && $0.isNumber })
+        if !digits.isEmpty {
+            let afterDigits = line.dropFirst(digits.count)
+            if afterDigits.first == TaskParserConstants.orderedListDot,
+               afterDigits.dropFirst().first == TaskParserConstants.orderedListSpace {
+                return String(afterDigits.dropFirst(TaskParserConstants.bulletPrefixLength))
+            }
+        }
+        return nil
+    }
+
+    private static func stripInlineMarkdownFormatting(_ raw: String) -> String {
+        raw.replacingOccurrences(of: CoreConstants.MarkdownSyntax.boldItalic, with: "")
+            .replacingOccurrences(of: CoreConstants.MarkdownSyntax.bold, with: "")
+            .replacingOccurrences(of: CoreConstants.MarkdownSyntax.italic, with: "")
+            .replacingOccurrences(of: TaskParserConstants.asteriskToken, with: "")
+            .replacingOccurrences(of: TaskParserConstants.underscoreToken, with: "")
+            .replacingOccurrences(of: CoreConstants.MarkdownSyntax.strikethrough, with: "")
+            .replacingOccurrences(of: TaskParserConstants.backtickToken, with: "")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
     /// 将 AI 提取的行动项同步至系统提醒事项
     func syncToReminders(text: String, title: String) async throws {
+        try Task.checkCancellation()
         let hasAccess = await requestAccess()
         guard hasAccess else {
             // 重构：将 Toast 硬编码文字替换为 L10n 强类型多语言接口
@@ -49,41 +107,7 @@ final class WorkflowService: ObservableObject {
             throw WorkflowError.accessDenied 
         }
         
-        // 解析 Markdown 任务列表（支持 - [ ], - , *, 1. 等多种格式）
-        let lines = text.components(separatedBy: .newlines)
-        let tasks = lines.map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { line in
-                // 匹配列表项：- , * , 1. , - [ ]
-                // 排除已完成任务（- [x] / - [X]），避免已完成事项被重复同步（finding #8）
-                let isCompletedTask = line.hasPrefix(CoreConstants.MarkdownSyntax.taskDone)
-                    || line.hasPrefix(CoreConstants.MarkdownSyntax.taskDoneUpper)
-                guard !isCompletedTask else { return false }
-                return line.hasPrefix("-") || line.hasPrefix("*") || (line.count > 2 && line.first?.isNumber == true && line.contains("."))
-            }
-            .map { line -> String in
-                var cleaned = line
-                // 1. 剔除列表前缀
-                if cleaned.hasPrefix(CoreConstants.MarkdownSyntax.taskOpen) || cleaned.hasPrefix(CoreConstants.MarkdownSyntax.taskDone) || cleaned.hasPrefix(CoreConstants.MarkdownSyntax.taskDoneUpper) {
-                    cleaned = String(cleaned.dropFirst(6))
-                } else if cleaned.hasPrefix(CoreConstants.MarkdownSyntax.dashSpace) || cleaned.hasPrefix(CoreConstants.MarkdownSyntax.asteriskSpace) {
-                    cleaned = String(cleaned.dropFirst(2))
-                } else if let dotIndex = cleaned.firstIndex(of: "."), !cleaned.prefix(upTo: dotIndex).isEmpty, cleaned.prefix(upTo: dotIndex).allSatisfy({ $0.isNumber }) {
-                    cleaned = String(cleaned[cleaned.index(after: dotIndex)...])
-                }
-                
-                // 2. 剔除 Markdown 样式标记（加粗、斜体、删除线、行内代码）
-                cleaned = cleaned.replacingOccurrences(of: CoreConstants.MarkdownSyntax.boldItalic, with: "") // 粗斜体
-                cleaned = cleaned.replacingOccurrences(of: CoreConstants.MarkdownSyntax.bold, with: "")  // 加粗
-                cleaned = cleaned.replacingOccurrences(of: CoreConstants.MarkdownSyntax.italic, with: "")  // 下划线加粗
-                cleaned = cleaned.replacingOccurrences(of: "*", with: "")   // 斜体
-                cleaned = cleaned.replacingOccurrences(of: "_", with: "")   // 下划线斜体
-                cleaned = cleaned.replacingOccurrences(of: CoreConstants.MarkdownSyntax.strikethrough, with: "")  // 删除线
-                cleaned = cleaned.replacingOccurrences(of: "`", with: "")   // 行内代码
-                
-                return cleaned.trimmingCharacters(in: .whitespaces)
-            }
-            .filter { !$0.isEmpty }
-        
+        let tasks = Self.extractActionItems(from: text)
         Logger.shared.info(" [Workflow] Extracted to-do items: \(tasks.count) items")
         
         guard !tasks.isEmpty else {
@@ -98,6 +122,7 @@ final class WorkflowService: ObservableObject {
         
         do {
             for task in tasks {
+                try Task.checkCancellation()
                 try await reminderService.createReminder(
                     title: task,
                     // 重构：将外部同步标签备注信息格式化为多语言引用
@@ -110,6 +135,9 @@ final class WorkflowService: ObservableObject {
             // 重构：将成功同步的 Toast 提示转换为多语言强类型输出
             toastManager.show(type: .success, message: L10n.Workflow.syncSuccessMessage(tasks.count))
             HapticFeedback.shared.trigger(.success)
+        } catch is CancellationError {
+            toastManager.dismiss()
+            throw CancellationError()
         } catch {
             Logger.shared.error(" [Workflow] Sync failed: \(error.localizedDescription)", error: error)
             toastManager.dismiss()

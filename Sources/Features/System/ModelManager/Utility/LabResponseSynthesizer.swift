@@ -90,18 +90,26 @@ final class LabResponseSynthesizer {
         return L10n.ModelManager.Lab.Response.mobileActionUnauthorized(action: clean)
     }
 
+    private enum SamplingBounds {
+        static let maxTemperature: Double = 2.0
+        static let defaultTopP: Double = 0.9
+    }
+
     // MARK: - 提示词实验室 (Prompt Lab)
 
     private func synthesizePromptLab(prompt: String, temperature: Double, topP: Double) -> String {
-        let tempStr = String(format: "%.2f", temperature)
-        let topPStr = String(format: "%.2f", topP)
-        let clean = prompt.isEmpty ? UseCaseType.promptLab.defaultPresetPrompt : prompt
+        let safeTemp = temperature.isFinite ? min(max(temperature, 0), SamplingBounds.maxTemperature) : AppConfig.AI.defaultTemperature
+        let safeTopP = topP.isFinite ? min(max(topP, 0), 1.0) : SamplingBounds.defaultTopP
+        let tempStr = String(format: "%.2f", safeTemp)
+        let topPStr = String(format: "%.2f", safeTopP)
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clean = trimmed.isEmpty ? UseCaseType.promptLab.defaultPresetPrompt : trimmed
 
         if matchesIntent(prompt: clean, keywords: L10n.ModelManager.Lab.Keyword.ragArchitectureList) {
             return L10n.ModelManager.Lab.Response.ragArchitectureExample
         }
 
-        if temperature >= FeatureConstants.LabSynthesisConstants.creativeTempSplit {
+        if safeTemp >= FeatureConstants.LabSynthesisConstants.creativeTempSplit {
             return L10n.ModelManager.Lab.Response.promptLabCreative(temp: tempStr, topP: topPStr, prompt: clean)
         } else {
             return L10n.ModelManager.Lab.Response.promptLabDeterministic(temp: tempStr, topP: topPStr, prompt: clean)
@@ -118,14 +126,16 @@ final class LabResponseSynthesizer {
     // MARK: - 微缩花园 (Tiny Garden)
 
     private func synthesizeTinyGarden(prompt: String) -> String {
-        let plant = prompt.isEmpty ? UseCaseType.tinyGarden.defaultPresetPrompt : prompt
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let plant = trimmed.isEmpty ? UseCaseType.tinyGarden.defaultPresetPrompt : trimmed
         return L10n.ModelManager.Lab.Response.tinyGardenStatus(plant: plant)
     }
 
     // MARK: - 语音转录 (Audio Scribe)
 
     private func synthesizeAudioScribe(prompt: String) -> String {
-        let duration = prompt.isEmpty ? UseCaseType.audioScribe.defaultPresetPrompt : prompt
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let duration = trimmed.isEmpty ? UseCaseType.audioScribe.defaultPresetPrompt : trimmed
         return L10n.ModelManager.Lab.Response.audioScribeResult(duration: duration)
     }
 
@@ -148,8 +158,8 @@ final class LabResponseSynthesizer {
     // MARK: - 视觉提问客观报告 (Ask Image)
 
     private func synthesizeAskImage(vision: VisionAnalysisResult?, sampleId: String?) -> String {
-        if let sampleId = sampleId, !sampleId.isEmpty {
-            return presetVisualDescription(sampleId: sampleId)
+        if let trimmedSampleId = sampleId?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmedSampleId.isEmpty {
+            return presetVisualDescription(sampleId: trimmedSampleId)
         }
         guard let vision = vision else {
             return "[端侧视觉分析]\n已加载图像数据。正在调用端侧 Vision 框架与色彩直方图分析像素特征..."

@@ -155,6 +155,38 @@ final class ChatCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.streamingContent, "")
     }
 
+    /// 未启用时保留草稿，并阻止快捷指令写入对话历史。
+    func testDisabledChatPreservesDraftAndHistory() async {
+        let model = ServiceContainer.shared.resolve(LLMService.self)
+        model.isEnabled = false
+        let original = coordinator.chatHistory.map(\.id)
+        coordinator.inputText = "待发送的问题"
+        await coordinator.sendMessage(pages: [])
+        XCTAssertTrue(coordinator.showLLMAlert)
+        XCTAssertEqual(coordinator.inputText, "待发送的问题")
+        coordinator.showLLMAlert = false
+        await coordinator.sendMessage(query: "快捷提问", pages: [])
+        XCTAssertTrue(coordinator.showLLMAlert)
+        XCTAssertEqual(coordinator.chatHistory.map(\.id), original)
+        XCTAssertEqual(ChatService.shared.loadHistory().map(\.id), original)
+        XCTAssertFalse(coordinator.isProcessing)
+    }
+
+    /// 密钥缺失时重试须保留原问题及回答的记录标识。
+    func testMissingKeyPreservesHistoryOnRegeneration() async {
+        let model = ServiceContainer.shared.resolve(LLMService.self)
+        model.isEnabled = true
+        model.apiKey = " "
+        let stored = ChatService.shared.loadHistory().map(\.id)
+        coordinator.chatHistory = [ChatMessage(role: .user, content: "历史问题"),
+                                   ChatMessage(role: .assistant, content: "历史回答")]
+        let original = coordinator.chatHistory.map(\.id)
+        await coordinator.regenerateLastMessage(pages: [])
+        XCTAssertTrue(coordinator.showLLMAlert)
+        XCTAssertEqual(coordinator.chatHistory.map(\.id), original)
+        XCTAssertEqual(ChatService.shared.loadHistory().map(\.id), stored)
+    }
+
     // MARK: - sendMessage 空输入保护
 
     /// 验证 sendMessage 空字符串不处理

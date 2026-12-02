@@ -27,6 +27,13 @@ final class ChatService: ChatServiceProtocol {
         AppEventBus.shared.subscribeClearAllData { [weak self] in
             self?.clearHistory()
         }.store(in: &cancellables)
+
+        // 多 Vault 切换时立即清空旧笔记本对话历史，防止跨 Vault 上下文泄露给新笔记本 LLM 请求
+        NotificationCenter.default.publisher(for: .vaultWillSwitch)
+            .sink { [weak self] _ in
+                self?.clearHistory()
+            }
+            .store(in: &cancellables)
     }
     
     /// 加载History
@@ -40,17 +47,19 @@ final class ChatService: ChatServiceProtocol {
         historyStore.clear()
     }
     
-    /// 保存UserMessage
+    /// 保存UserMessage（拦截纯空白消息防止污染对话历史与持久化）
     /// - Parameter content: content
     func saveUserMessage(_ content: String) {
+        guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         historyStore.append(ChatMessage(role: .user, content: content))
         // Bug #139 修复：user message 也需持久化，避免 App 崩溃时历史不完整
         historyStore.persistToDisk()
     }
     
-    /// 保存AssistantMessage
+    /// 保存AssistantMessage（拦截纯空白消息防止污染对话历史与持久化）
     /// - Parameter content: content
     func saveAssistantMessage(_ content: String) {
+        guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         historyStore.append(ChatMessage(role: .assistant, content: content))
         historyStore.persistToDisk()
     }

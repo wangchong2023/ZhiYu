@@ -49,6 +49,9 @@ public final class AIWorkflowStore: AIWorkflowCapabilities {
     /// LLM 服务是否已启用
     public var isLLMEnabled: Bool { llmService.isEnabled }
 
+    /// 当前配置是否可以执行 AI 工作流。
+    public var isLLMReady: Bool { llmService.isReady }
+
     // ── 健康度问题存储 (Lint Issues) ──
     @ObservationIgnored private var _lintIssues: [LintIssue] = {
         @Dependency(\.keyStore) var keyStore: (any KeyStoreProtocol)?
@@ -120,7 +123,7 @@ public final class AIWorkflowStore: AIWorkflowCapabilities {
 
     /// 运行AI扫描
     public func runAIScan(forPage specificPage: KnowledgePage? = nil) async {
-        guard llmService.isEnabled else {
+        guard isLLMReady else {
             logger.addLog(action: .aiscanSkipped, target: specificPage?.title ?? AIScanConfig.systemTarget, details: FeatureConstants.LogDetails.llmServiceDisabled)
             return
         }
@@ -224,7 +227,7 @@ public final class AIWorkflowStore: AIWorkflowCapabilities {
 
     /// 扩展页面存根内容
     public func runPageAIExpansion(content: String) async throws -> String {
-        try await runPageAI { try await AISynthesisService.shared.expandKnowledge(content: content) }
+        try await runPageAI { try await AISynthesisService.shared.expandKnowledge(content: content, propagateErrors: true) }
     }
 
     /// 执行页面 AI 任务（消除重复的 isProcessingPageAI 状态管理 + activePageAIResult 赋值链）

@@ -84,5 +84,16 @@ final class PluginLoaderSecurityTests: XCTestCase {
         let escapedReadme = pluginsDirectory.appendingPathComponent("\(pluginID)_en.md")
         XCTAssertFalse(fm.fileExists(atPath: escapedReadme.path), "含 ../ 的 README 不得被复制")
     }
+
+    // MARK: - 缺陷 #335 回归：拦截前导点号隐藏文件与控制字符文件名
+
+    func testIsFileNameSafe_rejectsHiddenDotFilesAndControlCharacters() {
+        let loader = PluginLoader()
+        XCTAssertFalse(loader.isFileNameSafe(".DS_Store"), "前导点号隐藏文件必须被拒绝")
+        XCTAssertFalse(loader.isFileNameSafe(".env"), "前导点号隐藏配置必须被拒绝")
+        XCTAssertFalse(loader.isFileNameSafe("readme\n.md"), "含换行符文件名必须被拒绝")
+        XCTAssertFalse(loader.isFileNameSafe("icon\t.png"), "含控制字符文件名必须被拒绝")
+        XCTAssertTrue(loader.isFileNameSafe("README.zh-Hans.md"), "合法常规文件名应放行")
+    }
 }
 #endif

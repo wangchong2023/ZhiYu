@@ -65,7 +65,8 @@ final class OnDeviceVisionAnalyzer: Sendable {
 
     /// 对任意图片数据执行真实端侧视觉分析
     func analyze(data: Data) async -> VisionAnalysisResult? {
-        await Task.detached(priority: .userInitiated) { [self] in
+        guard !data.isEmpty else { return nil }
+        return await Task.detached(priority: .userInitiated) { [self] in
             analyzeSync(data: data)
         }.value
     }
@@ -74,7 +75,8 @@ final class OnDeviceVisionAnalyzer: Sendable {
 
     private func analyzeSync(data: Data) -> VisionAnalysisResult? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              cgImage.width > 0, cgImage.height > 0 else {
             return nil
         }
         let stats = colorStats(of: cgImage)
@@ -245,19 +247,26 @@ final class OnDeviceVisionAnalyzer: Sendable {
 
 extension VisionAnalysisResult {
 
+    /// 安全百分比换算：对 NaN/Infinity 回退 0 并钳位至 [0, 100]，防止 Int(NaN) 触发运行时致命崩溃
+    private static func safePercent(_ value: Double) -> Int {
+        guard value.isFinite else { return 0 }
+        let percent = FeatureConstants.VisionAnalysisConstants.percentMultiplier
+        let clamped = min(max(value, 0), 1.0)
+        return Int(clamped * percent)
+    }
+
     /// 真实特征简报
     var featureDescription: String {
-        let percent = FeatureConstants.VisionAnalysisConstants.percentMultiplier
         let labelText = labels.isEmpty
             ? L10n.ModelManager.Lab.Vision.noLabels
-            : labels.map { "\($0.name) (\(Int($0.score * percent))%)" }
+            : labels.map { "\($0.name) (\(Self.safePercent($0.score))%)" }
                 .joined(separator: FeatureConstants.VisionAnalysisConstants.identifierSeparator)
         var lines = [
             L10n.ModelManager.Lab.Vision.labelsFormat(labelText),
             L10n.ModelManager.Lab.Vision.featuresFormat(
                 "\(width)×\(height)",
-                String(Int(brightness * percent)),
-                String(Int(saturation * percent))
+                String(Self.safePercent(brightness)),
+                String(Self.safePercent(saturation))
             )
         ]
         let trimmedOCR = ocrText.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -171,4 +171,42 @@ final class PluginSandboxGatewaySecurityTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - 缺陷 #351 回归：Header CRLF 注入拦截、前导点号通配域名拒绝、空/控制字符 Storage Key 拒绝
+
+    func testAuditFetch_headerValueWithCRLF_isRejected() {
+        let crlfValues = ["ok\r\nX-Injected: evil", "ok\nX-Injected: evil", "ok\rX-Injected: evil"]
+        for badValue in crlfValues {
+            XCTAssertThrowsError(
+                try PluginSandboxGateway.auditFetch(
+                    url: "https://api.example.com/data",
+                    options: ["method": "GET", "headers": ["X-Custom": badValue]],
+                    allowedDomains: ["api.example.com"],
+                    permissions: [PluginConstants.Permission.network]
+                ),
+                "含 CRLF 字符的 Header 值必须被拦截防头注入"
+            ) { error in
+                if case PluginSandboxError.permissionDenied = error { return }
+                XCTFail("应抛出 permissionDenied，实际为: \(error)")
+            }
+        }
+    }
+
+    func testIsHostAllowed_rejectsLeadingDotWildcardAndNormalizesTrailingDot() {
+        XCTAssertFalse(PluginSandboxGateway.isHostAllowed("evil.com", allowedDomains: [".com", "."]), "前导点号或纯点号白名单必须被拒绝")
+        XCTAssertFalse(PluginSandboxGateway.isHostAllowed("", allowedDomains: ["example.com"]), "空 host 必须被拒绝")
+        XCTAssertTrue(PluginSandboxGateway.isHostAllowed("api.example.com.", allowedDomains: ["example.com"]), "FQDN 尾点应被规范化后匹配")
+    }
+
+    func testAuditStorage_emptyOrControlCharKey_isRejected() {
+        for badKey in ["", "   \t\n ", "valid\nkey", "bad\u{0000}key"] {
+            XCTAssertThrowsError(
+                try PluginSandboxGateway.auditStorage(key: badKey, value: "val"),
+                "空串、纯空白或含控制字符的存储键必须被拦截"
+            ) { error in
+                if case PluginSandboxError.permissionDenied = error { return }
+                XCTFail("应抛出 permissionDenied，实际为: \(error)")
+            }
+        }
+    }
 }

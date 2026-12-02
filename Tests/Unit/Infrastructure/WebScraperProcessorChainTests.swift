@@ -221,6 +221,36 @@ final class WebScraperProcessorChainTests: XCTestCase {
         let result = DumbExtractorHandler.cleanHTMLTags("  <p>  trimmed  </p>  ")
         XCTAssertEqual(result, "trimmed")
     }
+
+    // MARK: - 缺陷 #328 回归：协作取消短路不触发下游降级 & Jina 标题保护 C#
+
+    func testJinaHandlerCancellationShortCircuitsWithoutCallingNext() async throws {
+        WebScraperMockURLProtocol.jinaError = URLError(.cancelled)
+
+        let nextHandler = NextCaptureHandler()
+        let handler = JinaScraperHandler(next: nextHandler)
+        let url = try XCTUnwrap(URL(string: "https://scraper-test.example.com/cancelled"))
+
+        do {
+            _ = try await handler.handle(url: url, startTime: Date())
+            XCTFail("取消错误应直接向上抛出")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .cancelled)
+        }
+
+        XCTAssertFalse(nextHandler.called, "取消任务时必须短路，不得继续降级调用下游抓取节点")
+    }
+
+    func testJinaHandlerPreservesInlineHashInTitle() async throws {
+        let markdown = "# C# 并发编程\n\n正文内容"
+        WebScraperMockURLProtocol.jinaResponse = (200, Data(markdown.utf8))
+
+        let handler = JinaScraperHandler(next: nil)
+        let url = try XCTUnwrap(URL(string: "https://scraper-test.example.com/csharp"))
+        let result = try await handler.handle(url: url, startTime: Date())
+
+        XCTAssertEqual(result.title, "C# 并发编程", "仅应剥离行首 # 前缀，不得破坏标题内 C#")
+    }
 }
 
 // MARK: - 辅助 Handler

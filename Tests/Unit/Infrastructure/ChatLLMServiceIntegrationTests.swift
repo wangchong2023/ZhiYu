@@ -461,4 +461,35 @@ final class ChatLLMServiceIntegrationTests: XCTestCase {
         let streamBodyString = streamBody.flatMap { String(data: $0, encoding: .utf8) } ?? ""
         XCTAssertFalse(streamBodyString.contains("张三丰"), "chatStream 路径修复后应脱敏，'张三丰'不应出现在请求体")
     }
+
+    // MARK: - 缺陷 #355 回归：流式跨 chunk 拆分脱敏占位符安全缓冲与还原
+
+    func testStreamDeanonymizer_reconstructsPlaceholderSplitAcrossChunks() {
+        let builder = LLMContextBuilder { _ in [] }
+        let mapping = ["[ENTITY_A]": "张三丰"]
+        var deanonymizer = ChatLLMService.StreamDeanonymizer(
+            mapping: mapping,
+            deanonymize: { builder.deanonymize($0, mapping: $1) }
+        )
+
+        let part1 = deanonymizer.process("你好，[ENT")
+        let part2 = deanonymizer.process("ITY_A] 是大师")
+        let tail = deanonymizer.flush()
+
+        XCTAssertEqual(part1 + part2 + tail, "你好，张三丰 是大师", "跨 chunk 拆分的 [ENTITY_A] 必须被缓冲并完整还原")
+        XCTAssertFalse((part1 + part2 + tail).contains("[ENTITY_A]"))
+    }
+
+    func testStreamDeanonymizer_flushesIncompletePrefixAtEndOfStream() {
+        let builder = LLMContextBuilder { _ in [] }
+        let mapping = ["[ENTITY_A]": "张三丰"]
+        var deanonymizer = ChatLLMService.StreamDeanonymizer(
+            mapping: mapping,
+            deanonymize: { builder.deanonymize($0, mapping: $1) }
+        )
+
+        let part1 = deanonymizer.process("参考 [EN")
+        let tail = deanonymizer.flush()
+        XCTAssertEqual(part1 + tail, "参考 [EN", "流结束时未闭合的普通前缀应通过 flush 完整吐出，不丢字")
+    }
 }

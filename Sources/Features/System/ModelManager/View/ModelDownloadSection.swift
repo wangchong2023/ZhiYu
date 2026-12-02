@@ -132,7 +132,7 @@ extension LLMManifest {
 
     /// 本地沙盒相对路径显示文案
     public var localSandboxRelativePath: String {
-        FeatureConstants.ModelSpecConstants.sandboxDocumentsPrefix + modelId + FeatureConstants.ModelSpecConstants.modelBinExtension
+        FeatureConstants.ModelSpecConstants.sandboxApplicationSupportPrefix + modelId + FeatureConstants.ModelSpecConstants.modelBinExtension
     }
 }
 

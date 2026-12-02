@@ -194,7 +194,7 @@ struct PageDetailView: View {
                 Color.clear.frame(height: DesignTokens.Spacing.mediumRadius)
                 
                 VStack(alignment: .leading, spacing: 0) {
-                    PageDetailAISection(page: coordinator.page, onLinkTap: navigateToPage)
+                    PageDetailAISection(page: coordinator.page, onLinkTap: navigateToPage, onMerge: coordinator.mergeAIResult)
                         .id("aiResultSection")
                         .padding(.bottom, DesignTokens.Spacing.standardPadding)
                     
@@ -296,7 +296,7 @@ struct PageDetailView: View {
     private func applyLifecycle<V: View>(_ view: V, coordinator: PageDetailCoordinator) -> some View {
         view
             .onChange(of: coordinator.page) { _, newValue in
-                if !coordinator.isEditing {
+                if !coordinator.isEditing, store.pages.first(where: { $0.id == newValue.id }) != newValue {
                     Task { await store.updatePage(newValue, forceDeepScan: false) }
                 }
             }

@@ -61,19 +61,32 @@ public actor ModelDownloadManager: ModelDownloadCapabilities {
         return SSRFGuard.isSafeURL(url)
     }
 
-    /// 清洗 modelId 中的路径穿越、控制字符、前导隐藏点号与非法字符，构造安全非隐藏落盘文件名
+    /// 归一化 modelId（裁剪首尾空白，确保启动/暂停/恢复/取消/监听与校验使用同一任务键）
+    nonisolated internal static func normalizedModelId(_ modelId: String) -> String {
+        modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 将外部传入的进度值钳位至 [0, 1] 有限区间，防御 NaN / Infinity / 越界值污染状态流
+    nonisolated internal static func sanitizedProgress(_ progress: Double) -> Double {
+        guard progress.isFinite else { return 0 }
+        return min(1.0, max(0.0, progress))
+    }
+
+    /// 清洗 modelId 中的路径穿越、控制字符、前导/尾随点号与非法字符，构造安全非隐藏落盘文件名
     internal static func sanitizedDestinationFileName(for modelId: String) -> String {
         let disallowed = CharacterSet.controlCharacters.union(.newlines)
         let withoutControl = String(String.UnicodeScalarView(modelId.unicodeScalars.filter { !disallowed.contains($0) }))
         let trimmed = withoutControl.trimmingCharacters(in: .whitespacesAndNewlines)
-        var cleaned = PathConstants.unsafeModelIdTokens.reduce(trimmed) { partial, token in
+        let dotSet = CharacterSet(charactersIn: SystemConstants.Character.dot)
+        let strippedBefore = trimmed.trimmingCharacters(in: dotSet)
+        var cleaned = PathConstants.unsafeModelIdTokens.reduce(strippedBefore) { partial, token in
             partial.replacingOccurrences(of: token, with: PathConstants.replacementToken)
         }
-        // 剥离所有前导点号，彻底防御 `.secret` 等 Unix 隐藏文件绕过
-        while cleaned.hasPrefix(SystemConstants.Character.dot) {
-            cleaned.removeFirst()
-        }
-        let safeStem = cleaned.isEmpty ? PathConstants.fallbackModelName : cleaned
+        cleaned = cleaned.trimmingCharacters(in: dotSet)
+        let meaninglessSet = CharacterSet(charactersIn: PathConstants.replacementToken + SystemConstants.Character.dot)
+        let safeStem = cleaned.trimmingCharacters(in: meaninglessSet).isEmpty
+            ? PathConstants.fallbackModelName
+            : cleaned
         return safeStem + PathConstants.binExtension
     }
 
@@ -137,7 +150,7 @@ public actor ModelDownloadManager: ModelDownloadCapabilities {
 
     /// 开始下载大模型权重文件（前置校验 modelId 非空、HTTP/HTTPS 与 SSRF 内网防护）
     public func startDownload(modelId: String, remoteURL: URL) async throws {
-        let trimmedId = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedId = Self.normalizedModelId(modelId)
         guard !trimmedId.isEmpty else {
             throw URLError(.badURL)
         }
@@ -149,22 +162,29 @@ public actor ModelDownloadManager: ModelDownloadCapabilities {
 
     /// 暂停正在下载的权重任务，捕获断点续传数据 (resumeData)
     public func pauseDownload(modelId: String) async throws {
-        try await streaming.pauseDownload(taskID: modelId)
+        let trimmedId = Self.normalizedModelId(modelId)
+        guard !trimmedId.isEmpty else { return }
+        try await streaming.pauseDownload(taskID: trimmedId)
     }
 
     /// 恢复下载已经暂停的权重任务 (利用之前捕获的 resumeData)
     public func resumeDownload(modelId: String) async throws {
-        try await streaming.resumeDownload(taskID: modelId)
+        let trimmedId = Self.normalizedModelId(modelId)
+        guard !trimmedId.isEmpty else { return }
+        try await streaming.resumeDownload(taskID: trimmedId)
     }
 
     /// 取消下载任务，彻底清除临时下载数据
     public func cancelDownload(modelId: String) async throws {
-        try await streaming.cancelDownload(taskID: modelId)
+        let trimmedId = Self.normalizedModelId(modelId)
+        guard !trimmedId.isEmpty else { return }
+        try await streaming.cancelDownload(taskID: trimmedId)
     }
 
     /// 监听特定大模型任务的实时状态与进度变化流
     public func observeDownloadState(for modelId: String) async -> AsyncStream<DownloadState> {
-        let stream = await streaming.observeDownloadState(for: modelId)
+        let trimmedId = Self.normalizedModelId(modelId)
+        let stream = await streaming.observeDownloadState(for: trimmedId)
         return AsyncStream { continuation in
             let task = Task {
                 for await state in stream {
@@ -185,30 +205,40 @@ public actor ModelDownloadManager: ModelDownloadCapabilities {
     ///   - modelId: 模型 ID
     ///   - checksum: SHA256 校验和串
     public func registerChecksum(for modelId: String, checksum: String) async {
-        await streaming.registerChecksum(for: modelId, checksum: checksum)
+        let trimmedId = Self.normalizedModelId(modelId)
+        guard !trimmedId.isEmpty else { return }
+        await streaming.registerChecksum(for: trimmedId, checksum: checksum)
     }
 
     // MARK: - 供 Delegate 调用的内部并发更新方法
 
     /// 更新下载进度百分比与实时下载速率
     public func updateProgress(for modelId: String, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) async {
-        await streaming.updateProgress(for: modelId, totalBytesWritten: totalBytesWritten, totalBytesExpectedToWrite: totalBytesExpectedToWrite)
+        let trimmedId = Self.normalizedModelId(modelId)
+        guard !trimmedId.isEmpty else { return }
+        await streaming.updateProgress(for: trimmedId, totalBytesWritten: totalBytesWritten, totalBytesExpectedToWrite: totalBytesExpectedToWrite)
     }
 
-    /// 更新下载进度百分比 (兼容旧模式)
+    /// 更新下载进度百分比 (兼容旧模式，钳位非有限与越界进度至 [0, 1])
     public func updateProgress(for modelId: String, progress: Double) async {
-        await streaming.updateState(for: modelId, to: .downloading(progress: progress))
+        let trimmedId = Self.normalizedModelId(modelId)
+        guard !trimmedId.isEmpty else { return }
+        await streaming.updateState(for: trimmedId, to: .downloading(progress: Self.sanitizedProgress(progress)))
     }
 
     /// 完成下载，在沙盒临时路径触发指纹完整性验证
     public func completeDownload(for modelId: String, tempFileURL: URL) async {
+        let trimmedId = Self.normalizedModelId(modelId)
+        guard !trimmedId.isEmpty else { return }
         let verificationFailedMessage = L10n.ModelManager.Status.verificationFailed
-        await streaming.completeDownload(for: modelId, tempFileURL: tempFileURL, verificationFailedMessage: verificationFailedMessage)
+        await streaming.completeDownload(for: trimmedId, tempFileURL: tempFileURL, verificationFailedMessage: verificationFailedMessage)
     }
 
     /// 网络传输异常时的错误拦截处理
     public func handleDownloadError(for modelId: String, error: Error) async {
-        await streaming.handleDownloadError(for: modelId, error: error)
+        let trimmedId = Self.normalizedModelId(modelId)
+        guard !trimmedId.isEmpty else { return }
+        await streaming.handleDownloadError(for: trimmedId, error: error)
     }
 
     /// 校验文件的 SHA256 哈希是否与期望值一致（纯算法，非isolated，转发自 UFPStorage 通用工具）。
@@ -221,25 +251,31 @@ public actor ModelDownloadManager: ModelDownloadCapabilities {
 
     /// 获取指定模型的 SHA256 校验和
     public func getChecksum(for modelId: String) async -> String? {
-        await streaming.getChecksum(for: modelId)
+        let trimmedId = Self.normalizedModelId(modelId)
+        guard !trimmedId.isEmpty else { return nil }
+        return await streaming.getChecksum(for: trimmedId)
     }
 
     /// 清除指定模型的活动下载任务
     public func clearActiveTask(for modelId: String) async {
-        await streaming.clearActiveTask(for: modelId)
+        let trimmedId = Self.normalizedModelId(modelId)
+        guard !trimmedId.isEmpty else { return }
+        await streaming.clearActiveTask(for: trimmedId)
     }
 
     /// 核心状态更新与发布分发引擎
     public func updateState(for modelId: String, to state: DownloadState) async {
+        let trimmedId = Self.normalizedModelId(modelId)
+        guard !trimmedId.isEmpty else { return }
         let generic: StreamingDownloadState
         switch state {
         case .pending: generic = .pending
         case .downloading(let progress, let bytesPerSecond, let downloadedBytes, let totalBytes):
             generic = .downloading(
-                progress: progress,
-                bytesPerSecond: bytesPerSecond,
-                downloadedBytes: downloadedBytes,
-                totalBytes: totalBytes
+                progress: Self.sanitizedProgress(progress),
+                bytesPerSecond: max(0, bytesPerSecond),
+                downloadedBytes: max(0, downloadedBytes),
+                totalBytes: max(0, totalBytes)
             )
         case .paused: generic = .paused
         case .verifying: generic = .verifying
@@ -247,6 +283,6 @@ public actor ModelDownloadManager: ModelDownloadCapabilities {
         case .cancelled: generic = .cancelled
         case .failed(let error): generic = .failed(error: error)
         }
-        await streaming.updateState(for: modelId, to: generic)
+        await streaming.updateState(for: trimmedId, to: generic)
     }
 }

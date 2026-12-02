@@ -22,6 +22,10 @@ public final class RemoteConfigService: RemoteConfigCapabilities, Sendable {
         static let defaultTopP: Double = 0.9
         static let defaultTopK: Int = 40
         static let defaultMaxTokens: Int = 2048
+        static let minValidFileSizeBytes: Int64 = 0
+        static let minValidDeviceMemoryGb: Double = 0.0
+        static let unsafeModelIdTokens: [String] = ["..", "/", "\\", ":"]
+        static let leadingDotPrefix: String = "."
     }
 
     public static let shared = RemoteConfigService()
@@ -29,15 +33,22 @@ public final class RemoteConfigService: RemoteConfigCapabilities, Sendable {
     private let session: URLSession
     private let decoder: JSONDecoder
     private let allowlistEndpointOverride: URL?
+    private let skillsEndpointOverride: URL?
     
-    public init(session: URLSession = .shared, allowlistEndpointOverride: URL? = nil) {
+    public init(
+        session: URLSession = .shared,
+        allowlistEndpointOverride: URL? = nil,
+        skillsEndpointOverride: URL? = nil
+    ) {
         self.session = session
         self.decoder = JSONDecoder()
         self.allowlistEndpointOverride = allowlistEndpointOverride
+        self.skillsEndpointOverride = skillsEndpointOverride
     }
     
-    /// 异步拉取云端大模型兼容白名单列表（优先远端动态拉取，异常或空载荷时自动降级本地离线白名单）
+    /// 异步拉取云端大模型兼容白名单列表（优先远端动态拉取，异常或空载荷时自动降级本地离线白名单；显式传播取消）
     public func fetchLLMManifests() async throws -> [LLMManifest] {
+        try Task.checkCancellation()
         let endpoint = allowlistEndpointOverride ?? URL(string: AppConfig.backendBaseURL + RemoteConfigConstants.allowlistPath)
         if let url = endpoint {
             do {
@@ -52,23 +63,28 @@ public final class RemoteConfigService: RemoteConfigCapabilities, Sendable {
                         return parsed
                     }
                 }
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
+                try Task.checkCancellation()
                 Logger.shared.info("[RemoteConfigService] 远端白名单不可达，降级本地离线白名单: \(error.localizedDescription)")
             }
         }
         return getFallbackLLMManifests()
     }
     
-    /// 异步拉取动态 Agent 智能技能（Prompt 模板及超参限制）集合
+    /// 异步拉取动态 Agent 智能技能（Prompt 模板及超参限制）集合（带超时保护与显式取消传播）
     public func fetchAgentSkills() async throws -> [AgentSkill] {
-        let remoteURLString = AppConfig.backendBaseURL + RemoteConfigConstants.skillsPath
-        
-        guard let url = URL(string: remoteURLString) else {
+        try Task.checkCancellation()
+        let endpoint = skillsEndpointOverride ?? URL(string: AppConfig.backendBaseURL + RemoteConfigConstants.skillsPath)
+        guard let url = endpoint else {
             throw NetworkError.invalidURL
         }
         
         do {
-            let (data, response) = try await session.data(from: url)
+            var request = URLRequest(url: url)
+            request.timeoutInterval = RemoteConfigConstants.allowlistTimeoutSeconds
+            let (data, response) = try await session.data(for: request)
             guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == SystemConstants.HTTPStatusCode.ok else {
                 throw NetworkError.serverError(SystemConstants.HTTPStatusCode.internalServerError, "Fetch remote skills list failed.")
             }
@@ -78,7 +94,10 @@ public final class RemoteConfigService: RemoteConfigCapabilities, Sendable {
                 return list
             }
             throw NetworkError.unexpected("Remote skills payload is empty.")
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
+            try Task.checkCancellation()
             // 🟢 离线预设兜底，确保日常的【语义分块】、【AI合成】核心技能完全存活
             return getFallbackAgentSkills()
         }
@@ -98,19 +117,63 @@ public final class RemoteConfigService: RemoteConfigCapabilities, Sendable {
         return parseAllowlistManifests(from: data)
     }
 
+    /// 校验模型标识安全性：拒绝空白、前导点、路径穿越与控制字符
+    internal static func isValidModelId(_ modelId: String) -> Bool {
+        let trimmed = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed == modelId else { return false }
+        guard !trimmed.hasPrefix(RemoteConfigConstants.leadingDotPrefix) else { return false }
+        if trimmed.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
+            return false
+        }
+        return !RemoteConfigConstants.unsafeModelIdTokens.contains(where: { trimmed.contains($0) })
+    }
+
+    /// 过滤非法模型标识、按 modelId 去重并钳位异常数值字段
+    private static func sanitizeManifests(_ manifests: [LLMManifest]) -> [LLMManifest] {
+        var seenModelIds: Set<String> = []
+        return manifests.compactMap { manifest in
+            guard isValidModelId(manifest.modelId),
+                  seenModelIds.insert(manifest.modelId).inserted else {
+                return nil
+            }
+            let safeFileSize = max(manifest.fileSizeInBytes, RemoteConfigConstants.minValidFileSizeBytes)
+            let safeMinMemory: Double = (manifest.minDeviceMemoryInGb.isFinite && manifest.minDeviceMemoryInGb >= RemoteConfigConstants.minValidDeviceMemoryGb)
+                ? manifest.minDeviceMemoryInGb
+                : RemoteConfigConstants.minValidDeviceMemoryGb
+            return LLMManifest(
+                modelId: manifest.modelId,
+                displayName: manifest.displayName,
+                vendor: manifest.vendor,
+                fileSizeInBytes: safeFileSize,
+                minDeviceMemoryInGb: safeMinMemory,
+                remoteURLString: manifest.remoteURLString,
+                sha256Checksum: manifest.sha256Checksum,
+                parameterCount: manifest.parameterCount,
+                supportedTasks: manifest.supportedTasks,
+                description: manifest.description,
+                defaultParameters: manifest.defaultParameters,
+                huggingfaceURLString: manifest.huggingfaceURLString,
+                modelscopeURLString: manifest.modelscopeURLString,
+                displayNames: manifest.displayNames,
+                descriptions: manifest.descriptions,
+                supportedTasksLocalized: manifest.supportedTasksLocalized
+            )
+        }
+    }
+
     /// 解析白名单 JSON 数据（兼容直接 `{"models":[...]}` 与 `ApiResponse<[LLMManifest]>` 两种结构）
     internal func parseAllowlistManifests(from data: Data) -> [LLMManifest] {
         if let apiResponse = try? decoder.decode(ApiResponse<[LLMManifest]>.self, from: data),
            apiResponse.isSuccess,
            let list = apiResponse.data,
            !list.isEmpty {
-            return list
+            return Self.sanitizeManifests(list)
         }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let models = json[CoreConstants.RemoteConfig.jsonKeyModels] as? [[String: Any]] else {
             return []
         }
-        return models.compactMap { dict in
+        let parsed: [LLMManifest] = models.compactMap { dict in
             guard let modelId = dict["modelId"] as? String,
                   let displayName = dict["displayName"] as? String,
                   let vendor = dict["vendor"] as? String else { return nil }
@@ -119,8 +182,8 @@ public final class RemoteConfigService: RemoteConfigCapabilities, Sendable {
             let tasksLoc = dict["supportedTasksLocalized"] as? [String]
             return LLMManifest(
                 modelId: modelId, displayName: displayName, vendor: vendor,
-                fileSizeInBytes: (dict["fileSizeInBytes"] as? Int64) ?? 0,
-                minDeviceMemoryInGb: (dict["minDeviceMemoryInGb"] as? Double) ?? 0,
+                fileSizeInBytes: (dict["fileSizeInBytes"] as? Int64) ?? RemoteConfigConstants.minValidFileSizeBytes,
+                minDeviceMemoryInGb: (dict["minDeviceMemoryInGb"] as? Double) ?? RemoteConfigConstants.minValidDeviceMemoryGb,
                 remoteURLString: (dict["remoteURLString"] as? String) ?? "",
                 sha256Checksum: (dict["sha256Checksum"] as? String) ?? "",
                 parameterCount: (dict["parameterCount"] as? String) ?? "",
@@ -139,6 +202,7 @@ public final class RemoteConfigService: RemoteConfigCapabilities, Sendable {
                 supportedTasksLocalized: tasksLoc
             )
         }
+        return Self.sanitizeManifests(parsed)
     }
 
     private enum FallbackSkillParams {

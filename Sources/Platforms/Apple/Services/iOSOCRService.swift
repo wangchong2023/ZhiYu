@@ -16,10 +16,20 @@ import Vision
 /// iOS/macOS OCR 处理实现
 final class iOSOCRService: OCRServiceProtocol {
 
-    /// 识别Text
+    private enum OCRConstants {
+        static let recognitionLanguages: [String] = ["zh-Hans", "zh-Hant", "en-US", "ja", "ko"]
+        static let maxTopCandidates: Int = 1
+        static let minValidDimension: Int = 1
+        static let lineSeparator: String = "\n"
+    }
+
+    /// 识别Text（支持结构化并发取消传播、零尺寸图像校验与后台队列执行防主线程 ANR 阻塞）
     /// - Returns: 字符串
     func recognizeText(from image: AppImage) async throws -> String {
-        guard let cgImage = image.appCGImage else {
+        try Task.checkCancellation()
+        guard let cgImage = image.appCGImage,
+              cgImage.width >= OCRConstants.minValidDimension,
+              cgImage.height >= OCRConstants.minValidDimension else {
             throw OCRError.invalidImage
         }
 
@@ -34,34 +44,36 @@ final class iOSOCRService: OCRServiceProtocol {
                 }
             }
 
-            let request = VNRecognizeTextRequest { request, error in
-                if let error = error {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let request = VNRecognizeTextRequest { request, error in
+                    if let error = error {
+                        if tryClaimResume() { continuation.resume(throwing: error) }
+                        return
+                    }
+
+                    guard let observations = request.results as? [VNRecognizedTextObservation] else {
+                        if tryClaimResume() { continuation.resume(throwing: OCRError.noResults) }
+                        return
+                    }
+
+                    let text = observations.compactMap { observation in
+                        observation.topCandidates(OCRConstants.maxTopCandidates).first?.string
+                    }.joined(separator: OCRConstants.lineSeparator)
+
+                    if tryClaimResume() { continuation.resume(returning: text) }
+                }
+
+                // Support Chinese + English + Japanese + Korean
+                request.recognitionLanguages = OCRConstants.recognitionLanguages
+                request.recognitionLevel = .accurate
+                request.usesLanguageCorrection = true
+
+                let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+                do {
+                    try handler.perform([request])
+                } catch {
                     if tryClaimResume() { continuation.resume(throwing: error) }
-                    return
                 }
-
-                guard let observations = request.results as? [VNRecognizedTextObservation] else {
-                    if tryClaimResume() { continuation.resume(throwing: OCRError.noResults) }
-                    return
-                }
-
-                let text = observations.compactMap { observation in
-                    observation.topCandidates(1).first?.string
-                }.joined(separator: "\n")
-
-                if tryClaimResume() { continuation.resume(returning: text) }
-            }
-
-            // Support Chinese + English + Japanese + Korean
-            request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US", "ja", "ko"]
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = true
-
-            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-            do {
-                try handler.perform([request])
-            } catch {
-                if tryClaimResume() { continuation.resume(throwing: error) }
             }
         }
     }

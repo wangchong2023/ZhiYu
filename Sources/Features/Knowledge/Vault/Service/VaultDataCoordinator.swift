@@ -117,7 +117,8 @@ extension VaultService {
         )
     }
 
-    /// 自动从持久化偏好中恢复最近一次使用的笔记本并执行底层 SQLite 物理热重载联接
+    /// 自动从持久化偏好中恢复最近一次使用的笔记本并执行底层 SQLite 物理热重载联接；
+    /// 若持久化 ID 已失效或指向已删除笔记本，则清理脏持久化键并重置失效选中态以便默认策略接管。
     func autoRestoreActiveVault() {
         if let idString = keyStore?.string(forKey: AppConstants.Keys.Storage.vaultsSelectedID),
            let id = UUID(uuidString: idString),
@@ -136,6 +137,16 @@ extension VaultService {
                     Logger.shared.error(" [VaultService] Failed to auto-connect to the recently used physical database: \(error)", error: error)
                 }
             }
+            return
+        }
+
+        // 持久化键指向不存在或非法的笔记本 ID：清理脏键并复位失效的 selectedVaultID，确保默认选择策略可平滑兜底
+        if keyStore?.string(forKey: AppConstants.Keys.Storage.vaultsSelectedID) != nil {
+            keyStore?.removeObject(forKey: AppConstants.Keys.Storage.vaultsSelectedID)
+            keyStore?.removeObject(forKey: AppConstants.Keys.Storage.vaultSelectedEnglishName)
+        }
+        if let currentSelected = selectedVaultID, !vaults.contains(where: { $0.id == currentSelected }) {
+            self.selectedVaultID = nil
         }
     }
 

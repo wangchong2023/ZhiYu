@@ -94,8 +94,9 @@ final class NotebookThemeFactoryTests: XCTestCase {
     func testGenerate_seed_isIdHashAbsolute() {
         let id = UUID()
         let config = NotebookThemeFactory.generate(from: "Test", id: id)
-        let expectedSeed = abs(id.hashValue)
-        XCTAssertEqual(config.seed, expectedSeed)
+        let expectedSeed = NotebookStableHash.value(of: id.uuidString)
+        XCTAssertEqual(config.seed, expectedSeed, "seed 应与 NotebookStableHash.value(of: id.uuidString) 一致")
+        XCTAssertGreaterThanOrEqual(config.seed, 0, "稳定哈希 seed 应为非负整数")
     }
 
     // MARK: - 语义匹配优先级

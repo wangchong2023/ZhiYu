@@ -203,20 +203,20 @@ public final class SynthesisStore {
     }
 
     /// 核心分派执行不同类型的 AI 合成任务
-    private func dispatchSynthesis(type: SynthesisType, content: String) async throws -> String {
+    private func dispatchSynthesis(type: SynthesisType, content: String, sourceContent: String) async throws -> String {
         switch type {
         case .mindmap:
-            return try await AISynthesisService.shared.generateMindMap(content: content)
+            return try await AISynthesisService.shared.generateMindMap(content: content, requireResult: true)
         case .slides:
-            return try await AISynthesisService.shared.generatePresentation(content: content)
+            return try await AISynthesisService.shared.generatePresentation(content: content, fallbackSource: sourceContent, propagateErrors: true)
         case .quiz:
-            return try await AISynthesisService.shared.generateQuiz(content: content)
+            return try await AISynthesisService.shared.generateQuiz(content: content, fallbackSource: sourceContent, propagateErrors: true)
         case .report:
-            return try await AISynthesisService.shared.generateReport(content: content)
+            return try await AISynthesisService.shared.generateReport(content: content, fallbackSource: sourceContent, propagateErrors: true)
         case .infographic:
-            return try await AISynthesisService.shared.generateInfographic(content: content)
+            return try await AISynthesisService.shared.generateInfographic(content: content, fallbackSource: sourceContent, propagateErrors: true)
         case .expansion:
-            return try await AISynthesisService.shared.expandKnowledge(content: content)
+            return try await AISynthesisService.shared.expandKnowledge(content: content, fallbackSource: sourceContent, propagateErrors: true)
         }
     }
 
@@ -258,7 +258,7 @@ public final class SynthesisStore {
         Logger.shared.addLog(action: .ingest, target: type.title, details: "[TraceID: \(traceID)] Starting synthesis")
 
         do {
-            let content = try await dispatchSynthesis(type: type, content: augmentedContent)
+            let content = try await dispatchSynthesis(type: type, content: augmentedContent, sourceContent: combinedContent)
             guard vaultGeneration == capturedVaultGeneration else {
                 taskCenter.failTask(id: taskID, error: L10n.AI.Synthesis.Error.invalidResult)
                 throw CancellationError()

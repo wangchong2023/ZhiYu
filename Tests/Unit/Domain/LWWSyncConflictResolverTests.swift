@@ -153,4 +153,31 @@ final class LWWSyncConflictResolverTests: XCTestCase {
         let result = resolver.mergeLogs(local: [], remote: [])
         XCTAssertTrue(result.isEmpty)
     }
+
+    // MARK: - 缺陷 #360 回归：本地重复 UUID 归并、大小写空白重名保护及同时间戳稳定日志排序
+
+    func testMergePages_deduplicatesLocalUUIDAndBlocksCaseInsensitiveDuplicateTitle() {
+        let dupID = UUID()
+        let localOld = KnowledgePage(id: dupID, title: "Swift", updatedAt: Date(timeIntervalSince1970: 100))
+        let localNew = KnowledgePage(id: dupID, title: "Swift", updatedAt: Date(timeIntervalSince1970: 200))
+        let remoteCaseDup = KnowledgePage(id: UUID(), title: "  swift  ", updatedAt: Date(timeIntervalSince1970: 300))
+
+        let result = resolver.mergePages(local: [localOld, localNew], remote: [remoteCaseDup])
+        XCTAssertEqual(result.count, 1, "本地重复 UUID 应归并，且远程仅大小写/空白不同的重名页面应被拦截")
+        XCTAssertEqual(result.first?.updatedAt, Date(timeIntervalSince1970: 200))
+    }
+
+    func testMergeLogs_deduplicatesLocalDuplicatesAndSortsSameTimestampDeterministically() throws {
+        let idA = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+        let idB = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
+        let sameTime = Date(timeIntervalSince1970: 500)
+
+        let logA1 = LogEntry(id: idA, action: .create, target: "A", timestamp: sameTime)
+        let logA2 = LogEntry(id: idA, action: .create, target: "A", timestamp: sameTime)
+        let logB = LogEntry(id: idB, action: .create, target: "B", timestamp: sameTime)
+
+        let result = resolver.mergeLogs(local: [logB, logA1, logA2], remote: [])
+        XCTAssertEqual(result.count, 2, "本地数组中的重复日志 ID 必须去重")
+        XCTAssertEqual(result.map(\.id), [idA, idB], "同时间戳日志应按 UUID 升序稳定排列")
+    }
 }

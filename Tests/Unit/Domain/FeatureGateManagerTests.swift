@@ -99,4 +99,19 @@ final class FeatureGateManagerTests: XCTestCase {
         XCTAssertEqual(sut2.getQuotaLimit(\.dailyAiMessages), -1)
         XCTAssertFalse(sut2.isQuotaExceeded(\.maxKnowledgePages, currentUsage: 49999))
     }
+
+    // MARK: - 缺陷 #361 回归：负数 currentUsage 不得绕过 limit == 0 门禁，损坏缓存自动清理
+
+    func testIsQuotaExceeded_negativeUsageCannotBypassZeroLimitAndCorruptedCacheCleared() throws {
+        let defaults = try XCTUnwrap(testUserDefaults)
+        defaults.set(Data("corrupted-json".utf8), forKey: "zhiyu_cached_plan_quotas")
+
+        let strictGate = FeatureGateManager(userDefaults: defaults, allowsGuestAccess: false)
+        XCTAssertNil(strictGate.activeQuotas, "损坏的缓存 JSON 应回退 nil")
+        XCTAssertNil(defaults.data(forKey: "zhiyu_cached_plan_quotas"), "损坏的缓存 JSON 应被自动清理")
+        XCTAssertTrue(
+            strictGate.isQuotaExceeded(\.maxKnowledgePages, currentUsage: -1),
+            "limit == 0 时负数使用量绝不得绕过配额门禁"
+        )
+    }
 }

@@ -36,6 +36,7 @@ final class PPTXProcessor {
 
     private enum XMLConstants {
         static let fallbackTitle = "Presentation"
+        static let defaultFirstSlideTitle = "Slide 1"
         static let fileExtension = ".pptx"
         static let ampersand = "&"
         static let ampersandEntity = "&amp;"
@@ -55,10 +56,23 @@ final class PPTXProcessor {
             charactersIn: SystemConstants.Character.slash
                 + SystemConstants.Character.backslash
                 + SystemConstants.Character.dot
-        )
+                + SystemConstants.Character.colon
+                + SystemConstants.Character.asterisk
+                + SystemConstants.Character.questionMark
+                + SystemConstants.Character.doubleQuote
+                + SystemConstants.Character.lessThan
+                + SystemConstants.Character.greaterThan
+                + SystemConstants.Character.pipe
+        ).union(.controlCharacters).union(.newlines)
+        static let h2Marker = "##"
+        static let h1Marker = "#"
+        static let h2Prefix = "## "
+        static let crlf = "\r\n"
+        static let carriageReturn = "\r"
+        static let lineFeed = "\n"
     }
 
-    /// 清理输出文件名，防止标题含 `/`、`\`、`..` 触发路径穿越或子目录写入失败
+    /// 清理输出文件名，防止标题含 `/`、`\`、`..`、控制字符或跨平台非法字符触发路径穿越或写入失败
     internal static func sanitizeOutputFilename(_ rawTitle: String) -> String {
         let cleaned = rawTitle
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -90,6 +104,7 @@ final class PPTXProcessor {
     /// - Parameter title: title
     /// - Returns: 链接
     func generate(markdown: String, title: String) async throws -> URL {
+        try Task.checkCancellation()
         let slides = parseMarkdown(markdown)
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
@@ -106,10 +121,12 @@ final class PPTXProcessor {
 
         // 3. 生成幻灯片内容
         for (index, slide) in slides.enumerated() {
+            try Task.checkCancellation()
             try generateSlide(at: tempDir, slide: slide, index: index + 1)
         }
 
         // 4. 打包为 .pptx (本质是 zip)
+        try Task.checkCancellation()
         let safeTitle = Self.sanitizeOutputFilename(title)
         let outputURL = FileManager.default.temporaryDirectory.appendingPathComponent(safeTitle + XMLConstants.fileExtension)
         if FileManager.default.fileExists(atPath: outputURL.path) {
@@ -120,20 +137,69 @@ final class PPTXProcessor {
         return outputURL
     }
 
-    /// 将 Markdown 文本解析为 Slide 数组：按 `## ` 分割为幻灯片，提取标题与列表项。
-    private func parseMarkdown(_ markdown: String) -> [Slide] {
-        var slides: [Slide] = []
-        let parts = markdown.components(separatedBy: ProcessorConstants.MarkdownSyntax.sectionBreak)
+    /// 将 Markdown 文本解析为 Slide 数组：兼容 CRLF 与首行 `## `，仅剥离行首标题/列表前缀保护正文中的 `# ` / `- ` / `* `。
+    internal func parseMarkdown(_ markdown: String) -> [Slide] {
+        let normalized = markdown
+            .replacingOccurrences(of: XMLConstants.crlf, with: XMLConstants.lineFeed)
+            .replacingOccurrences(of: XMLConstants.carriageReturn, with: XMLConstants.lineFeed)
+        let allLines = normalized.components(separatedBy: XMLConstants.lineFeed)
 
-        for (index, part) in parts.enumerated() {
-            let lines = part.components(separatedBy: .newlines)
-            let title = lines.first?.replacingOccurrences(of: ProcessorConstants.MarkdownSyntax.h1Prefix, with: "").trimmingCharacters(in: .whitespaces) ?? "Slide \(index + 1)"
-            let bullets = lines.dropFirst().filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix(ProcessorConstants.MarkdownSyntax.bulletDash) || $0.trimmingCharacters(in: .whitespaces).hasPrefix(ProcessorConstants.MarkdownSyntax.bulletAsterisk) }
-                .map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ProcessorConstants.MarkdownSyntax.bulletDash, with: "").replacingOccurrences(of: ProcessorConstants.MarkdownSyntax.bulletAsterisk, with: "") }
-
-            slides.append(Slide(title: title, bullets: bullets))
+        var sections: [[String]] = []
+        var currentSection: [String] = []
+        for line in allLines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed == XMLConstants.h2Marker || trimmed.hasPrefix(XMLConstants.h2Prefix) {
+                if !currentSection.isEmpty {
+                    sections.append(currentSection)
+                }
+                currentSection = [line]
+            } else if !currentSection.isEmpty || !trimmed.isEmpty {
+                currentSection.append(line)
+            }
         }
-        return slides
+        if !currentSection.isEmpty {
+            sections.append(currentSection)
+        }
+
+        if sections.isEmpty {
+            return [Slide(title: XMLConstants.defaultFirstSlideTitle, bullets: [])]
+        }
+
+        return sections.enumerated().map { index, lines in
+            let rawHeader = lines.first?.trimmingCharacters(in: .whitespaces) ?? ""
+            let cleanedTitle = Self.stripLeadingHeadingPrefix(rawHeader)
+            let title = cleanedTitle.isEmpty ? "Slide \(index + 1)" : cleanedTitle
+            let bullets = lines.dropFirst().compactMap { Self.stripLeadingBulletPrefix($0) }
+            return Slide(title: title, bullets: bullets)
+        }
+    }
+
+    private static func stripLeadingHeadingPrefix(_ line: String) -> String {
+        if line == XMLConstants.h2Marker || line == XMLConstants.h1Marker {
+            return ""
+        }
+        if line.hasPrefix(XMLConstants.h2Prefix) {
+            return String(line.dropFirst(XMLConstants.h2Prefix.count)).trimmingCharacters(in: .whitespaces)
+        }
+        if line.hasPrefix(ProcessorConstants.MarkdownSyntax.h1Prefix) {
+            return String(line.dropFirst(ProcessorConstants.MarkdownSyntax.h1Prefix.count)).trimmingCharacters(in: .whitespaces)
+        }
+        return line.trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func stripLeadingBulletPrefix(_ line: String) -> String? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix(ProcessorConstants.MarkdownSyntax.bulletDash) {
+            let content = String(trimmed.dropFirst(ProcessorConstants.MarkdownSyntax.bulletDash.count))
+                .trimmingCharacters(in: .whitespaces)
+            return content.isEmpty ? nil : content
+        }
+        if trimmed.hasPrefix(ProcessorConstants.MarkdownSyntax.bulletAsterisk) {
+            let content = String(trimmed.dropFirst(ProcessorConstants.MarkdownSyntax.bulletAsterisk.count))
+                .trimmingCharacters(in: .whitespaces)
+            return content.isEmpty ? nil : content
+        }
+        return nil
     }
 
     /// 创建 OpenXML PPTX 所需的目录结构：_rels, ppt, ppt/slides, ppt/theme。

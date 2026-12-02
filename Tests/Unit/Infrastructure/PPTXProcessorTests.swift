@@ -75,4 +75,37 @@ final class PPTXProcessorTests: XCTestCase {
         let cleaned = PPTXProcessor.escapeXML(dirty)
         XCTAssertEqual(cleaned, "HelloWorld\tLine1\nLine2", "必须剥离 NUL 与 FormFeed 等 XML 1.0 非法控制字符并保留合法空白")
     }
+
+    /// 缺陷 #325 回归：兼容 CRLF、首行 ## 标题，且仅剥离行首标记保护正文内的 C# / - / *
+    func testPPTXProcessor_ParseMarkdownHandlesCRLFInlineHashAndInlineBullets() {
+        let processor = PPTXProcessor(archiver: ZIPFoundationArchiver())
+        let markdown = "## C# 架构总览\r\n- Swift - 并发模型\r\n* A * B 运算\r\n##   \r\n- 第二页条目"
+
+        let slides = processor.parseMarkdown(markdown)
+
+        XCTAssertEqual(slides.count, 2, "CRLF 与首行 ## 应准确拆分为 2 页幻灯片")
+        XCTAssertEqual(slides[0].title, "C# 架构总览", "标题中的 C# 不得被全局替换破坏")
+        XCTAssertEqual(slides[0].bullets, ["Swift - 并发模型", "A * B 运算"], "列表正文中的 - 与 * 不得被误删")
+        XCTAssertEqual(slides[1].title, "Slide 2", "空白标题应回退为默认 Slide 序号")
+        XCTAssertEqual(slides[1].bullets, ["第二页条目"])
+    }
+
+    /// 缺陷 #325 回归：已取消任务生成 PPTX 应抛出 CancellationError
+    func testPPTXProcessor_GenerateCancelledTaskThrowsCancellationError() async {
+        let task = Task {
+            let processor = PPTXProcessor(archiver: ZIPFoundationArchiver())
+            return try await processor.generate(markdown: "# Title\n- item", title: "Cancelled")
+        }
+        task.cancel()
+
+        do {
+            let url = try await task.value
+            try? FileManager.default.removeItem(at: url)
+            XCTFail("已取消的 PPTX 生成任务应抛出 CancellationError")
+        } catch is CancellationError {
+            // 预期抛出 CancellationError
+        } catch {
+            XCTFail("不应将取消包装为其他错误: \(error)")
+        }
+    }
 }

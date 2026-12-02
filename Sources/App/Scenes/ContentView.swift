@@ -109,7 +109,7 @@ struct ContentView: View {
             authService: authService
         ))
         .animation(DesignTokens.Animation.Config.prominentSpring, value: authSession.isLoggedIn || authSession.isGuest)
-        .animation(DesignTokens.Animation.Config.prominentSpring, value: vaultService.selectedVaultID)
+        .animation(DesignTokens.Animation.Config.prominentSpring, value: vaultService.selectedVaultID != nil)
         .environmentObject(MedalService.shared)
         .environment(\.locale, router.currentLocale)
         .onReceive(NotificationCenter.default.publisher(for: .databaseStateDidChange)) { _ in

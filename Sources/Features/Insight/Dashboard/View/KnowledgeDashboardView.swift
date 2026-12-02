@@ -41,6 +41,12 @@ struct KnowledgeDashboardView: View {
                         .padding(.bottom, -DesignTokens.Spacing.standardPadding)
                         
                     metricSection
+                    NavigationLink {
+                        MedalWallView()
+                    } label: {
+                        MedalWallEntryCard()
+                    }
+                    .buttonStyle(.plain)
                     densityChartSection
                     dailyInsightsSection
                     hotTopicsSection

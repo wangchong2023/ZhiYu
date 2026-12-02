@@ -192,6 +192,12 @@ public actor LiteRTInferenceBackend: LocalInferenceBackendProtocol {
             }
         }
 
+        // 若流已因外部取消退出循环，直接结束流而不再误发 .completed 完成事件
+        guard !Task.isCancelled else {
+            continuation.finish()
+            return
+        }
+
         let endNano = DispatchTime.now().uptimeNanoseconds
         let metrics = Self.computeStreamMetrics(
             startNano: startNano,

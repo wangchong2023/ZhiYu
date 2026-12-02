@@ -78,13 +78,23 @@ final class DeepLinkService: ObservableObject {
         return handleKnownHost(url.host, url: url)
     }
 
+    /// 大小写不敏感查找 URL 查询参数（兼容 ?ID= / ?Title= / ?Q= 等外部系统大小写变体）
+    private func queryValue(in url: URL, forKey key: String) -> String? {
+        let lowerKey = key.lowercased()
+        let params = url.queryParameters
+        if let exact = params[key] {
+            return exact
+        }
+        return params.first(where: { $0.key.lowercased() == lowerKey })?.value
+    }
+
     private func handleKnownHost(_ host: String?, url: URL) -> Bool {
         switch host?.lowercased() {
         case Host.page: return handlePageDeepLink(url: url)
         case Host.create: pendingDeepLink = .create; return true
         case Host.search:
             let sanitized = sanitizeTextParameter(
-                url.queryParameters[QueryKey.query] ?? "",
+                queryValue(in: url, forKey: QueryKey.query) ?? "",
                 maxLength: Limits.maxSearchQueryLength
             )
             pendingDeepLink = .search(sanitized)
@@ -97,12 +107,12 @@ final class DeepLinkService: ObservableObject {
     }
 
     private func handlePageDeepLink(url: URL) -> Bool {
-        if let rawID = url.queryParameters[QueryKey.id]?.trimmingCharacters(in: .whitespacesAndNewlines),
+        if let rawID = queryValue(in: url, forKey: QueryKey.id)?.trimmingCharacters(in: .whitespacesAndNewlines),
            let id = UUID(uuidString: rawID) {
             pendingDeepLink = .openPage(id: id)
             return true
         }
-        if let rawTitle = url.queryParameters[QueryKey.title] {
+        if let rawTitle = queryValue(in: url, forKey: QueryKey.title) {
             let sanitizedTitle = sanitizeTextParameter(rawTitle, maxLength: Limits.maxTitleLength)
             if !sanitizedTitle.isEmpty {
                 pendingDeepLink = .openPageByTitle(sanitizedTitle)

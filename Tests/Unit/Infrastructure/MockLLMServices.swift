@@ -22,6 +22,7 @@ final class MockChatLLMService: LLMChatServiceProtocol, @unchecked Sendable {
     
     var stubGenerateResult = "Mock Generated Result"
     var stubGenerateError: Error?
+    var stubStreamChunks: [String] = ["Mock ", "Stream ", "Result"]
     var stubChatResult = ChatMessageDTO(id: UUID(), role: .assistant, content: "Mock Chat Result", timestamp: Date(), relatedPageIDs: [])
     
     func chat(query: String, history: [ChatMessageDTO], pages: [any KnowledgePageRepresentable]) async throws -> ChatMessageDTO {
@@ -31,10 +32,11 @@ final class MockChatLLMService: LLMChatServiceProtocol, @unchecked Sendable {
     
     func chatStream(query: String, history: [ChatMessageDTO], pages: [any KnowledgePageRepresentable]) -> AsyncThrowingStream<String, Error> {
         chatStreamCallCount += 1
+        let chunks = stubStreamChunks
         return AsyncThrowingStream { continuation in
-            continuation.yield("Mock ")
-            continuation.yield("Stream ")
-            continuation.yield("Result")
+            for chunk in chunks {
+                continuation.yield(chunk)
+            }
             continuation.finish()
         }
     }

@@ -305,4 +305,46 @@ final class BackupServiceEdgeTests: XCTestCase {
         backupService.deleteBackup(maliciousEntry)
         XCTAssertTrue(FileManager.default.fileExists(atPath: sentinelURL.path), "目录穿越路径不得删除 backupDirectory 外层文件")
     }
+
+    // MARK: - 缺陷 #291 回归：索引丢失后扫描恢复加密备份 & 同毫秒强制备份唯一文件名
+
+    /// 验证 backup_index.json 丢失时，scanBackupDirectory 仍能正确解密磁盘加密备份并重建索引
+    func testScanBackupDirectory_whenIndexDeleted_recoversEncryptedBackups() throws {
+        let pages = makePages(count: 3)
+        backupService.createForcedBackup(pages: pages)
+        XCTAssertEqual(backupService.backupEntries.count, 1)
+
+        // 删除索引文件模拟索引损坏或丢失
+        let indexURL = backupService.backupDirectory.appendingPathComponent("backup_index.json")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: indexURL.path))
+        try FileManager.default.removeItem(at: indexURL)
+
+        // 重新初始化 BackupService，强制走 scanBackupDirectory() 重建索引
+        let recoveredService = BackupService(baseDirectory: tempDir)
+        XCTAssertEqual(recoveredService.backupEntries.count, 1, "索引丢失后必须能扫描并解密恢复磁盘加密备份")
+        XCTAssertEqual(recoveredService.backupEntries.first?.pageCount, 3)
+
+        guard let entry = recoveredService.backupEntries.first else {
+            XCTFail("应成功重建加密备份条目")
+            return
+        }
+        let restored = recoveredService.restoreBackup(entry)
+        XCTAssertEqual(restored?.count, 3, "扫描恢复出的加密备份应可正常还原页面")
+    }
+
+    /// 验证连续快速多次强制备份生成互不冲突的唯一物理文件名，删除其一不影响其余备份
+    func testCreateForcedBackup_rapidBackToBack_generatesDistinctFileNames() {
+        backupService.createForcedBackup(pages: makePages(count: 1))
+        backupService.createForcedBackup(pages: makePages(count: 2))
+        backupService.createForcedBackup(pages: makePages(count: 3))
+
+        XCTAssertEqual(backupService.backupEntries.count, 3)
+        let uniqueNames = Set(backupService.backupEntries.map(\.fileName))
+        XCTAssertEqual(uniqueNames.count, 3, "同毫秒连续强制备份必须生成唯一文件名，防止物理覆盖与共享死链")
+
+        let firstEntry = backupService.backupEntries[0]
+        let remainingEntry = backupService.backupEntries[1]
+        backupService.deleteBackup(firstEntry)
+        XCTAssertNotNil(backupService.restoreBackup(remainingEntry), "删除一条备份后其余同毫秒创建的备份仍应完好可恢复")
+    }
 }

@@ -34,11 +34,30 @@ public final class DynamicComplianceManager: @unchecked Sendable, TestStateReset
         patternOverrides: [ComplianceCategory: [String]] = [:]
     ) {
         lock.withLock {
-            if !textOverrides.isEmpty {
-                self.remoteTextOverrides = textOverrides
+            // 按语言码与分类键深合并增量文案，避免单分类 Patch 覆盖抹除其他语言/分类的存量配置
+            for (langKey, entries) in textOverrides {
+                var mergedLangEntries = self.remoteTextOverrides[langKey] ?? [:]
+                for (entryKey, message) in entries {
+                    let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty {
+                        mergedLangEntries[entryKey] = trimmed
+                    }
+                }
+                if !mergedLangEntries.isEmpty {
+                    self.remoteTextOverrides[langKey] = mergedLangEntries
+                }
             }
-            if !patternOverrides.isEmpty {
-                self.remotePatternOverrides = patternOverrides
+
+            // 按分类深合并增量正则，剔除空白与语法非法正则，避免破坏其他分类规则或污染匹配引擎
+            for (category, rawPatterns) in patternOverrides {
+                let validPatterns = rawPatterns
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { pattern in
+                        !pattern.isEmpty && (try? NSRegularExpression(pattern: pattern, options: [])) != nil
+                    }
+                if !validPatterns.isEmpty {
+                    self.remotePatternOverrides[category] = validPatterns
+                }
             }
         }
         Logger.shared.info("[DynamicComplianceManager] 动态合规文案与正则表达式已更新")
@@ -51,8 +70,12 @@ public final class DynamicComplianceManager: @unchecked Sendable, TestStateReset
         let custom = lock.withLock { () -> String? in
             let lang = Locale.preferredLanguages.first?.lowercased() ?? "en"
             let langKey = lang.hasPrefix(CoreConstants.LanguageCode.zh) ? "zh-Hans" : "en"
-            if let langDict = remoteTextOverrides[langKey], let customMsg = langDict[category.rawValue], !customMsg.isEmpty {
-                return customMsg
+            if let langDict = remoteTextOverrides[langKey],
+               let customMsg = langDict[category.rawValue] {
+                let trimmed = customMsg.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    return trimmed
+                }
             }
             return nil
         }
@@ -62,15 +85,19 @@ public final class DynamicComplianceManager: @unchecked Sendable, TestStateReset
 
     /// 获取动态生效的重度违规正则表达式
     /// - Parameter category: 违规分类
-    /// - Returns: 合并了云端动态覆盖与本地离线预设的正则表达式列表
+    /// - Returns: 合并了本地离线底线与云端动态增量的正则表达式列表（保序去重，确保离线底线永不失效）
     public func getPatterns(for category: ComplianceCategory, fallback: [String]) -> [String] {
-        let custom = lock.withLock { () -> [String]? in
-            if let customPatterns = remotePatternOverrides[category], !customPatterns.isEmpty {
-                return customPatterns
-            }
-            return nil
+        let custom = lock.withLock { () -> [String] in
+            remotePatternOverrides[category] ?? []
         }
-        return custom ?? fallback
+        guard !custom.isEmpty else { return fallback }
+
+        var seen = Set<String>()
+        var merged: [String] = []
+        for pattern in fallback + custom where seen.insert(pattern).inserted {
+            merged.append(pattern)
+        }
+        return merged
     }
 
     // MARK: - TestStateResettable

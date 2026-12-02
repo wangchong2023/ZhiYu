@@ -99,4 +99,45 @@ final class LLMServiceValidationTests: XCTestCase {
         XCTAssertTrue(result.streamTested)
         XCTAssertTrue(result.streamOK)
     }
+
+    // MARK: - 缺陷 #356 回归：流式探活返回空流不得误报 isSuccess == true
+
+    func testValidateAPIKey_emptyStreamResponse_returnsFailureWithStreamEmptyCode() async throws {
+        mockChat.stubStreamChunks = []
+        let service = LLMService()
+        let result = try await service.validateAPIKey()
+
+        XCTAssertFalse(result.isSuccess, "流式信道未返回任何非空 chunk 时不得误报连通成功")
+        XCTAssertTrue(result.streamTested, "应标记已执行流式信道测试")
+        XCTAssertFalse(result.streamOK, "空流时 streamOK 必须为 false")
+        XCTAssertEqual(result.errorCode, "STREAM_EMPTY")
+    }
+
+    // MARK: - 缺陷 #357 回归：LLMRequestBuilder 省略空白 system 消息、钳位异常 temperature 并过滤非正 maxTokens
+
+    func testLLMRequestBuilder_sanitizesBlankSystemNanTemperatureAndNonPositiveMaxTokens() throws {
+        let blankSystemMsgs = LLMRequestBuilder.systemUserMessages(systemPrompt: "   \n ", userPrompt: "hi")
+        XCTAssertEqual(blankSystemMsgs.count, 1, "纯空白 systemPrompt 应省略空 system 消息以兼容严格网关")
+        XCTAssertEqual(blankSystemMsgs.first?[LLMConstants.APIKey.role], LLMConstants.Role.user)
+
+        let nanBody = LLMRequestBuilder.body(
+            model: "test-model",
+            messages: blankSystemMsgs,
+            temperature: .nan,
+            maxTokens: 0
+        )
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(nanBody), "NaN temperature 回退后必须可安全序列化为 JSON")
+        XCTAssertNil(nanBody[LLMConstants.APIKey.maxTokens], "maxTokens <= 0 不得写入请求体")
+        let temp = try XCTUnwrap(nanBody[LLMConstants.APIKey.temperature] as? Double)
+        XCTAssertEqual(temp, AppConfig.AI.defaultTemperature, accuracy: 0.0001)
+
+        let clampedBody = LLMRequestBuilder.body(
+            model: "test-model",
+            messages: blankSystemMsgs,
+            temperature: 9.9,
+            maxTokens: -10
+        )
+        XCTAssertEqual(try XCTUnwrap(clampedBody[LLMConstants.APIKey.temperature] as? Double), 2.0, accuracy: 0.0001)
+        XCTAssertNil(clampedBody[LLMConstants.APIKey.maxTokens])
+    }
 }

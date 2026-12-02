@@ -85,6 +85,20 @@ public final class PromptSecurityGuard: Sendable {
         return "\(CoreConstants.PromptInjection.escapedPrefix)\(neutralized)\(CoreConstants.PromptInjection.escapedSuffix)"
     }
 
+    private func containsDelimiter(in text: String) -> Bool {
+        delimiterTokens.contains { token in
+            text.range(of: token, options: .caseInsensitive) != nil
+        }
+    }
+
+    private func neutralizeDelimiters(in text: String) -> String {
+        var result = text
+        for token in delimiterTokens {
+            result = result.replacingOccurrences(of: token, with: neutralizeToken(token), options: .caseInsensitive)
+        }
+        return result
+    }
+
     /// 对输入文本进行转义、脱敏与防越狱拦截
     /// - Parameter prompt: 用户原始提问或输入
     /// - Returns: 经过安全中和后的 Prompt 文本
@@ -95,15 +109,17 @@ public final class PromptSecurityGuard: Sendable {
         // 1. PII 隐性数据脱敏
         clean = PIIMasker.shared.mask(clean)
 
-        // 2. 特殊定界符转义，中和逃逸攻击
-        // 中性化策略：破坏 token 的 ASCII 特殊字符（< > | / [ ]），使其不再被 LLM 识别为定界符
-        // 同时用 [ESCAPED_...] 包裹保留可读标记
-        for token in delimiterTokens {
-            clean = clean.replacingOccurrences(of: token, with: neutralizeToken(token), options: .caseInsensitive)
+        // 2. 基础 PromptSanitizer OWASP 拦截（须在定界符中和之前执行，防止 NFKC 归一化把全角定界符折叠复活）
+        clean = PromptSanitizer.shared.sanitize(clean)
+
+        // 3. 若 NFKC 归一化后暴露出隐藏的全角/兼容变体定界符（如 `［INST］`、`＜|im_start|＞`），折叠后再统一中和
+        let nfkcCandidate = clean.precomposedStringWithCompatibilityMapping
+        if !containsDelimiter(in: clean), containsDelimiter(in: nfkcCandidate) {
+            clean = nfkcCandidate
         }
 
-        // 3. 基础 PromptSanitizer OWASP 拦截
-        return PromptSanitizer.shared.sanitize(clean)
+        // 4. 特殊定界符转义，中和逃逸攻击（输出 [ESCAPED_...] 后不再经 NFKC 变换）
+        return neutralizeDelimiters(in: clean)
     }
 
     /// 上下文安全沙箱包裹

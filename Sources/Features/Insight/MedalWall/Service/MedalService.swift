@@ -41,6 +41,7 @@ final class MedalService: ObservableObject, TestStateResettable {
     }
 
     @Published var newlyEarnedMedal: Medal?
+    @Published private(set) var pendingEarnedMedals: [Medal] = []
     @Published var earnedMedalIDs: Set<String> = []
 
     private enum MedalThreshold {
@@ -91,15 +92,18 @@ final class MedalService: ObservableObject, TestStateResettable {
             .store(in: &cancellables)
     }
 
-    /// 检查并触发成就
+    /// 检查并触发成就（单次事件解锁多枚勋章时按 FIFO 队列顺序展示，且仅执行单次写盘与触觉反馈）
     func checkAchievements(nodeCount: Int, linkCount: Int) {
+        guard nodeCount >= 0 || linkCount >= 0 else { return }
+
+        var newlyUnlocked: [Medal] = []
         for medal in allMedals {
             if earnedMedalIDs.contains(medal.id) { continue }
 
             var isEarned = false
             switch medal.category {
             case .explore where medal.id == MedalConstants.MedalID.firstPage:
-                isEarned = nodeCount >= 1
+                isEarned = nodeCount >= medal.threshold
             case .accumulation:
                 isEarned = nodeCount >= medal.threshold
             case .connection:
@@ -109,16 +113,34 @@ final class MedalService: ObservableObject, TestStateResettable {
             }
 
             if isEarned {
-                markAsEarned(medal)
+                earnedMedalIDs.insert(medal.id)
+                newlyUnlocked.append(medal)
             }
+        }
+
+        guard !newlyUnlocked.isEmpty else { return }
+        enqueueEarnedMedals(newlyUnlocked)
+        saveEarnedMedals()
+        HapticFeedback.shared.trigger(.success)
+    }
+
+    /// 关闭当前展示的新勋章弹窗，并自动弹出队列中下一枚待展示勋章
+    func dismissNewlyEarnedMedal() {
+        if !pendingEarnedMedals.isEmpty {
+            newlyEarnedMedal = pendingEarnedMedals.removeFirst()
+        } else {
+            newlyEarnedMedal = nil
         }
     }
 
-    private func markAsEarned(_ medal: Medal) {
-        earnedMedalIDs.insert(medal.id)
-        newlyEarnedMedal = medal
-        saveEarnedMedals()
-        HapticFeedback.shared.trigger(.success)
+    private func enqueueEarnedMedals(_ medals: [Medal]) {
+        for medal in medals {
+            if newlyEarnedMedal == nil {
+                newlyEarnedMedal = medal
+            } else {
+                pendingEarnedMedals.append(medal)
+            }
+        }
     }
 
     private func saveEarnedMedals() {
@@ -127,16 +149,20 @@ final class MedalService: ObservableObject, TestStateResettable {
         }
     }
 
-    private func loadEarnedMedals() {
-        if let data = keyStore?.data(forKey: AppConstants.Keys.Storage.earnedMedals),
-           let decoded = try? JSONDecoder().decode(Set<String>.self, from: data) {
-            earnedMedalIDs = decoded
+    /// 从持久化加载已获得勋章，过滤已废弃或非法的未知 ID 防止解锁进度越界
+    internal func loadEarnedMedals() {
+        guard let data = keyStore?.data(forKey: AppConstants.Keys.Storage.earnedMedals),
+              let decoded = try? JSONDecoder().decode(Set<String>.self, from: data) else {
+            return
         }
+        let validIDs = Set(allMedals.map { $0.id })
+        earnedMedalIDs = decoded.intersection(validIDs)
     }
 
     /// 重置所有勋章数据 (Platinum Experience Item #6)
     func reset() {
         earnedMedalIDs.removeAll()
+        pendingEarnedMedals.removeAll()
         newlyEarnedMedal = nil
         keyStore?.removeObject(forKey: AppConstants.Keys.Storage.earnedMedals)
     }

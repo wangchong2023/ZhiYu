@@ -63,15 +63,17 @@ public final class MediaStore: Sendable {
         }
     }
     
-    /// 校验附件文件名严格落在 `attachmentsDirectoryURL` 内，阻断 `../` 路径穿越读/删 Vault 外文件
+    /// 校验附件文件名严格落在 `attachmentsDirectoryURL` 内，阻断 `../`、前导点隐藏文件与控制字符
     private func safeAttachmentURL(for fileName: String) throws -> URL {
         let trimmed = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               trimmed == fileName,
               trimmed != MediaConfig.currentDir,
+              !trimmed.hasPrefix(MediaConfig.currentDir),
               !trimmed.contains(MediaConfig.parentDir),
               !trimmed.contains(MediaConfig.forwardSlash),
-              !trimmed.contains(MediaConfig.backslash) else {
+              !trimmed.contains(MediaConfig.backslash),
+              !trimmed.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
             throw CocoaError(.fileReadInvalidFileName)
         }
         let baseDir = attachmentsDirectoryURL.standardizedFileURL
@@ -106,6 +108,8 @@ public final class MediaStore: Sendable {
         let fileName = cleanExt.isEmpty ? hexString : "\(hexString)\(MediaConfig.extensionDot)\(cleanExt)"
         
         let destinationURL = try safeAttachmentURL(for: fileName)
+        // 写入前确保附件目录仍存在（防御运行期缓存清理或重置后目录缺失导致写入失败）
+        try FileManager.default.createDirectory(at: attachmentsDirectoryURL, withIntermediateDirectories: true)
         
         // 2. 物理写入文件系统
         try data.write(to: destinationURL, options: .atomic)

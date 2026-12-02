@@ -26,6 +26,8 @@ struct IngestView: View {
     @EnvironmentObject var llmService: LLMService
     @Dependency(\.taskCenter) private var taskCenter
     @Environment(ThemeManager.self) var themeManager
+    @Environment(\.interfaceIdiom) private var idiom
+    @Environment(\.openWindow) private var openWindow
     @Binding var selectedTab: AppTab
     
     // 使用专门的协调器管理状态与流程
@@ -55,14 +57,8 @@ struct IngestView: View {
         .alert(L10n.Ingest.error, isPresented: $coordinator.showError) {
             Button(L10n.Ingest.ok) { coordinator.showError = false }
         } message: { Text(coordinator.errorMessage ?? "") }
-        .alert(L10n.Common.configureAI, isPresented: $coordinator.showLLMAlert) {
-            Button(L10n.Settings.Section.ai) {
-                HapticFeedback.shared.trigger(.selection)
-                router.isShowingAISettingsSheet = true
-            }
-            Button(L10n.Common.cancel, role: .cancel) {}
-        } message: {
-            Text(L10n.Common.configureAI)
+        .alertLLMNotConfigured(isPresented: $coordinator.showLLMAlert) {
+            presentAISettings(router: router, idiom: idiom, openWindow: openWindow)
         }
         .fileImporter(
             isPresented: $coordinator.showFileImporter,
@@ -228,10 +224,16 @@ struct IngestView: View {
     }
 
     private var manualFormSheet: some View {
+        AppSheetContainer(title: coordinator.manualFormTitle) {
         NavigationStack {
-            Form {
-                Section(header: Text(L10n.Creation.basicInfo)) {
-                    TextField(L10n.Creation.pageTitle, text: $coordinator.newTitle).font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.standardPadding) {
+                    Text(L10n.Creation.basicInfo).font(.headline).foregroundStyle(.appText)
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
+                        Text(L10n.Creation.pageTitle).font(.caption.weight(.medium)).foregroundStyle(.appSecondary)
+                        TextField(L10n.Creation.pageTitle, text: $coordinator.newTitle)
+                            .textFieldStyle(.roundedBorder)
+                    }
                     VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
                         Text(L10n.Creation.pageType).font(.caption.weight(.medium)).foregroundStyle(.appSecondary)
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -265,24 +267,45 @@ struct IngestView: View {
                         }
                         if coordinator.useSmartIngest { Text(L10n.Ingest.smartIngestDesc).font(.system(size: DesignTokens.Typography.captionFontSize)).foregroundStyle(.appSecondary).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
                     }.padding(.vertical, DesignTokens.Spacing.tiny)
-                }
-                Section(header: Text(L10n.Creation.content)) {
-                    Group {
+                    Text(L10n.Creation.content).font(.headline).foregroundStyle(.appText)
+                    ZStack(alignment: .topLeading) {
                         // 这里使用全局环境注入的 appEnv 来判断交互样式
                         @Dependency(\.appEnvironment) var appEnv: any AppEnvironmentProtocol
                         if appEnv.interactionStyle == InteractionStyle.crown {
                             TextField("", text: $coordinator.newContent, axis: .vertical)
                         } else {
                             TextEditor(text: $coordinator.newContent)
+                                .scrollContentBackground(.hidden)
+                            if coordinator.newContent.isEmpty {
+                                Text(L10n.Editor.placeholder)
+                                    .foregroundStyle(.appSecondary)
+                                    .padding(DesignTokens.Spacing.small)
+                                    .allowsHitTesting(false)
+                            }
                         }
-                    }.frame(minHeight: ingestPanelMinHeight)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: ingestPanelMinHeight)
+                    .background(Color.appCard)
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
                 }
+                .padding(DesignTokens.Spacing.standardPadding)
             }
-            .scrollContentBackground(.hidden).background(themeManager.pageBackground()).navigationTitle(coordinator.manualFormTitle).appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(L10n.Common.cancel) { coordinator.showManualForm = false }.buttonStyle(.plain) }
-                ToolbarItem(placement: .confirmationAction) { Button(L10n.Common.Misc.import) { coordinator.performIngest() }.disabled(coordinator.newTitle.isEmpty || coordinator.newContent.isEmpty || coordinator.isIngesting).buttonStyle(.plain) }
+            .background(themeManager.pageBackground())
+        }
+        } headerActions: {
+            PanelCloseButton()
+                .accessibilityLabel(L10n.Common.close)
+                .keyboardShortcut(.cancelAction)
+        } footer: {
+            HStack(spacing: DesignTokens.Spacing.small) {
+                Spacer()
+                Button(L10n.Common.cancel) { coordinator.showManualForm = false }
+                Button(L10n.Common.Misc.import) { coordinator.performIngest() }
+                    .disabled(coordinator.newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || coordinator.newContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || coordinator.isIngesting)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
             }
+            .padding(DesignTokens.Spacing.standardPadding)
         }
     }
 

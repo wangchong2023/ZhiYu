@@ -49,6 +49,7 @@ extension QuizModel: @retroactive Equatable {
 @MainActor
 final class AIWorkflowControllableLLM: LLMService, @unchecked Sendable {
     override var isEnabled: Bool { get { isEnabledStub } set { isEnabledStub = newValue } }
+    override var isReady: Bool { isEnabledStub }
     var isEnabledStub = true
 
     /// discoverPotentialLinks 返回的标题列表

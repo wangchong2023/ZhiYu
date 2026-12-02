@@ -23,11 +23,18 @@ extension AuthService {
     /// - Returns: 是否登录成功
     @MainActor
     public func login(identity: String, password: String) async -> Bool {
-        await performPhoneLogin(request: LoginRequest.password(username: identity, password: password), identity: identity, errorTag: FeatureConstants.AuthErrorTag.passwordLoginFailed)
+        let trimmedIdentity = identity.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedIdentity.isEmpty else { return false }
+        return await performPhoneLogin(
+            request: LoginRequest.password(username: trimmedIdentity, password: password),
+            identity: trimmedIdentity,
+            errorTag: FeatureConstants.AuthErrorTag.passwordLoginFailed
+        )
     }
 
     /// 执行手机登录网络请求，消除密码登录与短信登录的重复
     private func performPhoneLogin(request: LoginRequest, identity: String, errorTag: String) async -> Bool {
+        guard !Task.isCancelled else { return false }
         do {
             let response: LoginResponse = try await NetworkClient.shared.request(
                 path: APIPaths.phoneLoginPath,
@@ -37,6 +44,8 @@ extension AuthService {
             )
 
             return await handleSuccessfulLogin(response: response, identity: identity)
+        } catch is CancellationError {
+            return false
         } catch {
             Logger.shared.error("[AuthService] \(errorTag)", error: error)
             return false
@@ -52,7 +61,10 @@ extension AuthService {
     /// - Returns: 是否发送成功
     @MainActor
     public func sendSmsCode(phone: String, scene: String) async -> Bool {
-        let req = SendSmsRequest(phone: phone, scene: scene)
+        let trimmedPhone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedScene = scene.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPhone.isEmpty, !trimmedScene.isEmpty, !Task.isCancelled else { return false }
+        let req = SendSmsRequest(phone: trimmedPhone, scene: trimmedScene)
         do {
             let _: EmptyData = try await NetworkClient.shared.request(
                 path: APIPaths.smsSendPath,
@@ -61,6 +73,8 @@ extension AuthService {
                 requiresAuth: false
             )
             return true
+        } catch is CancellationError {
+            return false
         } catch {
             Logger.shared.error("[AuthService] SMS send failed", error: error)
             return false
@@ -77,6 +91,13 @@ extension AuthService {
     /// - Returns: 是否成功
     @MainActor
     public func register(phone: String, code: String, password: String) async -> Bool {
-        return await performPhoneLogin(request: LoginRequest.sms(phone: phone, code: code), identity: phone, errorTag: FeatureConstants.AuthErrorTag.smsLoginRegisterFailed)
+        let trimmedPhone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPhone.isEmpty, !trimmedCode.isEmpty else { return false }
+        return await performPhoneLogin(
+            request: LoginRequest.sms(phone: trimmedPhone, code: trimmedCode),
+            identity: trimmedPhone,
+            errorTag: FeatureConstants.AuthErrorTag.smsLoginRegisterFailed
+        )
     }
 }

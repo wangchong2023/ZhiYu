@@ -10,6 +10,32 @@
 //
 import Foundation
 
+/// 跨进程稳定的视觉分发哈希。
+/// Swift 原生 `hashValue` 每进程随机加盐，会导致笔记本图标与配色在每次启动时漂移。
+enum NotebookStableHash {
+    /// DJB2 哈希常量（避免内联魔鬼数字）
+    private enum Constants {
+        static let initialHash = 5_381
+        static let multiplier = 33
+        static let positiveMask = 0x7FFF_FFFF
+    }
+
+    /// 对 UTF-8 字节做确定性累积，返回非负整数
+    static func value(of text: String) -> Int {
+        var hash = Constants.initialHash
+        for byte in text.utf8 {
+            hash = (hash &* Constants.multiplier) &+ Int(byte)
+        }
+        return hash & Constants.positiveMask
+    }
+
+    /// 将稳定哈希映射到有限集合的合法下标
+    static func index(for text: String, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return value(of: text) % count
+    }
+}
+
 /// 笔记本封面主题配置信息。
 /// 决定笔记本封面渲染时采用的色彩集与生成种子。
 public struct NotebookThemeConfig: Codable, Equatable, Sendable {

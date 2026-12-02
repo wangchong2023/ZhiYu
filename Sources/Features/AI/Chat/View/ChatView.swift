@@ -33,6 +33,7 @@ private enum UIConstants {
 struct ChatViewContent: View {
     @Environment(AppStore.self) var store
     @Environment(Router.self) var router
+    @Environment(\.openWindow) private var openWindow
     @EnvironmentObject var llmService: LLMService
     @Dependency(\.promptService) private var promptService
     @Dependency(\.taskCenter) private var taskCenter
@@ -43,6 +44,7 @@ struct ChatViewContent: View {
     @State private var coordinator = ChatCoordinator()
     @Environment(\.interfaceIdiom) private var idiom
     
+    @State private var selectedPrompt: String?
     @FocusState private var isInputFocused: Bool
 
     var body: some View {
@@ -74,7 +76,7 @@ struct ChatViewContent: View {
             Text(coordinator.errorMessage ?? "")
         }
         .alertLLMNotConfigured(isPresented: $coordinator.showLLMAlert) {
-            router.isShowingAISettingsSheet = true
+            presentAISettings(router: router, idiom: idiom, openWindow: openWindow)
         }
         .confirmationDialog(
             L10n.Chat.clearHistoryConfirmTitle,
@@ -95,15 +97,7 @@ struct ChatViewContent: View {
                 // 立即清空，确保该 Prompt 在整个生命周期中仅被单次且安全消费
                 router.pendingInitialChatPrompt = nil
                 
-                // 自动装填至对话框
-                coordinator.inputText = prompt
-                
-                // 阻尼等待，保证过渡过渡的弹性动效平滑呈现
-                let transitionDelayNs: UInt64 = 500_000_000
-                try? await Task.sleep(nanoseconds: transitionDelayNs)
-                
-                // 即刻触发 RAG 检索回答流
-                await coordinator.sendMessage(pages: store.pages)
+                await coordinator.sendMessage(query: prompt, pages: store.pages)
             }
         }
         .appToolbarBackgroundHidden()
@@ -166,14 +160,14 @@ struct ChatViewContent: View {
                         ChatWelcomeView()
                             .environment(coordinator)
                     } else {
+                        ForEach(coordinator.chatHistory) { message in
+                            messageRow(for: message)
+                        }
                         if coordinator.isProcessing {
                             streamingBubble.id("processing")
                         } else {
                             // 当非生成状态且有后续预测追问时，在此处渲染追问按钮气泡
                             predictedQuestionsView
-                        }
-                        ForEach(coordinator.chatHistory.reversed()) { message in
-                            messageRow(for: message)
                         }
                     }
                 }
@@ -184,6 +178,18 @@ struct ChatViewContent: View {
             .scrollIndicators(.hidden)
             // 绑定测试标识符，便于自动化 UI 冒烟测试快速抓取
             .accessibilityIdentifier("ChatMessage_List")
+            .onAppear {
+                if let lastID = coordinator.chatHistory.last?.id {
+                    proxy.scrollTo(lastID, anchor: .bottom)
+                }
+            }
+            .onChange(of: coordinator.chatHistory.count) { _, _ in
+                if let lastID = coordinator.chatHistory.last?.id {
+                    withAnimation(.appFast) {
+                        proxy.scrollTo(lastID, anchor: .bottom)
+                    }
+                }
+            }
             .onChange(of: coordinator.streamingContent) { _, _ in
                 // 在流式文本输入增长时，平滑滚动至焦点气泡，利用 easeOut 阻尼有效消除视图震颤
                 withAnimation(.appFast) {
@@ -314,16 +320,25 @@ struct ChatViewContent: View {
             }
             .padding(.horizontal, DesignTokens.Spacing.standardPadding).padding(.vertical, DesignTokens.Spacing.tightPadding)
             .background(coordinator.isProcessing ? Color.appCard.opacity(DesignTokens.Opacity.soft) : Color.appCard)
-            .sheet(isPresented: $coordinator.showPrompts) {
-                NavigationStack {
-                    ChatWelcomeView(isSheet: true)
-                        .environment(coordinator)
-                        .navigationTitle(L10n.Chat.explorationAndPrompts)
-.appNavigationBarTitleDisplayMode(.inline)
-                        .toolbar { ToolbarItem(placement: .automatic) { Button(L10n.Common.close) { coordinator.showPrompts = false } } }
+            .appAdaptiveSheet(isPresented: $coordinator.showPrompts, onDismiss: {
+                guard let query = selectedPrompt else { return }
+                selectedPrompt = nil
+                sendQuestion(query)
+            }) {
+                AppSheetContainer(title: L10n.Chat.explorationAndPrompts) {
+                    ChatWelcomeView { query in
+                        selectedPrompt = query
+                        coordinator.showPrompts = false
+                    }
+                    .environment(coordinator)
+                } headerActions: {
+                    PanelCloseButton()
+                        .accessibilityLabel(L10n.Common.close)
+                        .keyboardShortcut(.cancelAction)
+                } footer: {
+                    EmptyView()
                 }
                 .presentationDetents([.large])
-                .appDesktopSheetSize(.standard)
             }
         }
     }

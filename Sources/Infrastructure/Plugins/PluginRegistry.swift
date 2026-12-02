@@ -67,13 +67,18 @@ final class PluginRegistry {
 
     // MARK: - 初始化
 
+    /// 冷启动本地插件异步扫描任务句柄，供 reset() 及时取消以消除清空后竞态回灌
+    @ObservationIgnored
+    private var initialScanTask: Task<Void, Never>?
+
     public init() {
         runtime.registry = self
         loader.registry = self
         runtime.suspendedPluginIDs = storage.loadSuspendedPluginIDs()
 
         // 异步扫描加载本地已安装的插件，保证重启后状态与已发现插件能被自动唤醒和展示
-        Task {
+        initialScanTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
             self.scanAndLoadLocalPlugins()
         }
     }
@@ -82,6 +87,8 @@ final class PluginRegistry {
 
     /// 重置注册中心状态（仅用于测试）
     func reset() {
+        initialScanTask?.cancel()
+        initialScanTask = nil
         runtime.reset()
         storage.clearSuspendedPluginIDs()
     }

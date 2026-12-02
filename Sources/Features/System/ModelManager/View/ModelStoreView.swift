@@ -45,6 +45,7 @@ public struct ModelStoreView: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(ThemeManager.self) private var themeManager
+    @Environment(\.interfaceIdiom) private var idiom
     @Dependency(\.toastService) private var toastService
 
     /// 全局大模型市场中台管理器
@@ -188,7 +189,8 @@ public struct ModelStoreView: View {
                 }
             }
         }
-        .padding(DesignTokens.Spacing.medium)
+        .padding(.horizontal, DesignTokens.Spacing.giant)
+        .padding(.vertical, DesignTokens.Spacing.medium)
     }
 
     // MARK: - 筛选胶囊栏
@@ -289,6 +291,38 @@ public struct ModelStoreView: View {
 
     @ViewBuilder
     private var hfTokenConfigSheet: some View {
+        if idiom == .mac {
+            desktopTokenConfigSheet
+        } else {
+            mobileTokenConfigSheet
+        }
+    }
+
+    /// 桌面端将标题、表单和操作区置于同一主题背景中。
+    private var desktopTokenConfigSheet: some View {
+        AppSheetContainer(title: L10n.ModelManager.ModelSource.title) {
+            modelSourceFormContent
+        } headerActions: {
+            EmptyView()
+        } footer: {
+            HStack(spacing: DesignTokens.Spacing.small) {
+                Spacer()
+                Button(L10n.Common.cancel) {
+                    showHFTokenSheet = false
+                }
+                .keyboardShortcut(.cancelAction)
+                Button(L10n.Common.save) {
+                    saveTokenConfiguration()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(DesignTokens.Spacing.standardPadding)
+        }
+    }
+
+    /// 移动端保留系统导航栏与操作位置。
+    private var mobileTokenConfigSheet: some View {
         NavigationStack {
             ZStack {
                 themeManager.pageBackground()
@@ -306,16 +340,21 @@ public struct ModelStoreView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.Common.save) {
-                        modelManager.downloadSourcePreference = sourcePreferenceInput
-                        modelManager.saveModelScopeToken(msTokenInput)
-                        modelManager.saveHuggingFaceToken(hfTokenInput)
-                        showHFTokenSheet = false
+                        saveTokenConfiguration()
                     }
                 }
             }
         }
         .tint(themeManager.accentColor)
         .preferredColorScheme(themeManager.colorSchemeMode.preferredColorScheme)
+    }
+
+    /// 仅在确认保存时提交来源偏好和令牌。
+    private func saveTokenConfiguration() {
+        modelManager.downloadSourcePreference = sourcePreferenceInput
+        modelManager.saveModelScopeToken(msTokenInput)
+        modelManager.saveHuggingFaceToken(hfTokenInput)
+        showHFTokenSheet = false
     }
 
     @ViewBuilder

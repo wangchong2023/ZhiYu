@@ -75,4 +75,37 @@ final class GraphClusteringServiceTests: XCTestCase {
         let clusters = service.cluster(pages: pages, embeddings: embeddings, k: 3)
         XCTAssertNotNil(clusters, "不同维度向量不应导致计算错误或崩溃")
     }
+
+    // MARK: - 缺陷 #304 回归：过滤孤儿与 NaN/Infinity/空向量，且聚类结果确定性
+
+    /// 验证 cluster 忽略不属于 pages 的孤儿向量及含 NaN/Infinity/空数组的损坏向量，且多次执行结果一致
+    func testCluster_filtersOrphanAndNonFiniteVectorsAndIsDeterministic() {
+        let service = GraphClusteringService()
+        let pages = (0..<6).map { i in
+            KnowledgePage(id: UUID(), title: "P\(i)", pageType: .concept, content: "c\(i)")
+        }
+        let orphanID = UUID()
+        var embeddings: [UUID: [Float]] = [
+            orphanID: [10.0, 10.0],
+            pages[0].id: [1.0, 0.0],
+            pages[1].id: [1.1, 0.1],
+            pages[2].id: [0.0, 1.0],
+            pages[3].id: [0.1, 1.1],
+            pages[4].id: [Float.nan, 0.5],
+            pages[5].id: []
+        ]
+        let clusters1 = service.cluster(pages: pages, embeddings: embeddings, k: 2)
+        let clusters2 = service.cluster(pages: pages, embeddings: embeddings, k: 2)
+
+        XCTAssertEqual(clusters1.count, 2, "4 个合法向量按 k=2 应稳定聚类为 2 簇")
+        let allPageIDs = clusters1.reduce(into: Set<UUID>()) { $0.formUnion($1.pageIDs) }
+        XCTAssertFalse(allPageIDs.contains(orphanID), "不属于输入 pages 的孤儿 embedding 不得进入聚类结果")
+        XCTAssertFalse(allPageIDs.contains(pages[4].id), "含 NaN 的损坏向量必须被过滤")
+        XCTAssertFalse(allPageIDs.contains(pages[5].id), "空向量必须被过滤")
+        for cluster in clusters1 {
+            XCTAssertTrue(cluster.centroid.allSatisfy(\.isFinite), "聚类质心必须全部为有限数值")
+        }
+        XCTAssertEqual(clusters1.map(\.pageIDs), clusters2.map(\.pageIDs), "相同输入多次聚类必须确定性一致")
+        _ = embeddings
+    }
 }

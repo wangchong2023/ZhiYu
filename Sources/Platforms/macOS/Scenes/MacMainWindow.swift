@@ -11,7 +11,13 @@
 import SwiftUI
 
 /// macOS 主窗口：仅作原生外壳包装，不重写内容
+@MainActor
 struct MacMainWindow: View {
+    init() {
+        // 直接运行二进制等绕过 LaunchServices 的重复启动兜底
+        MacSingleInstanceGuard.enforceOnce()
+    }
+
     var body: some View {
         ContentView()   // 复用：登录分派 + 三栏 + 浮层 + 锁定 + toast + 依赖注入
     }

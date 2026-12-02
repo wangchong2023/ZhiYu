@@ -10,6 +10,7 @@
 //
 import Foundation
 import CryptoKit
+import os
 import UFPCore
 
 /// 硬件安全芯片加解密服务 (SecureEnclaveCryptoService)
@@ -33,6 +34,9 @@ class SecureEnclaveCryptoService: @unchecked Sendable {
     /// HKDF 上下文绑定信息（固定值，区分不同用途的密钥派生）
     /// 引用 SystemConstants.CryptoProtocol.apiKeyEncryptionV2
     private let hkdfSharedInfo = Data(SystemConstants.CryptoProtocol.apiKeyEncryptionV2.utf8)
+
+    /// 保护首次密钥材料初始化与派生的互斥锁，防止并发冷启动重复创建覆盖 Keychain 盐值/私钥
+    private let keyDerivationLock = OSAllocatedUnfairLock()
     
     init() {}
     
@@ -111,28 +115,30 @@ class SecureEnclaveCryptoService: @unchecked Sendable {
     /// - Returns: 256-bit SymmetricKey
     /// - Note: 不再使用自协商 ECDH，改用 HKDF(SHA256(hardwareKey.dataRepresentation), salt=persistentRandomSalt, info=contextBinding)
     private func deriveSymmetricKey() throws -> SymmetricKey {
-        let hardwarePrivateKey = try getOrCreateHardwarePrivateKey()
-        
-        // 1. 获取或生成持久化随机盐（非空，存储在 Keychain）
-        let salt = try getOrCreateHKDFSalt()
-        
-        // 2. 将硬件私钥的 dataRepresentation 作为 HKDF 输入密钥材料（IKM）
-        //    注意：dataRepresentation 本身不可逆推私钥，但结合 Secure Enclave 硬件保护，
-        //    攻击者需同时获取 Keychain 中的 salt + token 才能重现密钥
-        let ikm = Data(hardwarePrivateKey.dataRepresentation)
-        
-        // 3. HKDF 派生：SHA256(IKM, salt, sharedInfo) → 32 字节对称密钥
-        let derivedKey = HKDF<SHA256>.deriveKey(
-            inputKeyMaterial: SymmetricKey(data: ikm),
-            salt: salt,
-            info: hkdfSharedInfo,
-            outputByteCount: CryptoConstants.hkdfByteCount
-        )
-        return derivedKey
+        try keyDerivationLock.withLock {
+            let hardwarePrivateKey = try getOrCreateHardwarePrivateKey()
+            
+            // 1. 获取或生成持久化随机盐（非空，存储在 Keychain）
+            let salt = try getOrCreateHKDFSalt()
+            
+            // 2. 将硬件私钥的 dataRepresentation 作为 HKDF 输入密钥材料（IKM）
+            //    注意：dataRepresentation 本身不可逆推私钥，但结合 Secure Enclave 硬件保护，
+            //    攻击者需同时获取 Keychain 中的 salt + token 才能重现密钥
+            let ikm = Data(hardwarePrivateKey.dataRepresentation)
+            
+            // 3. HKDF 派生：SHA256(IKM, salt, sharedInfo) → 32 字节对称密钥
+            let derivedKey = HKDF<SHA256>.deriveKey(
+                inputKeyMaterial: SymmetricKey(data: ikm),
+                salt: salt,
+                info: hkdfSharedInfo,
+                outputByteCount: CryptoConstants.hkdfByteCount
+            )
+            return derivedKey
+        }
     }
 
     /// 严格区分「Keychain 读取抛错（如锁屏不可用）」与「明确不存在（nil）」的密钥材料解析器：
-    /// 任何 Keychain 异常必须原样向上抛出，严禁吞错并重建覆盖旧密钥导致存量密文永久不可解密。
+    /// 任何 Keychain 异常或已存储数据损坏必须原样向上抛出，严禁吞错并重建覆盖旧密钥导致存量密文永久不可解密。
     internal static func resolveKeyMaterial<T>(
         loadExisting: () throws -> T?,
         createAndPersist: () throws -> T
@@ -142,16 +148,33 @@ class SecureEnclaveCryptoService: @unchecked Sendable {
         }
         return try createAndPersist()
     }
+
+    /// 校验并解码已持久化的 HKDF 随机盐：损坏的 Base64 或长度不匹配必须抛错，严禁静默覆盖存量盐值
+    internal static func decodeStoredSalt(_ storedBase64: String) throws -> Data {
+        guard let saltData = Data(base64Encoded: storedBase64),
+              saltData.count == CryptoConstants.hkdfByteCount else {
+            throw SecurityError.invalidSalt
+        }
+        return saltData
+    }
+
+    /// 校验并解码已持久化的 Secure Enclave 硬件私钥 Token：损坏或空数据必须抛错，严禁静默覆盖存量私钥
+    internal static func decodeStoredHardwareToken(_ storedBase64: String) throws -> Data {
+        guard let tokenData = Data(base64Encoded: storedBase64),
+              !tokenData.isEmpty else {
+            throw SecurityError.decodingFailed
+        }
+        return tokenData
+    }
     
     /// 获取或生成持久化 HKDF 随机盐（32 字节，存储在 Keychain）
     private func getOrCreateHKDFSalt() throws -> Data {
         try Self.resolveKeyMaterial(
             loadExisting: {
-                guard let stored = try KeychainService.shared.retrieve(key: CryptoConstants.hkdfSaltPath),
-                      let saltData = Data(base64Encoded: stored) else {
+                guard let stored = try KeychainService.shared.retrieve(key: CryptoConstants.hkdfSaltPath) else {
                     return nil
                 }
-                return saltData
+                return try Self.decodeStoredSalt(stored)
             },
             createAndPersist: {
                 var randomBytes = [UInt8](repeating: 0, count: CryptoConstants.hkdfByteCount)
@@ -194,11 +217,11 @@ class SecureEnclaveCryptoService: @unchecked Sendable {
     private func getOrCreateHardwarePrivateKey() throws -> SecureEnclave.P256.KeyAgreement.PrivateKey {
         try Self.resolveKeyMaterial(
             loadExisting: {
-                // 严格传播 Keychain 异常（如锁屏 errSecInteractionNotAllowed），绝不静默覆盖旧私钥
-                guard let tokenDataString = try KeychainService.shared.retrieve(key: CryptoConstants.hardwareKeyTokenPath),
-                      let tokenData = Data(base64Encoded: tokenDataString) else {
+                // 严格传播 Keychain 异常（如锁屏 errSecInteractionNotAllowed）与损坏密文错误，绝不静默覆盖旧私钥
+                guard let tokenDataString = try KeychainService.shared.retrieve(key: CryptoConstants.hardwareKeyTokenPath) else {
                     return nil
                 }
+                let tokenData = try Self.decodeStoredHardwareToken(tokenDataString)
                 return try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: tokenData)
             },
             createAndPersist: {

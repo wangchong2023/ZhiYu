@@ -428,27 +428,29 @@ final class SecurityComponentsSupplementTests: XCTestCase {
         XCTAssertEqual(patterns, fallback, "无远程覆盖时应返回 fallback")
     }
 
-    /// getPatterns 有远程覆盖时应返回远程模式
+    /// getPatterns 有远程覆盖时应保留离线底线并与远程增量模式合并
     func testDynamicComplianceManager_WithRemoteOverride_ReturnsRemotePatterns() {
         let manager = DynamicComplianceManager.shared
+        manager.resetStateForTesting()
+        defer { manager.resetStateForTesting() }
+
         let remotePatterns = ["remote_pattern_1", "remote_pattern_2"]
         manager.updateRemoteComplianceConfig(patternOverrides: [.violenceTerrorism: remotePatterns])
         let patterns = manager.getPatterns(for: .violenceTerrorism, fallback: ["fallback"])
-        XCTAssertEqual(patterns, remotePatterns, "有远程覆盖时应返回远程模式")
-        // 清理
-        manager.updateRemoteComplianceConfig(patternOverrides: [:])
+        XCTAssertEqual(patterns, ["fallback"] + remotePatterns, "有远程覆盖时应合并离线底线与远程模式")
     }
 
     /// updateRemoteComplianceConfig 空字典不应覆盖已有远程配置
     func testDynamicComplianceManager_EmptyDictNoOverride_RetainsExistingConfig() {
         let manager = DynamicComplianceManager.shared
+        manager.resetStateForTesting()
+        defer { manager.resetStateForTesting() }
+
         let remotePatterns = ["existing_pattern"]
         manager.updateRemoteComplianceConfig(patternOverrides: [.gamblingNarcotics: remotePatterns])
         // 传入空字典不应覆盖
         manager.updateRemoteComplianceConfig(patternOverrides: [:])
         let patterns = manager.getPatterns(for: .gamblingNarcotics, fallback: ["fallback"])
-        XCTAssertEqual(patterns, remotePatterns, "空字典不应覆盖已有远程配置")
-        // 清理
-        manager.updateRemoteComplianceConfig(patternOverrides: [:])
+        XCTAssertEqual(patterns, ["fallback"] + remotePatterns, "空字典不应覆盖已有远程配置，且保留离线底线")
     }
 }

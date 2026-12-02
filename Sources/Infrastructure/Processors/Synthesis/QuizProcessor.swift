@@ -68,12 +68,18 @@ enum QuizProcessor {
             }
 
             var realOptions: [String] {
-                options ?? []
+                (options ?? [])
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+            }
+
+            func resolvedAnswerIndex(forOptionCount optionCount: Int) -> Int {
+                let ans = answer ?? answerIndex
+                return ans?.asIndex(optionCount: optionCount) ?? 0
             }
 
             var realAnswerIndex: Int {
-                let ans = answer ?? answerIndex
-                return ans?.asIndex(optionCount: realOptions.count) ?? 0
+                resolvedAnswerIndex(forOptionCount: realOptions.count)
             }
         }
 
@@ -222,7 +228,7 @@ enum QuizProcessor {
                         "\(L10n.AI.Prompt.Quiz.option) \(ProcessorConstants.Synthesis.quizLetterOptions[$0])"
                     }
                 }
-                let validAnswer = item.realAnswerIndex
+                let validAnswer = item.resolvedAnswerIndex(forOptionCount: opts.count)
                 let id = item.id?.intValue ?? index + 1
                 let qText = item.realText
                 guard !qText.isEmpty else { return nil }
@@ -297,12 +303,12 @@ enum QuizProcessor {
 
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix(ProcessorConstants.MarkdownSyntax.h1Prefix) && title == L10n.Quiz.title {
-                title = trimmed.replacingOccurrences(of: ProcessorConstants.MarkdownSyntax.h1Prefix, with: "")
+            if title == L10n.Quiz.title, let extractedTitle = extractMarkdownH1Title(from: trimmed) {
+                title = extractedTitle
                 continue
             }
 
-            if trimmed.hasPrefix(ProcessorConstants.MarkdownSyntax.h2Prefix) || (trimmed.first?.isNumber == true && (trimmed.contains(ProcessorConstants.Whitespace.dotSpace) || trimmed.contains(ProcessorConstants.Whitespace.ideographicComma))) {
+            if isMarkdownQuestionHeader(trimmed) {
                 if inQuestion && !currentQuestionText.isEmpty {
                     questions.append(makeMarkdownQuestion(
                         id: questions.count + AnswerParsing.indexOffset,
@@ -320,9 +326,8 @@ enum QuizProcessor {
                 currentQuestionText = trimmed
                     .replacingOccurrences(of: ProcessorConstants.MarkdownSyntax.h2Prefix, with: "")
                     .replacingOccurrences(of: ProcessorConstants.RegexPattern.numberedList, with: "", options: .regularExpression)
-            } else if trimmed.hasPrefix(ProcessorConstants.MarkdownSyntax.bulletAsterisk) || trimmed.hasPrefix(ProcessorConstants.MarkdownSyntax.bulletDash) || (trimmed.prefix(2).range(of: ProcessorConstants.RegexPattern.choiceOption, options: .regularExpression) != nil) {
-                let optText = trimmed.replacingOccurrences(of: ProcessorConstants.RegexPattern.quizOptionStrip, with: "", options: .regularExpression)
-                currentOptions.append(optText)
+            } else if let optionText = extractMarkdownOption(from: trimmed) {
+                currentOptions.append(optionText)
             } else if trimmed.contains(L10n.Quiz.correctAnswer) || trimmed.contains(ProcessorConstants.Synthesis.quizAnswerKeyword) {
                 currentAnswer = parseAnswerIndex(from: trimmed)
             } else if trimmed.contains(L10n.Quiz.explanation) || trimmed.contains(ProcessorConstants.Synthesis.quizExplanationKeyword) {
@@ -346,6 +351,29 @@ enum QuizProcessor {
 
         guard !questions.isEmpty else { return nil }
         return QuizModel(title: title, questions: questions)
+    }
+
+    private static func extractMarkdownH1Title(from trimmed: String) -> String? {
+        guard trimmed.hasPrefix(ProcessorConstants.MarkdownSyntax.h1Prefix) else { return nil }
+        let extracted = String(trimmed.dropFirst(ProcessorConstants.MarkdownSyntax.h1Prefix.count))
+            .trimmingCharacters(in: .whitespaces)
+        return extracted.isEmpty ? nil : extracted
+    }
+
+    private static func isMarkdownQuestionHeader(_ trimmed: String) -> Bool {
+        trimmed.hasPrefix(ProcessorConstants.MarkdownSyntax.h2Prefix)
+            || (trimmed.first?.isNumber == true && (trimmed.contains(ProcessorConstants.Whitespace.dotSpace) || trimmed.contains(ProcessorConstants.Whitespace.ideographicComma)))
+    }
+
+    private static func extractMarkdownOption(from trimmed: String) -> String? {
+        let isBullet = trimmed.hasPrefix(ProcessorConstants.MarkdownSyntax.bulletAsterisk)
+            || trimmed.hasPrefix(ProcessorConstants.MarkdownSyntax.bulletDash)
+            || (trimmed.prefix(2).range(of: ProcessorConstants.RegexPattern.choiceOption, options: .regularExpression) != nil)
+        guard isBullet else { return nil }
+        let optText = trimmed
+            .replacingOccurrences(of: ProcessorConstants.RegexPattern.quizOptionStrip, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return optText.isEmpty ? nil : optText
     }
 
     private static func makeMarkdownQuestion(

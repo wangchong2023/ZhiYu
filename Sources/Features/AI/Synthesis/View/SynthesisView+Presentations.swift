@@ -62,15 +62,38 @@ extension View {
     /// alertLLMNotConfigured
     /// - Parameter isPresented: isPresented
     func alertLLMNotConfigured(isPresented: Binding<Bool>, onConfigure: @escaping () -> Void) -> some View {
-        self.alert(L10n.Common.configureAI, isPresented: isPresented) {
-            Button(L10n.Settings.Section.ai) {
-                HapticFeedback.shared.trigger(.selection)
+        modifier(LLMNotConfiguredAlertModifier(isPresented: isPresented, onConfigure: onConfigure))
+    }
+}
+
+/// LLM 未配置告警。
+/// macOS 上 alert 本身是模态 sheet，若在按钮动作内同步弹出 AI 设置 sheet，
+/// 新 sheet 会被已存在的 alert sheet 阻塞。故先关闭 alert，待其完全收起后再回调。
+private struct LLMNotConfiguredAlertModifier: ViewModifier {
+    @Binding var isPresented: Bool
+    let onConfigure: () -> Void
+
+    @State private var shouldConfigureAfterDismiss = false
+
+    func body(content: Content) -> some View {
+        content
+            .alert(L10n.Common.configureAI, isPresented: $isPresented) {
+                Button(L10n.Settings.Section.ai) {
+                    HapticFeedback.shared.trigger(.selection)
+                    shouldConfigureAfterDismiss = true
+                    isPresented = false
+                }
+                Button(L10n.Common.cancel, role: .cancel) {
+                    shouldConfigureAfterDismiss = false
+                }
+            } message: {
+                Text(L10n.AI.LLM.Error.notConfigured)
+            }
+            .onChange(of: isPresented) { _, newValue in
+                guard !newValue, shouldConfigureAfterDismiss else { return }
+                shouldConfigureAfterDismiss = false
                 onConfigure()
             }
-            Button(L10n.Common.cancel, role: .cancel) { }
-        } message: {
-            Text(L10n.Common.configureAI)
-        }
     }
 }
 

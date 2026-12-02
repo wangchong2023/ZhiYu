@@ -139,92 +139,117 @@ final class SynthesisStoreFailurePathDeepTests: XCTestCase {
         XCTAssertTrue(store.synthesisResults[.mindmap]?.isEmpty ?? true, "失败不应生成文档")
     }
 
-    /// 验证 performSynthesis(.slides) 在 LLM 抛错时降级返回 fallback（generatePresentation 用 try?）。
+    /// 验证 performSynthesis(.slides) 在严格模式（propagateErrors: true）下 LLM 抛错时向上传播并标记 .error。
     func testPerformSynthesisSlidesLLMThrowsDegradesToFallback() async throws {
         mockLLM.shouldThrow = true
 
-        // slides 走 generatePresentation，使用 try? 降级，应返回 fallback 文本而非抛错
-        let doc = try await store.performSynthesis(type: .slides, combinedContent: "源内容")
-
-        XCTAssertGreaterThanOrEqual(doc.size, AppConstants.ExportLimits.minValidSynthesisTextBytes, "降级 fallback 应满足最小字节")
-        XCTAssertEqual(store.synthesisStates[.slides], .completed, "降级成功后状态应为 .completed")
+        do {
+            _ = try await store.performSynthesis(type: .slides, combinedContent: "源内容")
+            XCTFail("严格模式下 slides 在 LLM 抛错时应向上传播")
+        } catch {
+            // 预期抛出
+        }
+        XCTAssertTrue(store.synthesisStates[.slides]?.isError ?? false, "失败后状态应为 .error")
+        XCTAssertTrue(store.synthesisResults[.slides]?.isEmpty ?? true, "失败不应生成文档")
     }
 
-    /// 验证 performSynthesis(.quiz) 在 LLM 抛错时降级返回 fallback。
+    /// 验证 performSynthesis(.quiz) 在严格模式下 LLM 抛错时向上传播并标记 .error。
     func testPerformSynthesisQuizLLMThrowsDegradesToFallback() async throws {
         mockLLM.shouldThrow = true
 
-        let doc = try await store.performSynthesis(type: .quiz, combinedContent: "源内容")
-
-        XCTAssertGreaterThanOrEqual(doc.size, AppConstants.ExportLimits.minValidSynthesisTextBytes)
-        XCTAssertEqual(store.synthesisStates[.quiz], .completed)
+        do {
+            _ = try await store.performSynthesis(type: .quiz, combinedContent: "源内容")
+            XCTFail("严格模式下 quiz 在 LLM 抛错时应向上传播")
+        } catch {
+            // 预期抛出
+        }
+        XCTAssertTrue(store.synthesisStates[.quiz]?.isError ?? false)
+        XCTAssertTrue(store.synthesisResults[.quiz]?.isEmpty ?? true)
     }
 
-    /// 验证 performSynthesis(.report) 在 LLM 抛错时降级返回 fallback。
+    /// 验证 performSynthesis(.report) 在严格模式下 LLM 抛错时向上传播并标记 .error。
     func testPerformSynthesisReportLLMThrowsDegradesToFallback() async throws {
         mockLLM.shouldThrow = true
 
-        let doc = try await store.performSynthesis(type: .report, combinedContent: "源内容")
-
-        XCTAssertGreaterThanOrEqual(doc.size, AppConstants.ExportLimits.minValidSynthesisTextBytes)
-        XCTAssertEqual(store.synthesisStates[.report], .completed)
+        do {
+            _ = try await store.performSynthesis(type: .report, combinedContent: "源内容")
+            XCTFail("严格模式下 report 在 LLM 抛错时应向上传播")
+        } catch {
+            // 预期抛出
+        }
+        XCTAssertTrue(store.synthesisStates[.report]?.isError ?? false)
+        XCTAssertTrue(store.synthesisResults[.report]?.isEmpty ?? true)
     }
 
-    /// 验证 performSynthesis(.infographic) 在 LLM 抛错时降级返回 fallback。
+    /// 验证 performSynthesis(.infographic) 在严格模式下 LLM 抛错时向上传播并标记 .error。
     func testPerformSynthesisInfographicLLMThrowsDegradesToFallback() async throws {
         mockLLM.shouldThrow = true
 
-        let doc = try await store.performSynthesis(type: .infographic, combinedContent: "源内容")
-
-        XCTAssertGreaterThanOrEqual(doc.size, AppConstants.ExportLimits.minValidSynthesisTextBytes)
-        XCTAssertEqual(store.synthesisStates[.infographic], .completed)
+        do {
+            _ = try await store.performSynthesis(type: .infographic, combinedContent: "源内容")
+            XCTFail("严格模式下 infographic 在 LLM 抛错时应向上传播")
+        } catch {
+            // 预期抛出
+        }
+        XCTAssertTrue(store.synthesisStates[.infographic]?.isError ?? false)
+        XCTAssertTrue(store.synthesisResults[.infographic]?.isEmpty ?? true)
     }
 
-    /// 验证 performSynthesis(.expansion) 在 LLM 抛错时降级返回 fallback。
+    /// 验证 performSynthesis(.expansion) 在严格模式下 LLM 抛错时向上传播并标记 .error。
     func testPerformSynthesisExpansionLLMThrowsDegradesToFallback() async throws {
         mockLLM.shouldThrow = true
 
-        let doc = try await store.performSynthesis(type: .expansion, combinedContent: "源内容")
-
-        XCTAssertGreaterThanOrEqual(doc.size, AppConstants.ExportLimits.minValidSynthesisTextBytes)
-        XCTAssertEqual(store.synthesisStates[.expansion], .completed)
+        do {
+            _ = try await store.performSynthesis(type: .expansion, combinedContent: "源内容")
+            XCTFail("严格模式下 expansion 在 LLM 抛错时应向上传播")
+        } catch {
+            // 预期抛出
+        }
+        XCTAssertTrue(store.synthesisStates[.expansion]?.isError ?? false)
+        XCTAssertTrue(store.synthesisResults[.expansion]?.isEmpty ?? true)
     }
 
     // MARK: - performSynthesis 空内容路径
 
-    /// 验证 performSynthesis 在 LLM 返回空字符串时（mindmap 走 fallback 自愈）应生成有效文档。
+    /// 验证 performSynthesis(.mindmap) 在严格模式（requireResult: true）下 LLM 返回空字符串时抛错并标记 .error。
     func testPerformSynthesisMindmapLLMReturnsEmptyTriggersFallback() async throws {
         mockLLM.defaultResponse = ""
 
-        let doc = try await store.performSynthesis(type: .mindmap, combinedContent: "# 标题\n- 要点1\n- 要点2")
-
-        XCTAssertGreaterThanOrEqual(doc.size, AppConstants.ExportLimits.minValidSynthesisTextBytes, "空响应应触发 fallback 自愈")
-        XCTAssertEqual(store.synthesisStates[.mindmap], .completed)
+        do {
+            _ = try await store.performSynthesis(type: .mindmap, combinedContent: "# 标题\n- 要点1\n- 要点2")
+            XCTFail("严格模式下空响应必须抛错，避免静默产出伪合成文档")
+        } catch {
+            // 预期抛出无效合成结果错误
+        }
+        XCTAssertTrue(store.synthesisStates[.mindmap]?.isError ?? false)
     }
 
-    /// 验证 performSynthesis(.report) 在 LLM 返回空字符串时触发 fallback。
+    /// 验证 performSynthesis(.report) 在严格模式下 LLM 返回空字符串时抛错并标记 .error。
     func testPerformSynthesisReportLLMReturnsEmptyTriggersFallback() async throws {
         mockLLM.defaultResponse = ""
 
-        let doc = try await store.performSynthesis(type: .report, combinedContent: "源内容")
-
-        XCTAssertGreaterThanOrEqual(doc.size, AppConstants.ExportLimits.minValidSynthesisTextBytes)
-        XCTAssertEqual(store.synthesisStates[.report], .completed)
+        do {
+            _ = try await store.performSynthesis(type: .report, combinedContent: "源内容")
+            XCTFail("严格模式下 report 空响应必须抛错")
+        } catch {
+            // 预期抛出
+        }
+        XCTAssertTrue(store.synthesisStates[.report]?.isError ?? false)
     }
 
     // MARK: - performSynthesis 内容过短路径
 
-    /// 验证 performSynthesis 在 LLM 返回过短内容（< minValidSynthesisTextBytes）且 fallback 也无效时抛错。
-    /// - Note: mindmap 的 generateMindMap 在 formatted 过短时会走 convertMarkdownToListMindmap fallback，
-    ///         通常能生成有效内容。此测试验证 fallback 后仍过短的极端场景。
+    /// 验证 performSynthesis(.mindmap) 在严格模式下 LLM 返回过短内容（< minValidSynthesisTextBytes）时抛错。
     func testPerformSynthesisMindmapLLMReturnsTooShortContent() async throws {
-        // 返回过短内容（1 字节 < 10 字节），generateMindMap 会走 fallback
         mockLLM.defaultResponse = "短"
 
-        let doc = try await store.performSynthesis(type: .mindmap, combinedContent: "源内容")
-
-        // fallback 应生成有效内容
-        XCTAssertGreaterThanOrEqual(doc.size, AppConstants.ExportLimits.minValidSynthesisTextBytes)
+        do {
+            _ = try await store.performSynthesis(type: .mindmap, combinedContent: "源内容")
+            XCTFail("严格模式下过短响应必须抛错")
+        } catch {
+            // 预期抛出
+        }
+        XCTAssertTrue(store.synthesisStates[.mindmap]?.isError ?? false)
     }
 
     // MARK: - performSynthesis 失败时 TaskCenter 任务状态推演

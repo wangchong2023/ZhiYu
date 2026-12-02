@@ -59,7 +59,15 @@ actor AISynthesisService: AISynthesisServiceProtocol {
 
     /// 生成思维导图 (Mermaid)
     func generateMindMap(content: String) async throws -> String {
+        try await generateMindMap(content: content, requireResult: false)
+    }
+
+    func generateMindMap(content: String, requireResult: Bool) async throws -> String {
         let result = try await currentLLM.generate(prompt: buildPrompt(promptService.mindmapPrompt, content: content), systemPrompt: L10n.AI.Prompt.System.mindmap)
+        if requireResult {
+            try validateSynthesisResult(result)
+            try validateMermaidDeclaration(result, isMindmap: true)
+        }
         return formatMermaidOrFallback(result: result, fallbackPrefix: ProcessorConstants.MermaidSyntax.mindmap) {
             SynthesisProcessor.convertMarkdownToListMindmap(result, title: L10n.AI.Synthesis.Mindmap.title)
         }
@@ -79,23 +87,24 @@ actor AISynthesisService: AISynthesisServiceProtocol {
     /// 生成Presentation
     /// - Parameter content: content
     /// - Returns: 字符串
-    func generatePresentation(content: String) async throws -> String {
+    func generatePresentation(content: String, fallbackSource: String? = nil, propagateErrors: Bool = false) async throws -> String {
         try await runSynthesisPipeline(
             content: content,
             basePrompt: promptService.slidesPrompt,
             systemPrompt: L10n.AI.Prompt.System.slides,
-            fallback: SynthesisProcessor.generateFallbackPresentation(from: content, title: L10n.AI.Prompt.Expert.Slides.title)
+            fallback: SynthesisProcessor.generateFallbackPresentation(from: fallbackSource ?? content, title: L10n.AI.Prompt.Expert.Slides.title),
+            propagateErrors: propagateErrors
         )
     }
 
     /// 生成测验题
-    func generateQuiz(content: String) async throws -> String {
+    func generateQuiz(content: String, fallbackSource: String? = nil, propagateErrors: Bool = false) async throws -> String {
         let schemaInstruction = "\n\nPlease output valid raw JSON adhering to the JSON Schema below (no markdown block tags):\n" + PromptConstants.Schemas.quizJSONSchema
         let prompt = promptService.quizPrompt + promptService.languageInstruction + schemaInstruction + "\n\n\n\(truncated(content))"
         let quizTitle = L10n.AI.Prompt.Quiz.defaultTitle
 
         let systemPrompt = L10n.AI.Prompt.System.quiz(quizTitle)
-        let rawResult = try await generateAllowingFallback(prompt: prompt, systemPrompt: systemPrompt)
+        let rawResult = try await generateAllowingFallback(prompt: prompt, systemPrompt: systemPrompt, propagateErrors: propagateErrors)
 
         // 使用专用的 QuizProcessor 进行解析与格式转换
         if QuizProcessor.canDecodeAsQuizModel(rawResult) {
@@ -110,44 +119,50 @@ actor AISynthesisService: AISynthesisServiceProtocol {
             return rawResult
         }
 
-        return SynthesisProcessor.generateFallbackQuiz(from: content, title: L10n.AI.Prompt.Quiz.defaultTitle)
+        return SynthesisProcessor.generateFallbackQuiz(from: fallbackSource ?? content, title: L10n.AI.Prompt.Quiz.defaultTitle)
     }
 
     /// 生成信息图表 (Mermaid)
-    func generateInfographic(content: String) async throws -> String {
-        let rawResult = try await generateAllowingFallback(prompt: buildPrompt(promptService.infographicPrompt, content: content), systemPrompt: L10n.AI.Prompt.System.infographic)
-        return await formatOrFallbackInfographic(rawResult: rawResult, content: content)
+    func generateInfographic(content: String, fallbackSource: String? = nil, propagateErrors: Bool = false) async throws -> String {
+        let rawResult = try await generateAllowingFallback(prompt: buildPrompt(promptService.infographicPrompt, content: content), systemPrompt: L10n.AI.Prompt.System.infographic, propagateErrors: propagateErrors)
+        if propagateErrors {
+            try validateMermaidDeclaration(rawResult, isMindmap: false)
+        }
+        return await formatOrFallbackInfographic(rawResult: rawResult, content: fallbackSource ?? content)
     }
 
     /// 生成Report
     /// - Parameter content: content
     /// - Returns: 字符串
-    func generateReport(content: String) async throws -> String {
+    func generateReport(content: String, fallbackSource: String? = nil, propagateErrors: Bool = false) async throws -> String {
         try await runSynthesisPipeline(
             content: content,
             basePrompt: promptService.reportPrompt,
             systemPrompt: L10n.AI.Prompt.System.report,
-            fallback: SynthesisProcessor.generateFallbackReport(from: content, title: L10n.AI.Prompt.Expert.Report.title)
+            fallback: SynthesisProcessor.generateFallbackReport(from: fallbackSource ?? content, title: L10n.AI.Prompt.Expert.Report.title),
+            propagateErrors: propagateErrors
         )
     }
 
     /// 知识深度扩充：对现有内容进行多维度深挖与背景补充
-    func expandKnowledge(content: String) async throws -> String {
+    func expandKnowledge(content: String, fallbackSource: String? = nil, propagateErrors: Bool = false) async throws -> String {
         try await runSynthesisPipeline(
             content: content,
             basePrompt: promptService.expansionPrompt,
             systemPrompt: L10n.AI.Prompt.System.expansion,
-            fallback: SynthesisProcessor.generateFallbackExpansion(from: content, title: L10n.Knowledge.Page.AI.expansion)
+            fallback: SynthesisProcessor.generateFallbackExpansion(from: fallbackSource ?? content, title: L10n.Knowledge.Page.AI.expansion),
+            propagateErrors: propagateErrors
         )
     }
 
     /// 统一执行合成管道（消除 generatePresentation/generateReport/expandKnowledge 重复的 buildPrompt + executeSynthesisPipeline 链）
-    private func runSynthesisPipeline(content: String, basePrompt: String, systemPrompt: String, fallback: String) async throws -> String {
+    private func runSynthesisPipeline(content: String, basePrompt: String, systemPrompt: String, fallback: String, propagateErrors: Bool) async throws -> String {
         let prompt = buildPrompt(basePrompt, content: content)
         return try await executeSynthesisPipeline(
             prompt: prompt,
             systemPrompt: systemPrompt,
-            fallback: { _ in fallback }
+            fallback: { _ in fallback },
+            propagateErrors: propagateErrors
         )
     }
 
@@ -173,26 +188,54 @@ actor AISynthesisService: AISynthesisServiceProtocol {
     }
 
     /// 调用底层 LLM 并在非取消错误时返回空串触发本地降级；显式传播 CancellationError 防取消语义被吞
-    private func generateAllowingFallback(prompt: String, systemPrompt: String) async throws -> String {
+    private func generateAllowingFallback(prompt: String, systemPrompt: String, propagateErrors: Bool = false) async throws -> String {
         try Task.checkCancellation()
         do {
-            return try await currentLLM.generate(prompt: prompt, systemPrompt: systemPrompt)
+            let result = try await currentLLM.generate(prompt: prompt, systemPrompt: systemPrompt)
+            if propagateErrors {
+                try validateSynthesisResult(result)
+            }
+            return result
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             if Task.isCancelled {
                 throw CancellationError()
             }
+            if propagateErrors {
+                throw error
+            }
             return ""
+        }
+    }
+
+    private func validateSynthesisResult(_ result: String) throws {
+        guard result.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count >= AppConstants.ExportLimits.minValidSynthesisTextBytes else {
+            throw AppError.synthesis(L10n.AI.Synthesis.Error.invalidResult, code: -3)
+        }
+    }
+
+    /// 要求图表声明位于独立代码行，避免把推理文字拼成图表。
+    private func validateMermaidDeclaration(_ result: String, isMindmap: Bool) throws {
+        let prefixes = isMindmap
+            ? [ProcessorConstants.MermaidSyntax.mindmap]
+            : [ProcessorConstants.MermaidSyntax.graph, ProcessorConstants.MermaidSyntax.flowchart]
+        let hasDeclaration = result.components(separatedBy: .newlines).contains { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            return prefixes.contains { trimmed == $0 || trimmed.hasPrefix($0 + ProcessorConstants.Whitespace.space) }
+        }
+        guard hasDeclaration else {
+            throw AppError.synthesis(L10n.AI.Synthesis.Error.invalidResult, code: -3)
         }
     }
 
     private func executeSynthesisPipeline(
         prompt: String,
         systemPrompt: String,
-        fallback: (String) -> String
+        fallback: (String) -> String,
+        propagateErrors: Bool
     ) async throws -> String {
-        let rawResult = try await generateAllowingFallback(prompt: prompt, systemPrompt: systemPrompt)
+        let rawResult = try await generateAllowingFallback(prompt: prompt, systemPrompt: systemPrompt, propagateErrors: propagateErrors)
         let cleaned = SynthesisProcessor.cleanMarkdown(rawResult)
         if cleaned.utf8.count >= AppConstants.ExportLimits.minValidSynthesisTextBytes {
             return cleaned
@@ -285,22 +328,22 @@ actor AISynthesisService: AISynthesisServiceProtocol {
         switch type {
         case .mindmap:
             updateStatus(L10n.AI.Status.structuring)
-            return try await generateMindMap(content: content)
+            return try await generateMindMap(content: content, requireResult: true)
         case .quiz:
             updateStatus(L10n.AI.Status.extracting)
-            return try await generateQuiz(content: content)
+            return try await generateQuiz(content: content, propagateErrors: true)
         case .slides:
             updateStatus(L10n.AI.Status.organizing)
-            return try await generatePresentation(content: content)
+            return try await generatePresentation(content: content, propagateErrors: true)
         case .report:
             updateStatus(L10n.AI.Status.synthesizing)
-            return try await generateReport(content: content)
+            return try await generateReport(content: content, propagateErrors: true)
         case .infographic:
             updateStatus(L10n.AI.Status.visualizing)
-            return try await generateInfographic(content: content)
+            return try await generateInfographic(content: content, propagateErrors: true)
         case .expansion:
             updateStatus(L10n.AI.Status.digging)
-            return try await expandKnowledge(content: content)
+            return try await expandKnowledge(content: content, propagateErrors: true)
         }
     }
 

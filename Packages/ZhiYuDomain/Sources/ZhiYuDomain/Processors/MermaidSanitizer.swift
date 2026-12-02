@@ -59,14 +59,21 @@ public enum MermaidSanitizer {
         return sanitizedLines.joined(separator: ProcessorConstants.Whitespace.newline)
     }
 
+    private static let nestedRegex = try? NSRegularExpression(pattern: ProcessorConstants.RegexPattern.mermaidNodeNested)
+    private static let standardRegex = try? NSRegularExpression(pattern: ProcessorConstants.RegexPattern.mermaidNodeStandard)
+
     /// 行级节点文本引用与符号转义
     private static func sanitizeLineNodes(_ line: String) -> String {
+        // 无成对方括号的行不可能命中 NodeID[Label]，直接快路径返回避免无效正则扫描
+        guard line.contains(SystemConstants.Character.openBracket),
+              line.contains(SystemConstants.Character.closeBracket) else {
+            return line
+        }
+
         // 缺陷 #11 修复：正则 [^"\]]+ 不允许 ] 字符，导致含嵌套方括号的标签无法匹配
         // 采用两步策略：
         // 1. 先匹配含嵌套 ] 的 NodeID[Label[...]]（更具体模式优先）
         // 2. 再匹配不含 ] 的标准 NodeID[Label]（兼容原有行为）
-        let nestedRegex = try? NSRegularExpression(pattern: ProcessorConstants.RegexPattern.mermaidNodeNested)
-        let standardRegex = try? NSRegularExpression(pattern: ProcessorConstants.RegexPattern.mermaidNodeStandard)
         var result = line
 
         applyNodeReplacements(in: &result, regex: nestedRegex)

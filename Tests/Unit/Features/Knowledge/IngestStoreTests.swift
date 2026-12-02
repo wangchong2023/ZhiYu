@@ -190,4 +190,26 @@ final class IngestStoreTests: XCTestCase {
         XCTAssertNotNil(url)
         XCTAssertTrue(url?.lastPathComponent == "new.pdf")
     }
+
+    // MARK: - 缺陷 #340 回归：finalizeSmartIngest 空白标签过滤与大小写不敏感关联去重
+
+    func testFinalizeSmartIngest_filtersBlankTagsAndDeduplicatesRelatedTitles() async {
+        let smartResult = SmartIngestResult(
+            title: "智能摄入页",
+            compiledContent: "编译后正文",
+            suggestedTags: ["  Swift ", "", "   ", "Swift", "RAG"],
+            suggestedType: PageType.concept.rawValue,
+            relatedTitles: ["  ", "nonexistent"],
+            summary: "测试摘要"
+        )
+
+        let page = await store.finalizeSmartIngest(
+            title: "智能摄入页",
+            result: smartResult,
+            customIcon: nil
+        )
+
+        XCTAssertEqual(page.tags, ["Swift", "RAG"], "应裁剪空白并过滤/去重 suggestedTags")
+        XCTAssertTrue(page.relatedPageIDs.isEmpty)
+    }
 }

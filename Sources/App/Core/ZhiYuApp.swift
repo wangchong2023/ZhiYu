@@ -37,6 +37,15 @@ struct ZhiYuApp: App {
         let keyStore = ServiceContainer.shared.resolveOptional((any KeyStoreProtocol).self) // inject_exempt: App 入口 DI 初始化
         self._themeManager = State(initialValue: ThemeManager(keyStore: keyStore))
 
+        // 注册全局强调色解析器：使 UFPDesignSystem 的 .appAccent 跟随用户主题色
+        let accentKey = AppConstants.Keys.Storage.accentColor
+        Color.accentColorResolver = {
+            guard let raw = keyStore?.string(forKey: accentKey) else { return .blue }
+            return ThemeManager.colorForName(raw)
+        }
+
+        Self.migrateSidebarColumnWidthIfNeeded(keyStore: keyStore)
+
         let hasSeenSplashBefore = SplashPresentationPolicy.hasSeenSplashBefore(keyStore: keyStore)
         let isUserLoggedIn = AuthSession.shared.isLoggedIn
         let shouldSkip = SplashPresentationPolicy.shouldSkipSplash(
@@ -46,6 +55,21 @@ struct ZhiYuApp: App {
         self._hasSeenSplash = State(initialValue: shouldSkip)
     }
     
+    /// 一次性清理 macOS 旧版主侧栏列宽缓存。
+    /// `NavigationSplitView` 会从 `NSSplitView Subview Frames` 恢复上一次宽度，
+    /// 若不清理，旧的 260pt 默认值会覆盖新的 200pt 默认值；清理后用户后续拖拽仍正常持久化。
+    private static func migrateSidebarColumnWidthIfNeeded(keyStore: (any KeyStoreProtocol)?) {
+        guard let keyStore else { return }
+        let migrationKey = AppConstants.Keys.Storage.sidebarWidthMigration
+        guard !keyStore.bool(forKey: migrationKey) else { return }
+
+        for key in keyStore.dictionaryRepresentation().keys
+        where key.contains("NSSplitView") && key.contains("SidebarNavigationSplitView") {
+            keyStore.removeObject(forKey: key)
+        }
+        keyStore.set(true, forKey: migrationKey)
+    }
+
     var body: some Scene {
         // 场景分发：平台差异收敛于 AppSceneBuilder，环境注入收敛于 SceneEnvironmentInjection
         AppSceneBuilder.root(

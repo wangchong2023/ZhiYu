@@ -62,7 +62,7 @@ struct FileImportFileStore: ImportFileStore, Sendable {
     func saveData(_ data: Data, category: ImportCategory, ext: String) -> String? {
         let ts = DateFormatterFactory.shared.string(from: Date(), format: CopyFileConstants.timestampFormat)
         let uniqueSuffix = String(UUID().uuidString.prefix(CopyFileConstants.uniqueSuffixLength))
-        let safeExt = Self.sanitizeComponent(ext.trimmingCharacters(in: .whitespacesAndNewlines))
+        let safeExt = Self.sanitizeComponent(ext)
         let baseName = [category.rawValue, ts, uniqueSuffix].joined(separator: CopyFileConstants.replacementToken)
         let fileName = safeExt.isEmpty
             ? baseName
@@ -86,11 +86,18 @@ struct FileImportFileStore: ImportFileStore, Sendable {
         static let uniqueSuffixLength: Int = 8
     }
 
-    /// 清洗文件名片段中的路径穿越与非法分隔符
-    private static func sanitizeComponent(_ raw: String) -> String {
-        CopyFileConstants.unsafeTokens.reduce(raw) { partial, token in
+    /// 清洗文件名片段中的路径穿越、控制字符/换行与前导/尾随点号（防隐藏文件与双点后缀）
+    internal static func sanitizeComponent(_ raw: String) -> String {
+        let disallowed = CharacterSet.controlCharacters.union(.newlines)
+        let withoutControl = String(String.UnicodeScalarView(raw.unicodeScalars.filter { !disallowed.contains($0) }))
+        let dotSet = CharacterSet(charactersIn: CopyFileConstants.dotSeparator)
+        let trimmed = withoutControl
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: dotSet)
+        let replaced = CopyFileConstants.unsafeTokens.reduce(trimmed) { partial, token in
             partial.replacingOccurrences(of: token, with: CopyFileConstants.replacementToken)
         }
+        return replaced.trimmingCharacters(in: dotSet)
     }
 
     /// 将指定路径的外部物理文件复制到沙盒内部
@@ -108,9 +115,17 @@ struct FileImportFileStore: ImportFileStore, Sendable {
                 url.stopAccessingSecurityScopedResource()
             }
         }
-        
+
+        // 仅允许复制常规物理文件，拒绝目录或不存在路径
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory),
+              !isDirectory.boolValue else {
+            return nil
+        }
+
         let ext = Self.sanitizeComponent(url.pathExtension)
-        let nameWithoutExt = Self.sanitizeComponent(url.deletingPathExtension().lastPathComponent)
+        let cleanedStem = Self.sanitizeComponent(url.deletingPathExtension().lastPathComponent)
+        let nameWithoutExt = cleanedStem.isEmpty ? category.rawValue : cleanedStem
         
         let ts = DateFormatterFactory.shared.string(from: Date(), format: CopyFileConstants.timestampFormat)
         let uniqueSuffix = String(UUID().uuidString.prefix(CopyFileConstants.uniqueSuffixLength))

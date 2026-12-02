@@ -18,6 +18,8 @@ import Dependencies
 /// Manages LLM provider configuration with UserDefaults + Keychain persistence.
 final class LLMConfigStore: ObservableObject {
     @Dependency(\.keyStore) private var keyStore: (any KeyStoreProtocol)?
+    /// 加载持久化配置时不得触发属性观察器回写，尤其不能将读取失败误当作用户清空密钥。
+    private var isLoadingProviderConfig = false
     @Published var provider: LLMProvider {
         didSet { 
             if oldValue != provider {
@@ -28,7 +30,11 @@ final class LLMConfigStore: ObservableObject {
         }
     }
     @Published var apiKey: String {
-        didSet { saveAPIKey(for: provider) }
+        didSet {
+            if !isLoadingProviderConfig {
+                saveAPIKey(for: provider)
+            }
+        }
     }
     @Published var baseURL: String {
         didSet { saveBaseURL(baseURL, for: provider) }
@@ -100,6 +106,8 @@ final class LLMConfigStore: ObservableObject {
 
     /// 切换提供商时联动加载对应 API Key、BaseURL 和 Model
     private func loadConfigForCurrentProvider() {
+        isLoadingProviderConfig = true
+        defer { isLoadingProviderConfig = false }
         self.apiKey = loadAPIKey(for: provider)
         self.baseURL = loadBaseURL(for: provider)
         self.model = loadModel(for: provider)
@@ -173,6 +181,8 @@ final class LLMConfigStore: ObservableObject {
             }
         } catch {
             Logger.shared.error("[LLMConfigStore] 从钥匙串读取 API 密钥失败", error: error)
+            // 读取失败与条目不存在不同，不应回退到其他提供商可能使用的旧版密钥。
+            return ""
         }
 
         // 迁移逻辑：如果新版分提供商 Key 不存在，尝试读取旧版全局 Key

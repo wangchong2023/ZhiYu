@@ -132,7 +132,7 @@ struct LintViewContent: View {
     }
 
     private func runAIScan() {
-        guard aiStore.isLLMEnabled else {
+        guard aiStore.isLLMReady else {
             HapticFeedback.shared.trigger(.error)
             toastManager.show(type: .error, message: L10n.Lint.aiDisabledHint)
             return

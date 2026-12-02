@@ -157,6 +157,128 @@ final class RemoteConfigServiceTests: XCTestCase {
         XCTAssertNotNil(service, "init() 默认参数应成功创建实例")
     }
 
+    // MARK: - 缺陷 #290 回归：取消显式传播、危险 modelId 拦截与数值钳位/去重
+
+    /// 验证在已取消 Task 中调用 fetchLLMManifests 必须抛出 CancellationError 而非伪装降级
+    func testFetchLLMManifests_whenTaskCancelled_propagatesCancellationError() async {
+        let session = makeMockSession(statusCode: 500, body: Data())
+        let service = RemoteConfigService(session: session)
+
+        let task = Task {
+            try await service.fetchLLMManifests()
+        }
+        task.cancel()
+
+        do {
+            _ = try await task.value
+            XCTFail("已取消的任务必须抛出 CancellationError，不得静默降级返回离线白名单")
+        } catch is CancellationError {
+            // 预期行为
+        } catch {
+            XCTFail("应抛出 CancellationError，实际抛出: \(error)")
+        }
+    }
+
+    /// 验证在已取消 Task 中调用 fetchAgentSkills 必须抛出 CancellationError 而非伪装降级
+    func testFetchAgentSkills_whenTaskCancelled_propagatesCancellationError() async {
+        let session = makeMockSession(statusCode: 500, body: Data())
+        let service = RemoteConfigService(session: session)
+
+        let task = Task {
+            try await service.fetchAgentSkills()
+        }
+        task.cancel()
+
+        do {
+            _ = try await task.value
+            XCTFail("已取消的任务必须抛出 CancellationError，不得静默降级返回离线技能")
+        } catch is CancellationError {
+            // 预期行为
+        } catch {
+            XCTFail("应抛出 CancellationError，实际抛出: \(error)")
+        }
+    }
+
+    /// 验证 parseAllowlistManifests 拦截路径穿越/前导点/空白/控制字符 modelId、去重并钳位负数大小与内存
+    func testParseAllowlistManifests_rejectsDangerousModelIdsClampsNegativesAndDeduplicates() throws {
+        let payload: [String: Any] = [
+            "models": [
+                ["modelId": "../evil", "displayName": "Evil", "vendor": "Bad"],
+                ["modelId": "sub/path", "displayName": "Slash", "vendor": "Bad"],
+                ["modelId": ".hidden", "displayName": "Hidden", "vendor": "Bad"],
+                ["modelId": "   ", "displayName": "Blank", "vendor": "Bad"],
+                ["modelId": "bad\u{0007}id", "displayName": "Ctrl", "vendor": "Bad"],
+                [
+                    "modelId": "gemma-4-e2b-it",
+                    "displayName": "Gemma First",
+                    "vendor": "Google",
+                    "fileSizeInBytes": Int64(-1024),
+                    "minDeviceMemoryInGb": -4.0
+                ],
+                [
+                    "modelId": "gemma-4-e2b-it",
+                    "displayName": "Gemma Duplicate",
+                    "vendor": "Google",
+                    "fileSizeInBytes": Int64(2048),
+                    "minDeviceMemoryInGb": 8.0
+                ]
+            ]
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let service = RemoteConfigService()
+        let manifests = service.parseAllowlistManifests(from: data)
+
+        XCTAssertEqual(manifests.count, 1, "所有非法 modelId 与重复条目必须被过滤，仅保留首个合法条目")
+        XCTAssertEqual(manifests.first?.modelId, "gemma-4-e2b-it")
+        XCTAssertEqual(manifests.first?.displayName, "Gemma First", "重复 modelId 应保留首次出现的条目")
+        XCTAssertEqual(manifests.first?.fileSizeInBytes, 0, "负数 fileSizeInBytes 必须钳位为 0")
+        XCTAssertEqual(manifests.first?.minDeviceMemoryInGb, 0, "负数 minDeviceMemoryInGb 必须钳位为 0")
+    }
+
+    /// 验证 ApiResponse 包装格式同样经过危险 modelId 过滤与去重
+    func testParseAllowlistManifests_apiResponseFormat_filtersDangerousIds() throws {
+        let defaultParams: [String: Any] = [
+            "temperature": 0.7,
+            "topP": 0.9,
+            "topK": 40,
+            "maxTokens": 2048
+        ]
+        let bad: [String: Any] = [
+            "modelId": "../../escape",
+            "displayName": "Escape",
+            "vendor": "Bad",
+            "fileSizeInBytes": 100,
+            "minDeviceMemoryInGb": 2.0,
+            "remoteURLString": "",
+            "sha256Checksum": "",
+            "parameterCount": "1B",
+            "supportedTasks": [],
+            "description": "",
+            "defaultParameters": defaultParams
+        ]
+        let good: [String: Any] = [
+            "modelId": "qwen-2.5-3b",
+            "displayName": "Qwen",
+            "vendor": "Alibaba",
+            "fileSizeInBytes": -50,
+            "minDeviceMemoryInGb": -2.0,
+            "remoteURLString": "",
+            "sha256Checksum": "",
+            "parameterCount": "3B",
+            "supportedTasks": [],
+            "description": "",
+            "defaultParameters": defaultParams
+        ]
+        let data = makeApiResponseBody(code: 0, message: "ok", data: [bad, good, good])
+        let service = RemoteConfigService()
+        let manifests = service.parseAllowlistManifests(from: data)
+
+        XCTAssertEqual(manifests.count, 1, "ApiResponse 路径也必须过滤路径穿越 modelId 并去重")
+        XCTAssertEqual(manifests.first?.modelId, "qwen-2.5-3b")
+        XCTAssertEqual(manifests.first?.fileSizeInBytes, 0)
+        XCTAssertEqual(manifests.first?.minDeviceMemoryInGb, 0)
+    }
+
     // MARK: - 辅助方法
 
     /// 构造 Mock URLSession，拦截所有请求并返回固定 statusCode + body

@@ -180,4 +180,91 @@ final class MobileActionExecutorTests: XCTestCase {
         XCTAssertEqual(ContextWindowOption.size2K.estimatedKVMemoryMB, 128)
         XCTAssertEqual(ContextWindowOption.size32K.estimatedKVMemoryMB, 1536)
     }
+
+    // MARK: - 缺陷 #379–#382 回归：Vision NaN 安全、MobileAction 空白早退、ModelFormatProbe 拦截空洞与 HTML、LabResponse 空白 sampleId 透传真实视觉
+
+    func testOnDeviceVisionAnalyzer_emptyDataAndNaNMetricsDoNotCrash() async {
+        let emptyResult = await OnDeviceVisionAnalyzer.shared.analyze(data: Data())
+        XCTAssertNil(emptyResult, "空图片 Data 应直接返回 nil")
+
+        let nanResult = VisionAnalysisResult(
+            width: 100,
+            height: 100,
+            labels: [VisionLabel(name: "test", score: .nan), VisionLabel(name: "inf", score: .infinity)],
+            ocrText: "",
+            brightness: .nan,
+            saturation: -.infinity,
+            avgRed: 0,
+            avgGreen: 0,
+            avgBlue: 0,
+            detectedCategory: .general
+        )
+        let desc = nanResult.featureDescription
+        XCTAssertTrue(desc.contains("0%"), "NaN/Infinity 指标应安全回退为 0%，不得触发 Int(NaN) 崩溃")
+    }
+
+    @MainActor
+    func testMobileActionExecutor_blankPromptReturnsNil() {
+        XCTAssertNil(MobileActionExecutor.shared.parseIntent(from: "   \n\t  "), "纯空白提示词应早退返回 nil")
+    }
+
+    func testModelFormatProbe_rejectsAllZeroAndHtmlErrorPage() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("probe-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let minSize = Int(FeatureConstants.ModelSpecConstants.minValidModelFileSize) + 64
+        let zeroFile = tempDir.appendingPathComponent("zero.bin")
+        try Data(repeating: 0, count: minSize).write(to: zeroFile)
+        if case .corrupted = ModelFormatProbe.shared.inspect(fileURL: zeroFile) {
+        } else {
+            XCTFail("全零空洞文件必须判定为 .corrupted")
+        }
+
+        let htmlFile = tempDir.appendingPathComponent("error.bin")
+        let htmlBytes = Data(("<!DOCTYPE html><html><body>502 Bad Gateway</body></html>" + String(repeating: " ", count: minSize)).utf8)
+        try htmlBytes.write(to: htmlFile)
+        if case .corrupted = ModelFormatProbe.shared.inspect(fileURL: htmlFile) {
+        } else {
+            XCTFail("HTML 错误页必须判定为 .corrupted，不得误判为合法权重")
+        }
+    }
+
+    @MainActor
+    func testLabResponseSynthesizer_blankSampleIdFallsThroughToRealVisionResult() {
+        let manifest = LLMManifest(
+            modelId: "test-vision-model",
+            displayName: "Vision",
+            vendor: "Test",
+            fileSizeInBytes: 1000,
+            minDeviceMemoryInGb: 4.0,
+            remoteURLString: "https://example.com/m.bin",
+            sha256Checksum: "",
+            parameterCount: "1B",
+            description: "",
+            defaultParameters: InferenceParameters()
+        )
+        let realVision = VisionAnalysisResult(
+            width: 320,
+            height: 240,
+            labels: [VisionLabel(name: "cat", score: 0.95)],
+            ocrText: "",
+            brightness: 0.5,
+            saturation: 0.4,
+            avgRed: 0.5,
+            avgGreen: 0.5,
+            avgBlue: 0.5,
+            detectedCategory: .general
+        )
+        let output = LabResponseSynthesizer.shared.synthesize(
+            useCase: .askImage,
+            prompt: "",
+            model: manifest,
+            temperature: .nan,
+            topP: .nan,
+            visionResult: realVision,
+            sampleId: "   "
+        )
+        XCTAssertTrue(output.contains("320×240"), "纯空白 sampleId 不得覆盖真实端侧视觉分析结果，got: \(output)")
+    }
 }

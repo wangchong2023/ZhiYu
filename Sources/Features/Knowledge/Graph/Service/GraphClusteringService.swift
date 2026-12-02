@@ -23,43 +23,67 @@ public final class GraphClusteringService {
         public let colorName: String
     }
 
-    /// 执行 K-Means 聚类
+    private enum ClusteringConstants {
+        static let clusterColors: [String] = ["blue", "purple", "orange", "green", "pink", "teal", "indigo"]
+        static let zeroValue: Float = 0
+        static let squareExponent: Float = 2
+        static let minValidDimension: Int = 1
+    }
+
+    /// 执行 K-Means 聚类（过滤孤儿与非有限/空向量，按页面顺序确定性初始化质心并收敛早退）
     func cluster(pages: [KnowledgePage], embeddings: [UUID: [Float]], k: Int = FeatureConstants.GraphClustering.defaultK) -> [Cluster] {
         // 缺陷 #125 修复：guard k > 0，防止 k <= 0 触发负数组长度或空 centroids 越界崩溃
-        guard k > 0, pages.count > k, embeddings.count >= k else { return [] }
+        guard k > 0, pages.count > k else { return [] }
 
-        // 1. 初始化质心 (随机选 K 个)
-        var centroids: [[Float]] = Array(embeddings.values.prefix(k))
+        // 仅保留属于当前 pages 且全分量为有限值的合法非空向量，按 pages 顺序保证确定性
+        var orderedValidEntries: [(id: UUID, vector: [Float])] = []
+        var validEmbeddings: [UUID: [Float]] = [:]
+        for page in pages {
+            guard validEmbeddings[page.id] == nil,
+                  let vector = embeddings[page.id],
+                  vector.count >= ClusteringConstants.minValidDimension,
+                  vector.allSatisfy(\.isFinite) else {
+                continue
+            }
+            validEmbeddings[page.id] = vector
+            orderedValidEntries.append((id: page.id, vector: vector))
+        }
+        guard orderedValidEntries.count >= k else { return [] }
+
+        // 1. 确定性初始化质心（按输入页面顺序取前 K 个合法向量）
+        var centroids: [[Float]] = Array(orderedValidEntries.prefix(k).map(\.vector))
         var clusters: [[UUID]] = Array(repeating: [], count: k)
 
-        // 2. 迭代 (简单实现，实际可增加迭代次数限制)
+        // 2. 迭代（检测收敛提前退出）
         for _ in 0..<FeatureConstants.GraphClustering.maxIterations {
-            clusters = Array(repeating: [], count: k)
+            var nextClusters: [[UUID]] = Array(repeating: [], count: k)
 
             // 指派阶段
-            for (id, vector) in embeddings {
-                let nearestIndex = findNearestCentroid(vector: vector, centroids: centroids)
-                clusters[nearestIndex].append(id)
+            for entry in orderedValidEntries {
+                let nearestIndex = findNearestCentroid(vector: entry.vector, centroids: centroids)
+                nextClusters[nearestIndex].append(entry.id)
             }
+
+            let converged = nextClusters == clusters
+            clusters = nextClusters
+            if converged { break }
 
             // 更新阶段
             for i in 0..<k {
-                if let newCentroid = calculateMean(vectors: clusters[i].compactMap { embeddings[$0] }) {
+                if let newCentroid = calculateMean(vectors: clusters[i].compactMap { validEmbeddings[$0] }) {
                     centroids[i] = newCentroid
                 }
             }
         }
 
         // 3. 包装结果
-        let clusterColors: [String] = ["blue", "purple", "orange", "green", "pink", "teal", "indigo"]
-
         return (0..<k).compactMap { i in
             if clusters[i].isEmpty { return nil }
             return Cluster(
                 name: L10n.Graph.clusterName(i + 1),
                 pageIDs: Set(clusters[i]),
                 centroid: centroids[i],
-                colorName: clusterColors[i % clusterColors.count]
+                colorName: ClusteringConstants.clusterColors[i % ClusteringConstants.clusterColors.count]
             )
         }
     }

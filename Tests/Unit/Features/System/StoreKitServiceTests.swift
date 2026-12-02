@@ -190,4 +190,20 @@ final class StoreKitServiceTests: XCTestCase {
         XCTAssertFalse(result, "恢复购买进行中再次调用必须被防重入拦截")
         XCTAssertTrue(service.isRestoring, "被拦截的重入调用不得误重置 isRestoring 状态")
     }
+
+    // MARK: - 缺陷 #375 回归：PaymentRetryQueue.decodePersistedItems 过滤空白脏数据与已达上限条目
+
+    func testPaymentRetryQueueDecodePersistedItems_filtersBlankAndExhaustedEntries() throws {
+        let items: [PaymentRetryQueue.PendingVerify] = [
+            .init(productId: "pro.monthly", receiptData: "rcpt1", transactionId: "tx_valid", orderNo: nil, attemptCount: 1, lastAttemptAt: nil),
+            .init(productId: "pro.monthly", receiptData: "rcpt1", transactionId: "tx_valid", orderNo: nil, attemptCount: 3, lastAttemptAt: nil),
+            .init(productId: "pro.monthly", receiptData: "rcpt2", transactionId: "tx_exhausted", orderNo: nil, attemptCount: 5, lastAttemptAt: nil),
+            .init(productId: "   ", receiptData: "rcpt3", transactionId: "tx_blank_product", orderNo: nil, attemptCount: 0, lastAttemptAt: nil)
+        ]
+        let data = try JSONEncoder().encode(items)
+        let decoded = PaymentRetryQueue.decodePersistedItems(from: data)
+
+        XCTAssertEqual(decoded.count, 1, "已达最大重试次数与空白脏条目必须被过滤，同 ID 合并")
+        XCTAssertEqual(decoded["tx_valid"]?.attemptCount, 3, "同交易重复记录应保留更高 attemptCount")
+    }
 }

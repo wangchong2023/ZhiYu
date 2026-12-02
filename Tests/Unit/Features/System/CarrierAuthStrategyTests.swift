@@ -76,4 +76,16 @@ final class CarrierAuthStrategyTests: XCTestCase {
             XCTAssertEqual(error, AuthError.carrierTimeout)
         }
     }
+
+    // MARK: - 缺陷 #366 回归：空/纯空白 appKey 拒绝初始化且真实 appKey 透传至凭证
+
+    func testInitializeSDK_blankAppKeyRemainsUnavailableAndValidKeyPropagates() async throws {
+        CarrierAuthStrategy.initializeSDK(with: "   \t  ")
+        XCTAssertFalse(CarrierAuthStrategy.isAvailable, "纯空白 appKey 不得将运营商 SDK 标记为已初始化")
+
+        CarrierAuthStrategy.initializeSDK(with: "  real_carrier_key_2026  ")
+        XCTAssertTrue(CarrierAuthStrategy.isAvailable)
+        let credential = try await strategy.acquireCredentials()
+        XCTAssertEqual(credential.extraInfo?["appKey"], "real_carrier_key_2026", "应透传裁剪后的真实 appKey")
+    }
 }

@@ -192,4 +192,32 @@ final class GoogleAuthStrategyTests: XCTestCase {
             XCTFail("抛出的不是预期的 NSError: \(error)")
         }
     }
+
+    // MARK: - 缺陷 #365 回归：Info.plist 空白/占位 ClientID 正确回退至 sdkClientID，纯空白 idToken 抛错
+
+    func testResolveConfiguredClientID_blankOrPlaceholderInfoPlistFallsBackToSdkClientID() {
+        let resolvedFromBlank = GoogleAuthStrategy.resolveConfiguredClientID(
+            infoPlist: [FeatureConstants.GoogleConfig.clientIDKey: "   "],
+            sdkClientID: "  valid-sdk-client-id  "
+        )
+        XCTAssertEqual(resolvedFromBlank, "valid-sdk-client-id", "Info.plist 为空白时应回退到有效的 sdkClientID")
+
+        let resolvedFromPlaceholder = GoogleAuthStrategy.resolveConfiguredClientID(
+            infoPlist: [FeatureConstants.GoogleConfig.clientIDKey: FeatureConstants.GoogleConfig.placeholderClientID],
+            sdkClientID: "valid-sdk-client-id"
+        )
+        XCTAssertEqual(resolvedFromPlaceholder, "valid-sdk-client-id", "Info.plist 为占位符时应回退到有效的 sdkClientID")
+    }
+
+    func testAcquire_Configured_WhitespaceIdToken_ThrowsTokenError() async {
+        let strategy = makeStrategy(result: .success(.init(idToken: "  \n\t ", userID: "uid", email: nil, name: nil)))
+        do {
+            _ = try await strategy.acquireCredentials()
+            XCTFail("纯空白 idToken 应抛出 token 错误")
+        } catch let error as NSError {
+            XCTAssertEqual(error.code, -2, "错误码应为 -2（idToken 获取失败）")
+        } catch {
+            XCTFail("抛出的不是预期的 NSError: \(error)")
+        }
+    }
 }

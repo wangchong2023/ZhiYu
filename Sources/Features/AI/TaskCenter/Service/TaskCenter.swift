@@ -28,9 +28,15 @@ public final class TaskCenter {
     /// 注入实时活动能力，支持跨平台解耦
     @ObservationIgnored private var activityService: (any LiveActivityProtocol)?
 
-    public init(activityService: (any LiveActivityProtocol)? = nil) {
-        @Dependency(\.liveActivity) var resolvedActivity: (any LiveActivityProtocol)?
-        self.activityService = activityService ?? resolvedActivity
+    public init(activityService: (any LiveActivityProtocol)? = nil, resolveDefaultActivity: Bool = true) {
+        if let activityService {
+            self.activityService = activityService
+        } else if resolveDefaultActivity {
+            @Dependency(\.liveActivity) var resolvedActivity: (any LiveActivityProtocol)?
+            self.activityService = resolvedActivity
+        } else {
+            self.activityService = nil
+        }
         setupSubscriptions()
         TestStateResetRegistry.shared.register(self)
     }
@@ -304,12 +310,17 @@ extension TaskCenter: TestStateResettable {
 
 private enum TaskCenterKey: DependencyKey {
     nonisolated static var liveValue: TaskCenter {
-        runOnMainSync {
-            TaskCenter(activityService: ServiceContainer.shared.resolveOptional((any LiveActivityProtocol).self)) // inject_exempt: DI 就绪性检查（Key 返回非可选，测试时未注册会崩溃，故保留 resolveOptional）
+        let activityService = ServiceContainer.shared.resolveOptional((any LiveActivityProtocol).self) // inject_exempt: DI 就绪性检查（Key 返回非可选，测试时未注册会崩溃，故保留 resolveOptional）
+        return runOnMainSync {
+            TaskCenter(activityService: activityService, resolveDefaultActivity: false)
         }
     }
-    nonisolated static let testValue: TaskCenter = runOnMainSync { TaskCenter(activityService: nil) }
-    nonisolated static let previewValue: TaskCenter = runOnMainSync { TaskCenter(activityService: nil) }
+    nonisolated static let testValue: TaskCenter = runOnMainSync {
+        TaskCenter(activityService: nil, resolveDefaultActivity: false)
+    }
+    nonisolated static let previewValue: TaskCenter = runOnMainSync {
+        TaskCenter(activityService: nil, resolveDefaultActivity: false)
+    }
 }
 
 extension DependencyValues {

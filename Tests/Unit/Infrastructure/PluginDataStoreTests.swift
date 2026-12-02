@@ -159,6 +159,31 @@ final class PluginDataStoreTests: XCTestCase {
         XCTAssertNil(store.loadPluginData(pluginID: "../escape", key: "k"))
     }
 
+    // MARK: - 缺陷 #298 回归：并发读-改-写防丢数据与空白键拦截
+
+    /// 验证多线程并发写入同一插件的不同 key 时，经锁保护不得丢失任何键值对，且拒绝纯空白 key
+    func testSavePluginData_concurrentWritesPreserveAllKeysAndRejectBlankKey() async throws {
+        store.savePluginData(pluginID: testPluginID, key: "   \t  ", value: "ignored")
+        XCTAssertTrue(store.loadAllPluginData(pluginID: testPluginID).isEmpty, "纯空白 key 不得写入持久化存储")
+
+        let dataStore = try XCTUnwrap(store)
+        let pluginID = testPluginID
+        let writeCount = 16
+        await withTaskGroup(of: Void.self) { group in
+            for idx in 0..<writeCount {
+                group.addTask {
+                    dataStore.savePluginData(pluginID: pluginID, key: "k_\(idx)", value: "v_\(idx)")
+                }
+            }
+        }
+
+        let all = store.loadAllPluginData(pluginID: testPluginID)
+        XCTAssertEqual(all.count, writeCount, "并发写入 \(writeCount) 个不同 key 时必须全部落盘，不得因无锁读-改-写丢失更新")
+        for idx in 0..<writeCount {
+            XCTAssertEqual(all["k_\(idx)"], "v_\(idx)")
+        }
+    }
+
     // MARK: - 辅助方法
 
     private func cleanPluginDataFile(for pluginID: String) {

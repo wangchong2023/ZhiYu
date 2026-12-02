@@ -31,7 +31,9 @@ struct EntityDetailBodyView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.standardPadding) {
             // 1. 权威释义板 (Fact Summary) 与别名芯片 (Aliases)
-            factSummarySection
+            if frontmatter?.pronunciation?.isEmpty == false || frontmatter?.definition?.isEmpty == false || !(frontmatter?.aliases ?? page.aliases).isEmpty {
+                factSummarySection
+            }
             
             // 2. 右侧参数百科面板 (Wiki InfoBox)
             if let infobox = frontmatter?.infobox, !infobox.isEmpty {
@@ -57,6 +59,7 @@ struct EntityDetailBodyView: View {
     private var factSummarySection: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
             // 读音与基本定义
+            if frontmatter?.pronunciation?.isEmpty == false || frontmatter?.definition?.isEmpty == false {
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
                 if let pronunciation = frontmatter?.pronunciation, !pronunciation.isEmpty {
                     Text(pronunciation)
@@ -86,6 +89,7 @@ struct EntityDetailBodyView: View {
                         lineWidth: Self.cardBorderWidth
                     )
             )
+            }
 
             // 别名芯片列表
             let aliasList = frontmatter?.aliases ?? page.aliases

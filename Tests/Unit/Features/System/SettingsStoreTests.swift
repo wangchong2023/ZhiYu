@@ -110,4 +110,25 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertFalse(settingsStore.iCloudAutoSync, "重置后iCloud自动同步应当重置为 false")
         XCTAssertEqual(settingsStore.collabUsername, "", "重置后协作用户名应当被擦除为空字符串")
     }
+
+    // MARK: - 缺陷 #315 回归：@Observable 计算属性变更追踪通知与空白协作用户名清洗
+
+    /// 验证 iCloudAutoSync/collabUsername 等计算属性修改时触发 Observation 通知，且纯空白用户名自动清空
+    func testComputedProperties_triggerObservationTrackingAndTrimBlankUsername() {
+        let changeExpectation = expectation(description: "iCloudAutoSync 变更应触发 Observation 通知")
+        withObservationTracking {
+            _ = settingsStore.iCloudAutoSync
+        } onChange: {
+            changeExpectation.fulfill()
+        }
+
+        settingsStore.iCloudAutoSync = true
+        wait(for: [changeExpectation], timeout: 1.0)
+
+        settingsStore.collabUsername = "   \t\n  "
+        XCTAssertEqual(settingsStore.collabUsername, "", "纯空白协作用户名不得写入存储，应清空回退空串")
+
+        settingsStore.collabUsername = "  Alice  "
+        XCTAssertEqual(settingsStore.collabUsername, "Alice", "协作用户名应自动去除前后空白")
+    }
 }

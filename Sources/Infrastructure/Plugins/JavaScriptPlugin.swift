@@ -200,6 +200,9 @@ final class JavaScriptPlugin: InterceptionPlugin {
                         let session = PluginSandboxGateway.makeSecureSession(allowedDomains: allowed)
                         defer { session.finishTasksAndInvalidate() }
                         let (data, _) = try await session.data(for: request)
+                        guard data.count <= self.maxResponseSize else {
+                            throw PluginSandboxError.payloadTooLarge
+                        }
                         let responseString = String(data: data, encoding: .utf8) ?? ""
                         try? self.executeInContext { ctx in
                             JSGarbageCollect(ctx.jsGlobalContextRef)
@@ -287,9 +290,14 @@ final class JavaScriptPlugin: InterceptionPlugin {
                 }
             }
             
-            let resultString = result?.toString() ?? content
-            // 安全防护：统一大小检查，preProcess 与 postProcess 保持一致
-            if resultString.count > maxResponseSize {
+            // JS 函数返回 undefined 或 null 时保持原文档不变，防止将用户内容覆写为 "undefined"/"null"
+            guard let result, !result.isUndefined, !result.isNull else {
+                return content
+            }
+
+            let resultString = result.toString() ?? content
+            // 安全防护：按 UTF-8 字节数执行大小检查，避免多字节字符绕过 maxResponseSizeBytes 上限
+            if resultString.utf8.count > maxResponseSize {
                 throw PluginSandboxError.payloadTooLarge
             }
             return resultString

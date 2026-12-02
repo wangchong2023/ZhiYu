@@ -35,7 +35,8 @@ final class ZIPFoundationArchiver: FileArchiverProtocol, Sendable {
 
     /// 校验并解析单个 ZIP entry 的安全落盘路径，防御路径穿越、反斜杠穿越与兄弟目录前缀欺骗
     internal static func safeDestinationURL(for entryPath: String, in destinationURL: URL) -> URL? {
-        guard !entryPath.isEmpty else {
+        guard !entryPath.isEmpty,
+              entryPath.rangeOfCharacter(from: .controlCharacters) == nil else {
             Logger.shared.warning("ZIP_Skipped_EmptyPath_Entry")
             return nil
         }
@@ -118,10 +119,22 @@ final class ZIPFoundationArchiver: FileArchiverProtocol, Sendable {
             )
 
             // 确保父目录存在（处理 ZIP 内目录结构）
-            try? FileManager.default.createDirectory(
+            let fileManager = FileManager.default
+            if entry.type == .directory {
+                if !fileManager.fileExists(atPath: destURL.path) {
+                    try fileManager.createDirectory(at: destURL, withIntermediateDirectories: true)
+                }
+                continue
+            }
+
+            try fileManager.createDirectory(
                 at: destURL.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
+            // 二次解压覆盖场景：先清理已存在的目标文件，避免 ZIPFoundation 因 fileExists 失败
+            if fileManager.fileExists(atPath: destURL.path) {
+                try fileManager.removeItem(at: destURL)
+            }
             _ = try archive.extract(entry, to: destURL)
         }
     }

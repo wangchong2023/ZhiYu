@@ -93,4 +93,30 @@ final class ContentModerationEngineTests: XCTestCase {
         let keywords = ContentModerationEngine.extractPlainKeywords(from: patterns)
         XCTAssertEqual(keywords, ["颠覆政权", "暴乱", "反动宣言", "煽动仇恨"], "AC 自动机词表应准确拆分为独立敏感词，而非拼接废词")
     }
+
+    // MARK: - 缺陷 #345 回归：空白分支与正则元字符片段不得污染 AC 自动机误杀正常消息
+
+    func testExtractPlainKeywords_filtersWhitespaceAndRegexMetaFragments() {
+        let patterns = [#"(?i)(?: 敏感词A |   | foo\d+bar | [a-z]+ | 敏感词B )"#]
+        let keywords = ContentModerationEngine.extractPlainKeywords(from: patterns)
+        XCTAssertEqual(keywords, ["敏感词A", "敏感词B"], "空白分支与含正则元字符的片段必须被过滤，避免污染 AC 自动机")
+    }
+
+    func testEvaluateAndEnforce_remotePatternWithWhitespaceBranch_doesNotBlockNormalText() throws {
+        DynamicComplianceManager.shared.resetStateForTesting()
+        defer { DynamicComplianceManager.shared.resetStateForTesting() }
+
+        DynamicComplianceManager.shared.updateRemoteComplianceConfig(
+            patternOverrides: [.politicalReactionary: [#"(?i)(?:远程特定词A|   |远程特定词B)"#]]
+        )
+
+        let normalText = "Hello world 这是一条带空格的正常消息"
+        let result = try ContentModerationEngine.shared.evaluateAndEnforce(normalText)
+        XCTAssertEqual(result, normalText, "含空白分支的远程规则不得污染 AC 自动机误杀带空格的正常消息")
+
+        XCTAssertThrowsError(
+            try ContentModerationEngine.shared.evaluateAndEnforce("包含远程特定词A的文本"),
+            "远程特定词A仍应被正常拦截"
+        )
+    }
 }

@@ -97,5 +97,16 @@ final class IOSPDFServiceSecurityTests: XCTestCase {
         XCTAssertFalse(html.contains("securityLevel: 'loose'"), "严禁启用 loose 模式")
         XCTAssertTrue(html.contains("textContent"), "catch 回退路径必须通过 textContent 构造安全 DOM")
     }
+
+    // MARK: - 缺陷 #297 回归：PDF 文件名控制字符/前导点拦截与提取取消早退
+
+    /// 验证 sanitizedSafeFileName 拒绝前导点隐藏文件与制表/响铃等控制字符
+    func testSanitizedSafeFileName_rejectsLeadingDotAndControlCharacters() {
+        let pdfService = iOSPDFService()
+        XCTAssertNil(pdfService.sanitizedSafeFileName(".hidden.pdf"), "前导点隐藏文件名必须被拒绝")
+        XCTAssertNil(pdfService.sanitizedSafeFileName("doc\tname.pdf"), "含制表符控制字符的文件名必须被拒绝")
+        XCTAssertNil(pdfService.sanitizedSafeFileName("doc\u{0007}.pdf"), "含响铃控制字符的文件名必须被拒绝")
+        XCTAssertEqual(pdfService.sanitizedSafeFileName("valid_doc.pdf"), "valid_doc.pdf")
+    }
 }
 #endif

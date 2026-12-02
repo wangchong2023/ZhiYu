@@ -205,4 +205,26 @@ final class MediaStoreTests: XCTestCase {
         let emptyExtName = try mediaStore.saveMedia(data: data, fileExtension: "   ")
         XCTAssertFalse(emptyExtName.hasSuffix("."), "空扩展名不得生成尾随点")
     }
+
+    // MARK: - 缺陷 #311 回归：附件目录被删后 saveMedia 自动重建 & 拦截前导点/控制字符
+
+    /// 验证运行期 Attachments 目录被外部删除后，saveMedia 能自动重建目录并成功落盘
+    func testSaveMedia_recreatesAttachmentsDirectoryIfDeletedAtRuntime() throws {
+        try FileManager.default.removeItem(at: mediaStore.attachmentsDirectoryURL)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mediaStore.attachmentsDirectoryURL.path))
+
+        let payload = Data("recovered_media".utf8)
+        let fileName = try mediaStore.saveMedia(data: payload, fileExtension: "bin")
+        let loaded = try mediaStore.loadMedia(fileName: fileName)
+        XCTAssertEqual(loaded, payload, "目录被删后 saveMedia 必须自动重建目录并完整落盘")
+    }
+
+    /// 验证 loadMedia / deleteMedia 拦截前导点隐藏文件与控制字符文件名
+    func testLoadAndDeleteMedia_rejectsHiddenFilesAndControlCharacters() {
+        let invalidNames = [".hidden", ".DS_Store", "file\tname.png", "file\u{0007}.png"]
+        for name in invalidNames {
+            XCTAssertThrowsError(try mediaStore.loadMedia(fileName: name), "loadMedia 必须拦截隐藏/控制字符文件名: \(name)")
+            XCTAssertThrowsError(try mediaStore.deleteMedia(fileName: name), "deleteMedia 必须拦截隐藏/控制字符文件名: \(name)")
+        }
+    }
 }

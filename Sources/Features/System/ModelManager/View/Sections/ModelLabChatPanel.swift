@@ -240,6 +240,11 @@ extension ModelLabView {
         let text = chatInputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty && !labManager.isGenerating else { return }
 
+        guard let model = getActiveModel() else {
+            toastManager.show(type: .error, message: L10n.ModelManager.Lab.noActiveModelTitle)
+            return
+        }
+
         // 1. 追加用户消息
         let userMsg = LabChatMessage(isUser: true, text: text)
         chatHistory.append(userMsg)
@@ -247,7 +252,6 @@ extension ModelLabView {
 
         // 2. 异步启动推理
         Task {
-            guard let model = getActiveModel() else { return }
             HapticFeedback.shared.trigger(.selection)
             // 调用 ModelLabManager（优先真实 LiteRT-LM / FoundationModels 端侧流式推理，无权重时降级）
             await labManager.runSimulation(

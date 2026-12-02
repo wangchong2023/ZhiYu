@@ -193,7 +193,7 @@ final class LLMUtilsTests: XCTestCase {
             ]
         ]
         let result = LLMUtils.extractContent(from: response)
-        XCTAssertEqual(result, "Deep reasoning output")
+        XCTAssertNil(result)
     }
 
     func testExtractContent_prioritizesContentOverReasoning() {
@@ -247,7 +247,7 @@ final class LLMUtilsTests: XCTestCase {
         XCTAssertNil(result)
     }
 
-    // MARK: - 缺陷 #121 回归：空 content 回退 reasoning_content 与大写 JSON 围栏剥离
+    // MARK: - 空答案与大写 JSON 围栏
 
     func testExtractContent_emptyContentFallsBackToReasoningContent() {
         let response: [String: Any] = [
@@ -260,7 +260,7 @@ final class LLMUtilsTests: XCTestCase {
                 ]
             ]
         ]
-        XCTAssertEqual(LLMUtils.extractContent(from: response), "Recovered reasoning chain")
+        XCTAssertNil(LLMUtils.extractContent(from: response))
     }
 
     func testStripMarkdown_uppercaseJSONFenceDecodedCleanly() {

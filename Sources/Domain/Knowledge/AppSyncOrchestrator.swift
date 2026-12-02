@@ -30,30 +30,38 @@ public final class AppSyncOrchestrator: CloudSyncOrchestrator {
     
     /// 执行核心同步逻辑
     public func performSync(localPages: [KnowledgePage], localLogs: [LogEntry]) async throws -> (pages: [KnowledgePage], logs: [LogEntry]) {
+        // 并发重入互斥守卫：同步进行中时拒绝重叠发起，避免双路拉取推送相互覆盖
+        guard syncStatus != .syncing else {
+            return (localPages, localLogs)
+        }
         self.syncStatus = .syncing
-        
+
         // 1. 检查可用性
         let isAvailable = await provider.checkAvailability()
         guard isAvailable else {
             self.syncStatus = .error(L10n.ICloud.Status.notAvailable)
             return (localPages, localLogs)
         }
-        
-        // 2. 拉取云端：仅当云端确无数据（nil）时才视为本地主权；拉取失败必须报错，严禁用本地覆盖云端
+
+        // 2. 拉取云端：拉取失败必须报错，严禁用本地覆盖云端；取消时恢复 .idle 状态
         let remote: CloudSnapshot
         do {
+            try Task.checkCancellation()
             remote = try await provider.pull()
+        } catch is CancellationError {
+            self.syncStatus = .idle
+            throw CancellationError()
         } catch {
             self.syncStatus = .error(error.localizedDescription)
             throw error
         }
-        
+
         // 3. 冲突比对与合并
         let hasRemoteNewer = lastSyncDate.map { remote.lastModified > $0 } ?? true
-        
+
         let finalPages: [KnowledgePage]
         let finalLogs: [LogEntry]
-        
+
         if hasRemoteNewer {
             finalPages = resolver.mergePages(local: localPages, remote: remote.pages)
             finalLogs = resolver.mergeLogs(local: localLogs, remote: remote.logs)
@@ -61,18 +69,22 @@ public final class AppSyncOrchestrator: CloudSyncOrchestrator {
             finalPages = localPages
             finalLogs = localLogs
         }
-        
-        // 4. 推送黄金数据集（失败时必须更新 syncStatus 为 .error，避免永久卡死在 .syncing）
+
+        // 4. 推送黄金数据集（失败时更新 .error，取消时恢复 .idle，避免永久卡死在 .syncing）
         do {
+            try Task.checkCancellation()
             try await provider.push(pages: finalPages, logs: finalLogs)
+        } catch is CancellationError {
+            self.syncStatus = .idle
+            throw CancellationError()
         } catch let pushError {
             self.syncStatus = .error(pushError.localizedDescription)
             throw pushError
         }
-        
+
         self.syncStatus = .synced
         self.lastSyncDate = Date()
-        
+
         return (finalPages, finalLogs)
     }
 }

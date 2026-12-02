@@ -97,6 +97,30 @@ final class VaultStorageServiceTests: XCTestCase {
         XCTAssertEqual(mock.restoreURLCallCount, 1)
         XCTAssertEqual(mock.lastRestoredData, data)
     }
+
+    // MARK: - 缺陷 #313 回归：跳过 .md 子目录、跳过代码块注释 H1 与保留标题内 `# `
+
+    /// 验证 scan 过滤名为 .md 的子目录，且 extractTitle 跳过代码块内注释、跳过空 `# ` 并保留 `C# `
+    @MainActor func testScanAndExtractTitle_skipsMarkdownDirsCodeCommentsAndPreservesInlineHash() throws {
+        // 创建一个以 .md 结尾的子目录，模拟恶意或特殊目录结构
+        let fakeMdDir = tempDir.appendingPathComponent("folder.md")
+        try FileManager.default.createDirectory(at: fakeMdDir, withIntermediateDirectories: true)
+
+        let codeCommentDoc = """
+        ```bash
+        # this is a bash comment, not a heading
+        echo "hello"
+        ```
+
+        #   
+        # C# 编程指南
+        """
+        try codeCommentDoc.write(to: tempDir.appendingPathComponent("csharp.md"), atomically: true, encoding: .utf8)
+
+        let pages = service.scan(directory: tempDir)
+        XCTAssertEqual(pages.count, 1, "以 .md 结尾的目录必须被跳过，仅扫描常规文件")
+        XCTAssertEqual(pages.first?.title, "C# 编程指南", "必须跳过代码块内注释与空标题，且保留标题内的 'C# '")
+    }
 }
 
 // MARK: - Mock SecurityScopedStorage

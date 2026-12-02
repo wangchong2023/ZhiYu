@@ -192,12 +192,18 @@ struct LLMContextBuilder: Sendable {
         // 3. 智能压缩逻辑 (Compression)
         let compressedResults = compressSearchResults(searchResults)
 
-        // 4. 聚合分块上下文并提取 Source 模型
+        // 4. 聚合分块上下文并提取 Source 模型（按每页最高相关分降序、pageID 升序稳定排序，消除 Dictionary 随机序）
         var rawContext = "\(L10n.AI.LLM.Prompt.relevantPages)\n"
         var sources: [KnowledgeSource] = []
         let groupedResults = Dictionary(grouping: compressedResults) { $0.chunk.pageID }
+        let sortedGroups = groupedResults.sorted { lhs, rhs in
+            let lhsMax = lhs.value.map(\.score).max() ?? -.greatestFiniteMagnitude
+            let rhsMax = rhs.value.map(\.score).max() ?? -.greatestFiniteMagnitude
+            if lhsMax != rhsMax { return lhsMax > rhsMax }
+            return lhs.key.uuidString < rhs.key.uuidString
+        }
 
-        for (pageID, results) in groupedResults {
+        for (pageID, results) in sortedGroups {
             let store = self.pageRepository
             if let page = try? await store.fetch(id: pageID) {
                 rawContext += "\n---\n## \(page.title) [\(L10n.AI.LLM.Prompt.typeLabel): \(page.pageType.displayName)]\n"
@@ -309,14 +315,17 @@ struct LLMContextBuilder: Sendable {
         // 通过可注入的实体识别器获取实体列表
         let entities = entityRecognizer(text)
         for original in entities {
-            // 仅对有效长度的敏感实体进行遮掩，避免过短噪音，且避免重复分配
+            // 仅对有效长度的敏感实体进行遮掩，避免过短噪音，且避免重复分配与已有占位符键碰撞
             if original.count >= LLMConstants.Anonymization.minEntityLength, reversedMapping[original] == nil {
-                let character = Character(UnicodeScalar(UInt8(LLMConstants.Anonymization.asciiUppercaseA) + UInt8(count % LLMConstants.Anonymization.alphabetSize)))
-                let suffix = count >= LLMConstants.Anonymization.alphabetSize ? "\(count / LLMConstants.Anonymization.alphabetSize)" : ""
-                let placeholder = "\(LLMConstants.Anonymization.placeholderPrefix)\(character)\(suffix)\(LLMConstants.Anonymization.placeholderSuffix)"
+                var placeholder: String
+                repeat {
+                    let character = Character(UnicodeScalar(UInt8(LLMConstants.Anonymization.asciiUppercaseA) + UInt8(count % LLMConstants.Anonymization.alphabetSize)))
+                    let suffix = count >= LLMConstants.Anonymization.alphabetSize ? "\(count / LLMConstants.Anonymization.alphabetSize)" : ""
+                    placeholder = "\(LLMConstants.Anonymization.placeholderPrefix)\(character)\(suffix)\(LLMConstants.Anonymization.placeholderSuffix)"
+                    count += 1
+                } while mapping[placeholder] != nil
                 mapping[placeholder] = original
                 reversedMapping[original] = placeholder
-                count += 1
             }
         }
 
@@ -392,7 +401,8 @@ final class ChatHistoryStore: ObservableObject {
 
     /// Returns the last N messages (typically for LLM context window).
     func recent(_ count: Int) -> ArraySlice<ChatMessageDTO> {
-        messages.suffix(count)
+        guard count > 0 else { return [] }
+        return messages.suffix(count)
     }
 
     private func load() {

@@ -55,6 +55,12 @@ final class MockLLMService: LLMService, @unchecked Sendable {
     override var isEnabled: Bool { get { _isEnabled } set { _isEnabled = newValue     }
 }
     private var _isEnabled = true
+    private var testAPIKey = "mock_key"
+    override var apiKey: String {
+        get { testAPIKey }
+        set { testAPIKey = newValue }
+    }
+    override var isReady: Bool { isEnabled && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     
     var generateHandler: (@Sendable (String, String) async throws -> String)?
     var chatStreamHandler: (@Sendable (String, [ChatMessageDTO], [any KnowledgePageRepresentable]) -> AsyncThrowingStream<String, Error>)?

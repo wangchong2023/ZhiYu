@@ -31,14 +31,15 @@ final class PluginLoader {
 
     // MARK: - 文件名安全校验
 
-    /// 校验 fileName 非空且不含单点 "."、空字节与路径穿越字符（..、/、\）
+    /// 校验 fileName 非空、非隐藏文件（拒绝前导 `.`）、不含控制字符/换行与路径穿越字符（..、/、\）
     /// - Parameter fileName: 待校验的文件名
-    /// - Returns: 校验通过返回 true，为空或含路径穿越返回 false
+    /// - Returns: 校验通过返回 true，为空、隐藏文件或含非法字符返回 false
     internal func isFileNameSafe(_ fileName: String) -> Bool {
+        let disallowed = CharacterSet.controlCharacters.union(.newlines)
+        guard fileName.rangeOfCharacter(from: disallowed) == nil else { return false }
         let trimmed = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
-              trimmed != SystemConstants.Character.dot,
-              !trimmed.unicodeScalars.contains(UnicodeScalar(0)) else { return false }
+              !trimmed.hasPrefix(SystemConstants.Character.dot) else { return false }
         return !trimmed.contains(PluginConstants.FileNameSecurity.pathTraversalMarker)
             && !trimmed.contains(PluginConstants.FileNameSecurity.pathSeparator)
             && !trimmed.contains(PluginConstants.FileNameSecurity.backslashSeparator)
@@ -144,7 +145,9 @@ final class PluginLoader {
         }
 
         do {
-            let files = try fileManager.contentsOfDirectory(at: pluginsDirectory, includingPropertiesForKeys: nil)
+            let files = try fileManager
+                .contentsOfDirectory(at: pluginsDirectory, includingPropertiesForKeys: nil)
+                .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
 
             for file in files {
                 // 🛡️ 检查是否为物理子目录以支持明文文件夹形式的插件
@@ -201,6 +204,10 @@ final class PluginLoader {
         for locale in requiredLocales {
             guard let filename = readmeMap[locale] else {
                 Logger.shared.warning("[PluginRegistry] \(manifest.id): readmeFiles 缺少 \(locale) 语言")
+                continue
+            }
+            guard isFileNameSafe(filename) else {
+                Logger.shared.warning("[PluginRegistry] \(manifest.id): \(locale) README 文件名 (\(filename)) 含非法字符，已跳过")
                 continue
             }
             let fileURL = extractedDir.appendingPathComponent(filename)

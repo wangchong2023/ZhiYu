@@ -250,6 +250,30 @@ final class PluginMarketServiceTests: XCTestCase {
         XCTAssertTrue(downloadURL.hasSuffix("/test"))
     }
 
+    // MARK: - 缺陷 #374 回归：sanitizeMarketPlugins 过滤非法路径 ID 并按 ID 保序去重
+
+    func testSanitizeMarketPlugins_filtersUnsafeIDsAndDeduplicates() {
+        let base = URL(string: "https://example.com/plugins")!
+        let makeEntry: (String) -> MarketPlugin = { id in
+            MarketPlugin(
+                from: CommunityPluginEntry(
+                    id: id, name: id, author: "A", description: "D", repo: "r/r",
+                    version: nil, icon: nil, names: nil, descriptions: nil, category: nil
+                ),
+                downloadBase: base
+            )
+        }
+        let input = [
+            makeEntry("valid-a"),
+            makeEntry("../evil"),
+            makeEntry("valid-a"),
+            makeEntry("dir/sub"),
+            makeEntry("valid-b")
+        ]
+        let sanitized = PluginMarketService.sanitizeMarketPlugins(input)
+        XCTAssertEqual(sanitized.map(\.id), ["valid-a", "valid-b"], "应过滤路径穿越 ID 并按 ID 保序去重")
+    }
+
     func testEmptyCommunityPluginsList() async throws {
         PluginMarketMockURLProtocol.requestHandler = { request in
             // swiftlint:disable:next force_unwrapping

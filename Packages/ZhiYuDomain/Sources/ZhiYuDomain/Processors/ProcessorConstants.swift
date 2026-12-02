@@ -330,10 +330,10 @@ public enum ProcessorConstants {
         public static let quizOptionStrip: String = "^[*\\-]\\s*"
         /// 匹配 Quiz Answer 行（Answer: 后跟字母/数字）
         public static let quizAnswer: String = #"Answer:\s*([A-Da-d1-4])"#
-        /// 匹配 Mermaid 标准节点 NodeID[Label]
-        public static let mermaidNodeStandard: String = #"([A-Za-z0-9_\-]+)\[([^"\]]+)\]"#
-        /// 匹配 Mermaid 嵌套方括号节点 NodeID[Label[...]]
-        public static let mermaidNodeNested: String = #"([A-Za-z0-9_\-]+)\[([^"\]]*\[[^\]]*\][^"\]]*)\]"#
+        /// 匹配 Mermaid 标准节点 NodeID[Label]（使用占有量词 ++ 避免长纯字母行 ReDoS 平方回溯）
+        public static let mermaidNodeStandard: String = #"([A-Za-z0-9_\-]++)\[([^"\]]+)\]"#
+        /// 匹配 Mermaid 嵌套方括号节点 NodeID[Label[...]]（使用占有量词 ++ 避免长纯字母行 ReDoS 平方回溯）
+        public static let mermaidNodeNested: String = #"([A-Za-z0-9_\-]++)\[([^"\]]*\[[^\]]*\][^"\]]*)\]"#
         /// Mermaid 节点替换模板（NodeID["Label"]）
         public static let mermaidNodeTemplate: String = #"$1["$3"]"#
         /// 匹配 Mermaid 节点尾部连字符

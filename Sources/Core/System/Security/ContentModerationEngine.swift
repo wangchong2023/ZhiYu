@@ -99,6 +99,9 @@ public final class ContentModerationEngine: Sendable {
         static let nonAlternationSyntaxPattern = #"\(\?[imsxU-]+\)|\(\?:|\(|\)|\^|\$"#
         static let alternationSeparator = "|"
         static let emptyReplacement = ""
+        /// 包含以下未剥离正则元字符的片段不纳入 AC 自动机字面量匹配，交由兜底正则引擎精确处理
+        static let regexMetaCharacters = "[]*+?{}\\"
+        static let regexMetaCharacterSet = CharacterSet(charactersIn: regexMetaCharacters)
     }
 
     /// 从正则敏感词表达式中提取纯文本词表，用于构建 Aho-Corasick 自动机
@@ -111,7 +114,10 @@ public final class ContentModerationEngine: Sendable {
             )
         }
         .flatMap { $0.components(separatedBy: RegexStripConstants.alternationSeparator) }
-        .filter { !$0.isEmpty }
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { keyword in
+            !keyword.isEmpty && keyword.rangeOfCharacter(from: RegexStripConstants.regexMetaCharacterSet) == nil
+        }
     }
 
     private func matchesAny(_ sanitizedText: String, rawText: String, patterns: [String]) -> Bool {

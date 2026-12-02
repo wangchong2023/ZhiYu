@@ -152,4 +152,33 @@ final class SystemStatsCoordinatorTests: XCTestCase {
         let fresh = SystemStatsCoordinator()
         XCTAssertEqual(fresh.totalStorage, 0)
     }
+
+    // MARK: - 防重入与取消状态复位回归 (#324)
+
+    /// 已处于清理中时重入 cleanupData 应立即早退，不覆盖清理状态
+    func testCleanupData_reentrantCallIsGuarded() async {
+        coordinator.isCleaning = true
+        coordinator.cleanedCount = nil
+
+        await coordinator.cleanupData()
+
+        XCTAssertTrue(coordinator.isCleaning, "重入被拦截时不应提前复位正在进行的 isCleaning 状态")
+        XCTAssertNil(coordinator.cleanedCount, "重入被拦截时不应改写 cleanedCount")
+
+        coordinator.isCleaning = false
+        await coordinator.cleanupData()
+        XCTAssertFalse(coordinator.isCleaning, "正常清理结束后 isCleaning 应通过 defer 复位为 false")
+    }
+
+    /// 已取消的任务调用 loadStats 应通过 defer 复位 isLoading 为 false
+    func testLoadStats_cancelledTaskResetsIsLoading() async throws {
+        let statsCoordinator = try XCTUnwrap(coordinator)
+        let task = Task { @MainActor in
+            await statsCoordinator.loadStats()
+        }
+        task.cancel()
+        await task.value
+
+        XCTAssertFalse(statsCoordinator.isLoading, "取消退出后 isLoading 必须安全复位为 false")
+    }
 }

@@ -211,4 +211,40 @@ final class DynamicCompliancePatchTests: XCTestCase {
         // 缺少头标记时清理结果可能仍包含 END 标记，导致 Base64 解码失败
         XCTAssertFalse(result, "缺少头标记的 PEM 应验签失败")
     }
+
+    // MARK: - 缺陷 #346 回归：Delta Patch 深合并保留存量分类与离线底线词库，剔除空白与非法正则
+
+    func testUpdateRemoteComplianceConfig_deepMergesCategoriesAndPreservesFallbackBaseline() {
+        manager.resetStateForTesting()
+        defer { manager.resetStateForTesting() }
+
+        manager.updateRemoteComplianceConfig(
+            patternOverrides: [.politicalReactionary: ["remote_pol_1"]]
+        )
+        // 第二次仅下发 adultNSFW 增量 Patch，不得抹除已有的 politicalReactionary 规则
+        manager.updateRemoteComplianceConfig(
+            patternOverrides: [.adultNSFW: ["remote_nsfw_1", "   ", "[invalid_regex"]]
+        )
+
+        let polPatterns = manager.getPatterns(for: .politicalReactionary, fallback: ["offline_pol_base"])
+        XCTAssertEqual(polPatterns, ["offline_pol_base", "remote_pol_1"], "增量 Patch 必须保留其他分类存量配置且与离线底线词库合并")
+
+        let nsfwPatterns = manager.getPatterns(for: .adultNSFW, fallback: ["offline_nsfw_base"])
+        XCTAssertEqual(nsfwPatterns, ["offline_nsfw_base", "remote_nsfw_1"], "空白串与非法正则必须被剔除，离线底线词库永不失效")
+    }
+
+    func testUpdateRemoteComplianceConfig_whitespaceTextOverrideIgnoredAndFallsBackToL10n() {
+        manager.resetStateForTesting()
+        defer { manager.resetStateForTesting() }
+
+        manager.updateRemoteComplianceConfig(
+            textOverrides: [
+                "zh-Hans": [ComplianceCategory.violenceTerrorism.rawValue: "   \n\t  "],
+                "en": [ComplianceCategory.violenceTerrorism.rawValue: "   "]
+            ]
+        )
+
+        let message = manager.getComplianceMessage(for: .violenceTerrorism)
+        XCTAssertEqual(message, L10n.Security.compliancePolicyViolation, "纯空白远程文案覆盖必须被忽略并回退至 L10n 默认合规告示")
+    }
 }

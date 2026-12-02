@@ -246,6 +246,12 @@ public final class KnowledgeStore {
         await refresh()
     }
 
+    /// 保存页面并向调用方报告失败，供需要确认落盘的操作使用。
+    public func updatePageChecked(_ page: KnowledgePage) async throws {
+        try await pageManager.updatePage(page, currentPages: pages)
+        await refresh()
+    }
+
     /// 保存页面
     public func savePage(_ page: KnowledgePage) async {
         try? await pageManager.savePage(page, currentPages: pages)

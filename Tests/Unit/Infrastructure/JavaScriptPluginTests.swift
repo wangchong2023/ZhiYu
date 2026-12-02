@@ -139,6 +139,49 @@ final class JavaScriptPluginTests: XCTestCase {
             "常规大小载荷必须安全存储放行"
         )
     }
+
+    // MARK: - 缺陷 #350 回归：JS 返回 undefined/null 保持原文档不变，且响应大小按 UTF-8 字节数校验
+
+    func testPreProcess_returningUndefinedOrNull_preservesOriginalContent() throws {
+        let manifest = PluginManifest(
+            id: "com.zhiyu.plugin.js.undefined",
+            version: "1.0.0",
+            author: "Tester",
+            permissions: ["writeContent"],
+            names: ["en": "Undefined Guard"],
+            descriptions: ["en": "Test"]
+        )
+
+        let undefinedScript = "function preProcess(content) { /* no return => undefined */ }"
+        let undefinedPlugin = try XCTUnwrap(JavaScriptPlugin(script: undefinedScript, manifest: manifest))
+        XCTAssertEqual(try undefinedPlugin.preProcess(content: "原始笔记内容"), "原始笔记内容", "JS 返回 undefined 时不得将原文档覆写为 \"undefined\"")
+
+        let nullScript = "function preProcess(content) { return null; }"
+        let nullPlugin = try XCTUnwrap(JavaScriptPlugin(script: nullScript, manifest: manifest))
+        XCTAssertEqual(try nullPlugin.preProcess(content: "原始笔记内容"), "原始笔记内容", "JS 返回 null 时不得将原文档覆写为 \"null\"")
+    }
+
+    func testPreProcess_multibyteOutputExceedingUtf8ByteLimit_throwsPayloadTooLarge() throws {
+        let manifest = PluginManifest(
+            id: "com.zhiyu.plugin.js.utf8limit",
+            version: "1.0.0",
+            author: "Tester",
+            permissions: ["writeContent"],
+            names: ["en": "UTF8 Limit"],
+            descriptions: ["en": "Test"]
+        )
+        // 每个中文字符占 3 UTF-8 字节：字符数 < maxResponseSizeBytes 但字节数 > maxResponseSizeBytes
+        let charCount = (PluginConstants.Sandbox.maxResponseSizeBytes / 2) + 10
+        let script = "function preProcess(content) { return '汉'.repeat(\(charCount)); }"
+        let plugin = try XCTUnwrap(JavaScriptPlugin(script: script, manifest: manifest))
+
+        XCTAssertThrowsError(try plugin.preProcess(content: "in")) { error in
+            guard case PluginSandboxError.payloadTooLarge = error else {
+                XCTFail("多字节 UTF-8 超限应抛出 payloadTooLarge，实际为: \(error)")
+                return
+            }
+        }
+    }
 }
 
 #endif

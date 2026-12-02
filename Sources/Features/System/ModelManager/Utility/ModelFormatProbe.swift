@@ -57,6 +57,13 @@ public final class ModelFormatProbe: Sendable {
         }
     }
 
+    private enum ProbeSignatures {
+        /// 探测全零空洞/截断文件的头部采样字节数
+        static let headerSampleBytes = 16
+        /// 常见 CDN 错误页前缀（HTML/XML），命中则拦截防止误判为合法权重文件
+        static let invalidTextPrefixes = ["<html", "<!doc", "<?xml"]
+    }
+
     /// 嗅探单文件模型的前导魔数字节（GGUF / Generic Binary）
     private func inspectFileHeader(at fileURL: URL, fileSize: Int64) -> ModelProbeResult {
         guard let fileHandle = try? FileHandle(forReadingFrom: fileURL) else {
@@ -64,18 +71,29 @@ public final class ModelFormatProbe: Sendable {
         }
         defer { try? fileHandle.close() }
 
-        // 读取前导魔数字节
+        // 读取前导魔数字节与采样头部
         let magicLength = FeatureConstants.ModelSpecConstants.magicHeaderByteLength
-        let headerData = (try? fileHandle.read(upToCount: magicLength)) ?? Data()
-        guard headerData.count >= magicLength else {
+        let sampleLength = max(magicLength, ProbeSignatures.headerSampleBytes)
+        let sampleData = (try? fileHandle.read(upToCount: sampleLength)) ?? Data()
+        guard sampleData.count >= magicLength else {
             return .corrupted(reason: FeatureConstants.ModelProbeConstants.reasonHeaderTruncated)
         }
 
-        let magicBytes = Array(headerData)
+        let magicBytes = Array(sampleData.prefix(magicLength))
         let expectedGGUF = FeatureConstants.ModelSpecConstants.ggufMagicHeaderBytes
 
         if magicBytes == expectedGGUF {
             return .valid(format: FeatureConstants.ModelSpecConstants.ggufFormatName)
+        }
+
+        // 拦截全零空洞文件与 HTML/XML 错误响应页，防止伪装为通用二进制权重加载崩溃
+        let isAllZeroHeader = sampleData.allSatisfy { $0 == 0 }
+        let lowerPrefix = (String(data: sampleData, encoding: .utf8) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let isTextErrorPage = ProbeSignatures.invalidTextPrefixes.contains { lowerPrefix.hasPrefix($0) }
+        guard !isAllZeroHeader, !isTextErrorPage else {
+            return .corrupted(reason: FeatureConstants.ModelProbeConstants.reasonUnknownHeader)
         }
 
         // 针对非 GGUF 的通用二进制权重包（如纯张量 bin），要求满足最小安全阈值

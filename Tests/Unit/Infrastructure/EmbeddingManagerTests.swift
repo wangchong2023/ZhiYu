@@ -184,4 +184,50 @@ final class EmbeddingManagerTests: XCTestCase {
         XCTAssertEqual(dbChunks.count, 2)
         XCTAssertNotNil(dbChunks.first?.embedding, "分块向量数据应被就地计算并持久化")
     }
+
+    // MARK: - 幽灵分块清理与取消保护回归 (#321)
+
+    /// 传入空分块数组时应同步清理数据库旧分块，重载后不得幽灵复活
+    func testIndexChunks_emptyChunksClearsPersistedChunksPreventingGhostRevival() async throws {
+        let pageID = UUID()
+        let chunk = PageChunk(
+            id: "ghost-chunk-1",
+            pageID: pageID,
+            content: "清空前残留的旧分块内容",
+            anchorPath: "Section",
+            index: 0
+        )
+
+        await manager.indexChunks(pageID: pageID, chunks: [chunk])
+        let persistedBefore = try await mockRepository.fetchAllChunksWithEmbeddings()
+        XCTAssertEqual(persistedBefore.count, 1)
+
+        // 清空该页分块
+        await manager.indexChunks(pageID: pageID, chunks: [])
+
+        let persistedAfter = try await mockRepository.fetchAllChunksWithEmbeddings()
+        XCTAssertTrue(persistedAfter.isEmpty, "空分块索引必须同步清除持久化旧分块")
+
+        // 模拟重启/切库重载，验证旧分块不会复活
+        await manager.clearCacheAndReload()
+        let hits = await manager.multiQuerySearch(query: "清空前残留的旧分块内容", topK: 5)
+        XCTAssertTrue(hits.isEmpty, "重载后不应检出已清空的幽灵分块")
+    }
+
+    /// 已取消的任务触发 syncEmbeddings 时应立即中止，不写入缓存与数据库
+    func testSyncEmbeddings_cancelledTaskStopsBeforeWritingEmbeddings() async throws {
+        let page = KnowledgePage(title: "取消同步页面", content: "不应写入向量库")
+        let embeddingManager = try XCTUnwrap(manager)
+
+        let task = Task {
+            await embeddingManager.syncEmbeddings(pages: [page])
+        }
+        task.cancel()
+        await task.value
+
+        let cached = await embeddingManager.getAllEmbeddings()
+        let persisted = try await mockRepository.fetchAllEmbeddings()
+        XCTAssertNil(cached[page.id], "已取消的同步任务不应写入内存缓存")
+        XCTAssertNil(persisted[page.id], "已取消的同步任务不应持久化至向量仓库")
+    }
 }

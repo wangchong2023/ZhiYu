@@ -162,6 +162,72 @@ final class SchemaServiceTests: XCTestCase {
         let conceptSchema = SchemaService.shared.schema(for: .concept)
         XCTAssertNotEqual(entitySchema?.requiredFields, conceptSchema?.requiredFields)
     }
+
+    /// 缺陷 #333 回归：运行期切换语言后 Schema 应动态跟随当前 L10n，不滞留冷启动旧语言
+    func testSchemaReflectsLiveLocalizationAfterLanguageChange() throws {
+        let originalMode = Localized.languageMode
+        defer { Localized.languageMode = originalMode }
+
+        Localized.languageMode = .english
+        let englishSchema = try XCTUnwrap(SchemaService.shared.schema(for: .entity))
+        XCTAssertEqual(englishSchema.requiredFields, [
+            L10n.Schema.entity.field.definition,
+            L10n.Schema.entity.field.attributes,
+            L10n.Schema.entity.field.relations
+        ])
+
+        Localized.languageMode = .chinese
+        let chineseSchema = try XCTUnwrap(SchemaService.shared.schema(for: .entity))
+        XCTAssertEqual(chineseSchema.requiredFields, [
+            L10n.Schema.entity.field.definition,
+            L10n.Schema.entity.field.attributes,
+            L10n.Schema.entity.field.relations
+        ])
+        XCTAssertNotEqual(englishSchema.template, chineseSchema.template, "切换语言后 Schema 模板必须实时刷新")
+    }
+
+    /// 缺陷 #332 回归：DocumentExtractionService 支持非 UTF-8 编码降级与取消传播
+    func testDocumentExtractionService_decodesUTF16AndGB18030AndRespectsCancellation() async throws {
+        let service = DocumentExtractionService()
+        let tempDir = FileManager.default.temporaryDirectory
+
+        // 1. UTF-16 编码降级读取
+        let utf16URL = tempDir.appendingPathComponent("utf16-\(UUID().uuidString).txt")
+        let utf16Content = "智宇 UTF-16 笔记内容"
+        let utf16Data = try XCTUnwrap(utf16Content.data(using: .utf16))
+        try utf16Data.write(to: utf16URL)
+        defer { try? FileManager.default.removeItem(at: utf16URL) }
+
+        let extractedUTF16 = try await service.extractText(from: utf16URL)
+        XCTAssertEqual(extractedUTF16, utf16Content, "应自动探测并解码 UTF-16 纯文本")
+
+        // 2. GB18030 编码降级读取
+        let gbURL = tempDir.appendingPathComponent("gb18030-\(UUID().uuidString).txt")
+        let gbEncoding = String.Encoding(
+            rawValue: CFStringConvertEncodingToNSStringEncoding(
+                CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)
+            )
+        )
+        let gbContent = "中文 GB18030 编码测试"
+        let gbData = try XCTUnwrap(gbContent.data(using: gbEncoding))
+        try gbData.write(to: gbURL)
+        defer { try? FileManager.default.removeItem(at: gbURL) }
+
+        let extractedGB = try await service.extractText(from: gbURL)
+        XCTAssertEqual(extractedGB, gbContent, "非 UTF-8 中文文本应降级至 GB18030 正确提取")
+
+        // 3. 协作取消传播
+        let task = Task {
+            try await service.extractText(from: utf16URL)
+        }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("已取消的提取任务应抛出 CancellationError")
+        } catch is CancellationError {
+            // 预期抛出 CancellationError
+        }
+    }
 }
 
 // MARK: - LLMChatService 测试
@@ -234,6 +300,22 @@ final class LLMChatServiceTests: XCTestCase {
                 XCTFail("错误类型不匹配: \(error)")
             }
         }
+    }
+
+    /// 缺陷 #342 回归：buildChatMessages 必须过滤历史中的纯空白消息防止触发严格网关 HTTP 400
+    func testBuildChatMessagesFiltersBlankHistoryEntries() {
+        let client = MockLLMClient(response: [:])
+        let service = LLMChatService(client: client, model: "test-model")
+        let history: [ChatMessageDTO] = [
+            ChatMessageDTO(role: .user, content: "有效提问"),
+            ChatMessageDTO(role: .assistant, content: "   \n\t "),
+            ChatMessageDTO(role: .user, content: ""),
+            ChatMessageDTO(role: .assistant, content: "有效回答")
+        ]
+
+        let messages = service.buildChatMessages(systemPrompt: "sys", query: "当前问题", history: history)
+        // 1 system + 2 有效历史 + 1 当前 query = 4 条
+        XCTAssertEqual(messages.count, 4, "纯空白历史消息必须被过滤，不得污染请求体")
     }
 
     /// chat 带历史记录应正确执行

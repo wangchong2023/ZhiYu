@@ -41,8 +41,12 @@ struct ApplicationStorageLocation: Sendable {
         return base.appendingPathComponent(bundleIdentifier, isDirectory: true)
     }
 
+    private enum SandboxPathConstants {
+        static let containerPathSegment = "/Containers/"
+    }
+
     /// 通过主目录是否位于系统容器路径判断当前进程是否运行在 App Sandbox 中。
     private static var isSandboxed: Bool {
-        NSHomeDirectory().contains("/Containers/")
+        NSHomeDirectory().contains(SandboxPathConstants.containerPathSegment)
     }
 }

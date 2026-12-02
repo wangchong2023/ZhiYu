@@ -38,23 +38,16 @@ enum LLMUtils {
         return (try? JSONDecoder().decode([RefactorSuggestion].self, from: data)) ?? []
     }
 
-    /// 从 LLM 标准响应字典中提取内容文本
-    /// 从 OpenAI 兼容 API 响应中提取文本内容。
-    /// 兼容标准模型 (message.content) 和推理模型如 DeepSeek v4 Pro (message.reasoning_content)。
+    /// 从 OpenAI 兼容响应中提取最终答案，推理过程不能作为业务结果。
     static func extractContent(from response: [String: Any]) -> String? {
         guard let choices = response["choices"] as? [[String: Any]],
               let firstChoice = choices.first,
               let message = firstChoice["message"] as? [String: Any] else {
             return nil
         }
-        // 优先非空 content；当推理模型返回空 content("") 时回退至 reasoning_content
-        if let content = message["content"] as? String, !content.isEmpty {
-            return content
-        }
-        if let reasoning = message["reasoning_content"] as? String, !reasoning.isEmpty {
-            return reasoning
-        }
-        return (message["content"] as? String) ?? (message["reasoning_content"] as? String)
+        guard let content = message["content"] as? String,
+              !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return content
     }
 
     /// 剥离 Markdown 代码块标记（如 ```json / ```JSON 等）并修剪空白。

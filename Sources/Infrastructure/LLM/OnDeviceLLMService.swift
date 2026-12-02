@@ -217,9 +217,10 @@ public final class OnDeviceLLMService: OnDeviceLLMServiceProtocol {
 
         switch model.type {
         case .system:
-            // 针对 iOS 18.2+ 硬件加载 Foundation Models 框架
+            // 针对 iOS 18.2+ 硬件加载 Foundation Models 框架；先清理旧后端状态防止串扰
             if #available(iOS 18.2, *) {
-                // 此处挂接 Apple 系统级大模型客户端
+                isLiteRTLoaded = false
+                currentModel = nil
                 isModelLoaded = true
                 loadedModelName = model.name
             } else {
@@ -235,9 +236,11 @@ public final class OnDeviceLLMService: OnDeviceLLMServiceProtocol {
             let compiledURL: URL
             let ext = url.pathExtension.lowercased()
             if ext == SystemConstants.FileExtension.mlmodelC {
+                isLiteRTLoaded = false
                 compiledURL = url
             } else if ext == Config.liteRTExtension || ext == Config.taskExtension {
                 // Google LiteRT-LM 原生 .litertlm / .task 权重：真实加载 C++/Metal 推理引擎
+                currentModel = nil
                 try await liteRTBackend.loadModel(at: url, accelerator: preferredAccelerator)
                 isLiteRTLoaded = true
                 isModelLoaded = true
@@ -248,12 +251,14 @@ public final class OnDeviceLLMService: OnDeviceLLMServiceProtocol {
             } else if ext == SystemConstants.FileExtension.bin || ext == SystemConstants.FileExtension.gguf {
                 // 存量 .bin / .gguf 权重兼容分支
                 isLiteRTLoaded = false
+                currentModel = nil
                 isModelLoaded = true
                 loadedModelName = model.name
                 generationProgress = 1.0
                 keyStore?.set(selectedModelID, forKey: configKey)
                 return
             } else {
+                isLiteRTLoaded = false
                 compiledURL = try await compiler.compileModel(at: url)
             }
 
@@ -272,6 +277,15 @@ public final class OnDeviceLLMService: OnDeviceLLMServiceProtocol {
         keyStore?.set(selectedModelID, forKey: configKey)
     }
 
+    /// 安全计算端侧推理速率（tokens/s），对零/负/非有限耗时施加下限保护防止除零产出 Infinity 或 NaN
+    nonisolated internal static func safeInferenceSpeed(tokenCount: Int, elapsed: TimeInterval) -> Double {
+        guard tokenCount > 0 else { return 0 }
+        let safeElapsed = (elapsed.isFinite && elapsed >= Config.minElapsedSeconds)
+            ? elapsed
+            : Config.minElapsedSeconds
+        return Double(tokenCount) / safeElapsed
+    }
+
     // MARK: - 文本生成核心方法
     /// 执行端侧大模型文本生成推理
     /// - Parameters:
@@ -279,13 +293,20 @@ public final class OnDeviceLLMService: OnDeviceLLMServiceProtocol {
     ///   - maxTokens: 允许的最大 token 生成长度上限
     /// - Returns: 模型输出文本
     public func generate(prompt: String, maxTokens: Int = Config.defaultMaxTokens) async throws -> String {
+        try Task.checkCancellation()
         guard isModelLoaded else {
             throw OnDeviceError.modelNotLoaded
         }
 
+        generationTask?.cancel()
+        generationTask = nil
         isGenerating = true
         generatedText = ""
         generationProgress = 0
+        defer {
+            isGenerating = false
+            generationTask = nil
+        }
 
         let startTime = Date()
 
@@ -301,59 +322,54 @@ public final class OnDeviceLLMService: OnDeviceLLMServiceProtocol {
 
         // 3. 核心 Core ML 推理预测过程
         if currentModel is MLModel {
-            // 动态从 InferenceParametersStore 中读取当前模型对应的调节参数
-            let modelId = selectedModelID.replacingOccurrences(of: LLMConstants.ModelIDPrefix.downloaded, with: "")
-                .replacingOccurrences(of: LLMConstants.ModelIDPrefix.bundled, with: "")
-            
-            let finalTemperature: Double
-            let finalMaxTokens: Int
-            if let config = InferenceParametersStore.shared.loadParameters(for: modelId) {
-                finalTemperature = config.temperature
-                finalMaxTokens = config.maxTokens
-            } else {
-                finalTemperature = Config.generationTemperature
-                finalMaxTokens = maxTokens
-            }
-
-            let inputFeatures: [String: Any] = [
-                "prompt": prompt,
-                "max_tokens": finalMaxTokens,
-                "temperature": finalTemperature
-            ]
-
-            do {
-                let provider = try MLDictionaryFeatureProvider(dictionary: inputFeatures)
-                let modelToPredict = self.currentModel as? MLModel
-
-                generationTask = Task.detached(priority: .userInitiated) {
-                    guard let model = modelToPredict else { throw LLMError.apiError("Model not loaded") }
-                    let prediction = try model.prediction(from: provider)
-                    return prediction.featureValue(for: LLMConstants.MLFeature.generatedText)?.stringValue
-                }
-
-                let generatedTextResult = try await generationTask?.value
-                generationTask = nil
-
-                if let generated = generatedTextResult {
-                    let elapsed = Date().timeIntervalSince(startTime)
-                    // 按字符数估算 token（约 4 字符/Token），与 AIAnalyticsService 估算方式一致，
-                    // 避免空格分割对中文/日文等无空格分隔语言的严重低估
-                    let tokenCount = max(1, generated.count / PromptConstants.TokenLimits.charactersPerToken)
-                    inferenceSpeed = Double(tokenCount) / elapsed
-
-                    generatedText = generated
-                    generationProgress = 1.0
-                    isGenerating = false
-                    return generated
-                }
-            } catch {
-                isGenerating = false
-                throw OnDeviceError.inferenceFailed(error.localizedDescription)
-            }
+            return try await generateWithCoreML(prompt: prompt, maxTokens: maxTokens, startTime: startTime)
         }
 
-        isGenerating = false
         throw OnDeviceError.emptyResponse
+    }
+
+    /// 执行 Core ML 本地模型推理（保护耗时除零、显式传播 CancellationError）
+    private func generateWithCoreML(prompt: String, maxTokens: Int, startTime: Date) async throws -> String {
+        let modelId = selectedModelID.replacingOccurrences(of: LLMConstants.ModelIDPrefix.downloaded, with: "")
+            .replacingOccurrences(of: LLMConstants.ModelIDPrefix.bundled, with: "")
+        let config = InferenceParametersStore.shared.loadParameters(for: modelId)
+        let inputFeatures: [String: Any] = [
+            "prompt": prompt,
+            "max_tokens": config?.maxTokens ?? maxTokens,
+            "temperature": config?.temperature ?? Config.generationTemperature
+        ]
+
+        do {
+            let provider = try MLDictionaryFeatureProvider(dictionary: inputFeatures)
+            let modelToPredict = self.currentModel as? MLModel
+
+            let task = Task.detached(priority: .userInitiated) {
+                try Task.checkCancellation()
+                guard let model = modelToPredict else { throw LLMError.apiError("Model not loaded") }
+                let prediction = try model.prediction(from: provider)
+                return prediction.featureValue(for: LLMConstants.MLFeature.generatedText)?.stringValue
+            }
+            generationTask = task
+
+            let generatedTextResult = try await task.value
+            if let generated = generatedTextResult {
+                let tokenCount = max(1, generated.count / PromptConstants.TokenLimits.charactersPerToken)
+                inferenceSpeed = Self.safeInferenceSpeed(
+                    tokenCount: tokenCount,
+                    elapsed: Date().timeIntervalSince(startTime)
+                )
+                generatedText = generated
+                generationProgress = 1.0
+                return generated
+            }
+            throw OnDeviceError.emptyResponse
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as OnDeviceError {
+            throw error
+        } catch {
+            throw OnDeviceError.inferenceFailed(error.localizedDescription)
+        }
     }
 
     /// 当选中系统内置 Apple Intelligence 模型时，使用 Apple FoundationModels 执行真实离线推理

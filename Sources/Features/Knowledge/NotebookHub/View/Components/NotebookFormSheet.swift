@@ -56,7 +56,7 @@ struct NotebookFormSheet: View {
     private let iconOptions = DesignTokens.Icons.Notebook.options
     
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(title: title) {
             ZStack {
                 themeManager.pageBackground()
                     .ignoresSafeArea()
@@ -102,6 +102,7 @@ struct NotebookFormSheet: View {
                                                     Circle()
                                                         .strokeBorder(icon == item ? Color.appAccent : Color.clear, lineWidth: DesignTokens.SystemStroke.selected)
                                                 )
+                                                Text(item)
                                             }
                                         }
                                     }
@@ -134,24 +135,24 @@ struct NotebookFormSheet: View {
                     }
                 }
             }
-            .navigationTitle(title)
-            .appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.Common.cancel) {
-                        dismiss()
-                    }
+        } headerActions: {
+            PanelCloseButton()
+                .accessibilityLabel(L10n.Common.close)
+                .keyboardShortcut(.cancelAction)
+        } footer: {
+            HStack(spacing: DesignTokens.Spacing.small) {
+                Spacer()
+                Button(L10n.Common.cancel) { dismiss() }
+                Button(submitLabel) {
+                    onSubmit()
+                    dismiss()
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(submitLabel) {
-                        onSubmit()
-                        dismiss()
-                    }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                    // MARK: [UI 测试自愈] 注入唯一的可测试性定位标识符，以精准点击提交表单按钮完成自愈笔记本的物理创建
-                    .accessibilityIdentifier("notebook_submit_button")
-                }
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("notebook_submit_button")
             }
+            .padding(DesignTokens.Spacing.standardPadding)
         }
     }
 

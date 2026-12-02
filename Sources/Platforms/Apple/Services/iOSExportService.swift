@@ -30,6 +30,16 @@ private enum JSTemplateEscape {
     static let defaultExportFileName: String = "export"
     static let unsafeFileNameTokens: [String] = ["..", "/", "\\", ":", "\"", "'", "\n", "\r"]
     static let replacementUnderscore: String = "_"
+    static let leadingDotCharacter: Character = "."
+    static let exportSlotRetryDelayMs: Int = 500
+    static let headingPrefixChar: Character = "#"
+    static let slideDelimiterPrefix: String = "## "
+    static let dashBulletPrefix: String = "- "
+    static let asteriskBulletPrefix: String = "* "
+    static let bulletPrefixLength: Int = 2
+    static let crlfSequence: String = "\r\n"
+    static let crSequence: String = "\r"
+    static let lfSequence: String = "\n"
     static let sanitizeContentDOMScript: String = """
     const sanitizeNode = (rootNode) => {
         if (!rootNode) return;
@@ -59,7 +69,7 @@ private enum JSTemplateEscape {
 @MainActor
 final class iOSExportService: NSObject, ExportServiceProtocol {
     private var webView: WKWebView?
-    private var isExporting = false
+    internal var isExporting = false
     
     override init() {
         super.init()
@@ -116,10 +126,12 @@ final class iOSExportService: NSObject, ExportServiceProtocol {
         return "// JS Library \(name) not found in Bundle"
     }
 
-    /// 等待导出引擎空闲槽位（单次 500ms 等待 + 复检，仍忙则抛 systemBusy）
-    private func waitForExportSlot() async throws {
+    /// 等待导出引擎空闲槽位（支持结构化并发取消传播；单次等待后复检，仍忙则抛 systemBusy）
+    internal func waitForExportSlot() async throws {
+        try Task.checkCancellation()
         if isExporting {
-            try? await Task.sleep(for: .milliseconds(500))
+            try await Task.sleep(for: .milliseconds(JSTemplateEscape.exportSlotRetryDelayMs))
+            try Task.checkCancellation()
             if isExporting { throw ExportError.systemBusy }
         }
     }
@@ -134,32 +146,57 @@ final class iOSExportService: NSObject, ExportServiceProtocol {
             .replacingOccurrences(of: JSTemplateEscape.scriptCloseTag, with: JSTemplateEscape.escapedScriptCloseTag, options: .caseInsensitive)
     }
 
-    /// 清洗导出文件名：移除路径穿越字符、斜杠、引号、空字节与换行，单点 "." 或空串回退至默认名
+    /// 转义内联 JSON 文本中的 JS 行/段分隔符与闭合 script 标签，防止脚本语法断裂或标签逃逸
+    internal static func escapeJSONForInlineJS(_ json: String) -> String {
+        json.replacingOccurrences(of: JSTemplateEscape.lineSeparator, with: JSTemplateEscape.escapedLineSeparator)
+            .replacingOccurrences(of: JSTemplateEscape.paragraphSeparator, with: JSTemplateEscape.escapedParagraphSeparator)
+            .replacingOccurrences(of: JSTemplateEscape.scriptCloseTag, with: JSTemplateEscape.escapedScriptCloseTag, options: .caseInsensitive)
+    }
+
+    /// 清洗导出文件名：移除路径穿越字符、斜杠、引号、控制字符/空字节、换行与前导点，异常或空串回退至默认名
     internal static func sanitizedExportFileName(_ raw: String) -> String {
-        let withoutNull = String(raw.unicodeScalars.filter { $0 != UnicodeScalar(0) })
-        let cleaned = JSTemplateEscape.unsafeFileNameTokens.reduce(withoutNull.trimmingCharacters(in: .whitespacesAndNewlines)) { partial, token in
+        let withoutControlChars = String(raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
+        let withoutLeadingDots = String(
+            withoutControlChars
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .drop(while: { $0 == JSTemplateEscape.leadingDotCharacter })
+        )
+        let replaced = JSTemplateEscape.unsafeFileNameTokens.reduce(withoutLeadingDots) { partial, token in
             partial.replacingOccurrences(of: token, with: JSTemplateEscape.replacementUnderscore)
         }
-        guard !cleaned.isEmpty, cleaned != PlatformConstants.PDFSecurity.currentDirectoryMarker else {
+        let cleaned = String(replaced.drop(while: { $0 == JSTemplateEscape.leadingDotCharacter }))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let meaningful = cleaned.trimmingCharacters(
+            in: CharacterSet(charactersIn: JSTemplateEscape.replacementUnderscore + String(JSTemplateEscape.leadingDotCharacter))
+        )
+        guard !cleaned.isEmpty, !meaningful.isEmpty, cleaned != PlatformConstants.PDFSecurity.currentDirectoryMarker else {
             return JSTemplateEscape.defaultExportFileName
         }
         return cleaned
     }
 
-    /// 占用导出槽位并执行闭包，结束后仅清空容器内容而保留 #content / #mermaid-root DOM 节点。
+    /// 占用导出槽位并执行闭包；释放锁前同步完成 DOM 容器重置，杜绝前序清理覆盖后续请求内容
     private func withExportSlot<T: Sendable>(
+        resetDOMOnFinish: Bool = true,
         _ body: @MainActor @Sendable (WKWebView) async throws -> T
     ) async throws -> T {
         try await waitForExportSlot()
         isExporting = true
-        defer {
-            isExporting = false
-            Task { @MainActor in
-                _ = try? await webView?.evaluateJavaScript(JSTemplateEscape.resetContainersScript)
+        do {
+            guard let webView = webView else { throw ExportError.engineNotReady }
+            let result = try await body(webView)
+            if resetDOMOnFinish {
+                _ = try? await webView.evaluateJavaScript(JSTemplateEscape.resetContainersScript)
             }
+            isExporting = false
+            return result
+        } catch {
+            if resetDOMOnFinish, let webView = webView {
+                _ = try? await webView.evaluateJavaScript(JSTemplateEscape.resetContainersScript)
+            }
+            isExporting = false
+            throw error
         }
-        guard let webView = webView else { throw ExportError.engineNotReady }
-        return try await body(webView)
     }
 
     /// 导出ToPDF
@@ -264,17 +301,12 @@ final class iOSExportService: NSObject, ExportServiceProtocol {
     /// - Parameter fileName: fileName
     /// - Returns: 链接
     func exportToPPTX(markdown: String, fileName: String) async throws -> URL {
-        try await waitForExportSlot()
-        isExporting = true
-        defer { isExporting = false }
-
-        guard let webView = webView else { throw ExportError.engineNotReady }
-        
         let safeName = Self.sanitizedExportFileName(fileName)
-        let slides = parseMarkdownForSlides(markdown)
+        let slides = Self.parseMarkdownForSlides(markdown)
         let slidesJSON = try JSONEncoder().encode(slides)
-        let slidesJSString = String(data: slidesJSON, encoding: .utf8) ?? "[]"
-        
+        let slidesJSString = Self.escapeJSONForInlineJS(String(data: slidesJSON, encoding: .utf8) ?? "[]")
+
+        return try await withExportSlot(resetDOMOnFinish: false) { webView in
         let js = """
         (async () => {
             const pptx = new PptxGenJS();
@@ -309,7 +341,7 @@ final class iOSExportService: NSObject, ExportServiceProtocol {
         })();
         """
         
-        guard let base64String = try await evaluatePPTXScript(webView, js: js) as? String,
+        guard let base64String = try await self.evaluatePPTXScript(webView, js: js) as? String,
               let data = Data(base64Encoded: base64String) else {
             throw ExportError.internalError("PPTX_Failed")
         }
@@ -317,9 +349,10 @@ final class iOSExportService: NSObject, ExportServiceProtocol {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(safeName).pptx")
         try data.write(to: url)
         return url
+        }
     }
     
-    private struct SlideData: Codable {
+    internal struct SlideData: Codable, Equatable {
         let title: String
         let bullets: [String]
     }
@@ -333,21 +366,40 @@ final class iOSExportService: NSObject, ExportServiceProtocol {
         }
     }
     
-    private func parseMarkdownForSlides(_ markdown: String) -> [SlideData] {
-        var slides: [SlideData] = []
-        let parts = markdown.components(separatedBy: "\n## ")
-        for part in parts {
-            let lines = part.components(separatedBy: .newlines)
-            let title = lines.first?.replacingOccurrences(of: "# ", with: "").trimmingCharacters(in: .whitespaces) ?? ""
-            let bullets = lines.dropFirst().filter { 
-                let trimmed = $0.trimmingCharacters(in: .whitespaces)
-                return trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") 
-            }.map { 
-                $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "- ", with: "").replacingOccurrences(of: "* ", with: "") 
+    /// 按二级标题（`## `）切分幻灯片，仅剥离行首标题/列表标记而不破坏正文内的 `#`、`-`、`*`
+    internal static func parseMarkdownForSlides(_ markdown: String) -> [SlideData] {
+        let normalized = markdown
+            .replacingOccurrences(of: JSTemplateEscape.crlfSequence, with: JSTemplateEscape.lfSequence)
+            .replacingOccurrences(of: JSTemplateEscape.crSequence, with: JSTemplateEscape.lfSequence)
+        let lines = normalized.components(separatedBy: JSTemplateEscape.lfSequence)
+
+        var sections: [[String]] = []
+        var currentSection: [String] = []
+        for line in lines {
+            if line.hasPrefix(JSTemplateEscape.slideDelimiterPrefix) && !currentSection.isEmpty {
+                sections.append(currentSection)
+                currentSection = [line]
+            } else {
+                currentSection.append(line)
             }
-            slides.append(SlideData(title: title, bullets: bullets))
         }
-        return slides
+        if !currentSection.isEmpty {
+            sections.append(currentSection)
+        }
+
+        return sections.map { sectionLines in
+            let rawTitle = sectionLines.first?.trimmingCharacters(in: .whitespaces) ?? ""
+            let strippedHeading = rawTitle.drop(while: { $0 == JSTemplateEscape.headingPrefixChar })
+            let title = String(strippedHeading).trimmingCharacters(in: .whitespaces)
+            let bullets = sectionLines.dropFirst().compactMap { line -> String? in
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed.hasPrefix(JSTemplateEscape.dashBulletPrefix) || trimmed.hasPrefix(JSTemplateEscape.asteriskBulletPrefix) {
+                    return String(trimmed.dropFirst(JSTemplateEscape.bulletPrefixLength)).trimmingCharacters(in: .whitespaces)
+                }
+                return nil
+            }
+            return SlideData(title: title, bullets: bullets)
+        }
     }
 }
 

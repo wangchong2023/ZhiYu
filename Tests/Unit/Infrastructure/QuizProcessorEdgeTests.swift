@@ -378,4 +378,33 @@ final class QuizProcessorEdgeTests: XCTestCase {
             XCTAssertLessThan(first.answer, first.options.count, "答案索引必须严格位于合法选项范围内")
         }
     }
+
+    // MARK: - 缺陷 #329 回归：过滤空白选项与 Markdown 标题内 C# 保护
+
+    func testParseToQuizModel_filtersBlankOptionsFromJSONAndMarkdown() throws {
+        let json = """
+        {"quizTitle": "空白过滤测试", "questions": [{"question": "Q1", "options": ["有效A", "   ", "", "有效B"], "answer": 1}]}
+        """
+        let jsonModel = try XCTUnwrap(QuizProcessor.parseToQuizModel(json))
+        let jsonQuestion = try XCTUnwrap(jsonModel.questions.first)
+        XCTAssertEqual(jsonQuestion.options.count, 2, "JSON 中的纯空白选项必须被过滤")
+        XCTAssertTrue(jsonQuestion.options.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        XCTAssertTrue((0..<jsonQuestion.options.count).contains(jsonQuestion.answer))
+
+        let markdown = """
+        # C# 基础测验
+
+        ## 1. 下列哪项正确？
+
+        - 选项一
+        -    
+        - 选项二
+
+        Answer: A
+        """
+        let mdModel = try XCTUnwrap(QuizProcessor.parseToQuizModel(markdown))
+        XCTAssertEqual(mdModel.title, "C# 基础测验", "Markdown 标题中的 C# 不得被全局替换破坏")
+        let mdQuestion = try XCTUnwrap(mdModel.questions.first)
+        XCTAssertEqual(mdQuestion.options.count, 2, "Markdown 中的纯空白列表选项必须被过滤")
+    }
 }

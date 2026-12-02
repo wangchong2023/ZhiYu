@@ -238,4 +238,138 @@ final class CollaborationServiceTests: XCTestCase {
         XCTAssertEqual(mockDelegate.appliedUpdates.count, 1, "合法远端页面更新应被正常应用")
         XCTAssertEqual(mockDelegate.appliedUpdates.first?.title, "Updated Title")
     }
+
+    // MARK: - 缺陷 #288 回归：空白房间/用户名拦截、串行防重入与停服代际隔离
+
+    /// 验证纯空白房间名被拒绝，合法房间名自动 trim 后才启动 hosting
+    func testStartHosting_blankRoomName_isRejectedAndValidTrimmed() {
+        service.startHosting(roomName: "   \n\t  ")
+        XCTAssertFalse(service.isHosting, "纯空白房间名不得启动 hosting")
+        XCTAssertFalse(mockProvider.didCallStartHosting, "纯空白房间名不得调用底层 provider")
+
+        service.startHosting(roomName: "  Design Sync  ")
+        XCTAssertTrue(service.isHosting)
+        XCTAssertEqual(service.roomName, "Design Sync")
+        XCTAssertEqual(mockProvider.hostedRoomName, "Design Sync")
+    }
+
+    /// 验证设置纯空白用户名后回退设备名而非广播空白用户名
+    func testSetUserName_blankInput_fallsBackToDeviceName() {
+        service.setUserName("   \t  ")
+        service.startBrowsing()
+        XCTAssertFalse(mockProvider.browsedUserName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       "设置空白用户名后广播名必须回退非空设备名")
+    }
+
+    /// 验证高频同 ID 先建后更到达时由串行同步链顺序执行，避免重复 insertRemotePage
+    func testApplyRemotePage_burstInsertThenUpdate_serializesWithoutDuplicateInsert() async throws {
+        final class DelayedCollaborationDelegate: CollaborationDelegate {
+            var pages: [KnowledgePage] = []
+            var insertedPages: [KnowledgePage] = []
+            var appliedUpdates: [KnowledgePage] = []
+
+            func insertRemotePage(_ page: KnowledgePage) async {
+                try? await Task.sleep(nanoseconds: 40_000_000)
+                insertedPages.append(page)
+                pages.append(page)
+            }
+
+            func applyRemoteUpdate(_ page: KnowledgePage) async {
+                appliedUpdates.append(page)
+                if let idx = pages.firstIndex(where: { $0.id == page.id }) {
+                    pages[idx] = page
+                }
+            }
+        }
+
+        let delayedDelegate = DelayedCollaborationDelegate()
+        service.delegate = delayedDelegate
+        let pageID = UUID()
+        let baseTs = Date().timeIntervalSince1970
+
+        let createPayload: [String: Any] = [
+            "type": "pageSync",
+            "page": [
+                "id": pageID.uuidString,
+                "title": "Initial Title",
+                "content": "v1",
+                "type": PageType.concept.rawValue,
+                "tags": ["v1"],
+                "status": PageStatus.active.rawValue,
+                "updated": baseTs
+            ]
+        ]
+        let updatePayload: [String: Any] = [
+            "type": "pageSync",
+            "page": [
+                "id": pageID.uuidString,
+                "title": "Updated Title",
+                "content": "v2",
+                "type": PageType.concept.rawValue,
+                "tags": ["v2"],
+                "status": PageStatus.active.rawValue,
+                "updated": baseTs + 10
+            ]
+        ]
+
+        mockProvider.simulateDataReceived(try JSONSerialization.data(withJSONObject: createPayload), from: "peer-1")
+        mockProvider.simulateDataReceived(try JSONSerialization.data(withJSONObject: updatePayload), from: "peer-1")
+        try await Task.sleep(nanoseconds: 150_000_000)
+
+        XCTAssertEqual(delayedDelegate.insertedPages.count, 1, "同 ID 连续到达时仅应插入一次，不得重复插入")
+        XCTAssertEqual(delayedDelegate.appliedUpdates.count, 1, "第二条同 ID 更新应在插入完成后转为 applyRemoteUpdate")
+        XCTAssertEqual(delayedDelegate.pages.first?.title, "Updated Title")
+    }
+
+    /// 验证异步同步排队期间调用 stop()，过期任务被代际令牌取消，不落盘也不污染 statusMessage
+    func testApplyRemotePage_stoppedWhileQueued_dropsStaleWriteAndStatus() async throws {
+        final class SlowDelegate: CollaborationDelegate {
+            var pages: [KnowledgePage] = []
+            var insertedPages: [KnowledgePage] = []
+            func applyRemoteUpdate(_ page: KnowledgePage) async {}
+            func insertRemotePage(_ page: KnowledgePage) async {
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                insertedPages.append(page)
+            }
+        }
+
+        let slowDelegate = SlowDelegate()
+        service.delegate = slowDelegate
+        service.statusMessage = "Idle"
+
+        let firstPayload: [String: Any] = [
+            "type": "pageSync",
+            "page": [
+                "id": UUID().uuidString,
+                "title": "First",
+                "content": "body",
+                "type": PageType.concept.rawValue,
+                "tags": [],
+                "status": PageStatus.active.rawValue,
+                "updated": Date().timeIntervalSince1970
+            ]
+        ]
+        let secondPayload: [String: Any] = [
+            "type": "pageSync",
+            "page": [
+                "id": UUID().uuidString,
+                "title": "Second",
+                "content": "body",
+                "type": PageType.concept.rawValue,
+                "tags": [],
+                "status": PageStatus.active.rawValue,
+                "updated": Date().timeIntervalSince1970 + 1
+            ]
+        ]
+
+        mockProvider.simulateDataReceived(try JSONSerialization.data(withJSONObject: firstPayload), from: "peer-1")
+        mockProvider.simulateDataReceived(try JSONSerialization.data(withJSONObject: secondPayload), from: "peer-1")
+        try await Task.sleep(nanoseconds: 10_000_000)
+        service.stop()
+        try await Task.sleep(nanoseconds: 150_000_000)
+
+        XCTAssertFalse(slowDelegate.insertedPages.contains(where: { $0.title == "Second" }),
+                       "stop() 后排队中的陈旧同步任务不得继续写入本地")
+        XCTAssertEqual(service.statusMessage, "Idle", "stop() 后陈旧同步任务不得覆写 statusMessage")
+    }
 }

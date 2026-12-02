@@ -60,7 +60,12 @@ final class SystemStatsCoordinator {
     /// 各多笔记本 (Vault) 的精细化存储大小发布列表
     var vaultStorageItems: [VaultStorageItem] = []
 
+    private enum StatsConstants {
+        static let importRecordFetchLimit: Int = 2000
+    }
+
     // ── 基础设施依赖 ──
+    @ObservationIgnored private var loadGeneration: UInt64 = 0
     @ObservationIgnored @Dependency(\.pageStoreCapabilities) private var pageStore: any AnyPageStoreCapabilities
     @ObservationIgnored @Dependency(\.knowledgeRepository) private var knowledgeRepo: any KnowledgeRepository
     @ObservationIgnored @Dependency(\.vectorRepository) private var vectorRepo: any VectorRepository
@@ -73,41 +78,50 @@ final class SystemStatsCoordinator {
 
     // ── 业务动作 ──
 
-    /// 加载系统统计数据
+    /// 加载系统统计数据（带代际守卫，防止并发刷新乱序覆写与提前复位 isLoading）
     func loadStats() async {
+        loadGeneration &+= 1
+        let capturedGeneration = loadGeneration
+        isLoading = true
+        defer {
+            if loadGeneration == capturedGeneration {
+                isLoading = false
+            }
+        }
+
         let startTime = Date()
         await fetchAIDailyStats()
+        guard loadGeneration == capturedGeneration, !Task.isCancelled else { return }
         await fetchMonthlyStats()
         await fetchStorageStats()
         await fetchVaultStorageSizes()
         await fetchRawPageStats()
         await fetchProvenanceStats()
         await fetchRetrievalLatency()
-        self.totalPages = (try? await knowledgeRepo.count()) ?? 0
+        guard loadGeneration == capturedGeneration, !Task.isCancelled else { return }
+        self.totalPages = max(0, (try? await knowledgeRepo.count()) ?? 0)
 
         let endTime = Date()
         logger.addLog(
             action: .update,
             target: L10n.Dashboard.stats.navigationTitleMonitor,
             details: L10n.Dashboard.updateSuccess,
-            duration: endTime.timeIntervalSince(startTime),
+            duration: max(0, endTime.timeIntervalSince(startTime)),
             startTime: startTime,
             endTime: endTime,
             module: FeatureConstants.ModuleName.dashboard
         )
-        self.isLoading = false
     }
 
     /// 从导入记录中聚合来源统计（imported vs created），填充 provenance 属性
     private func fetchProvenanceStats() async {
-        let statsFetchLimit = 2000
-        let records = (try? await importRecordRepo.fetchAll(category: nil, limit: statsFetchLimit)) ?? []
+        let records = (try? await importRecordRepo.fetchAll(category: nil, limit: StatsConstants.importRecordFetchLimit)) ?? []
         var importedCount = 0
         var importedSize: Int64 = 0
         var createdCount = 0
         var createdSize: Int64 = 0
         for record in records {
-            let size = record.fileSize ?? 0
+            let size = max(Int64(0), record.fileSize ?? 0)
             // link/file/ocr/clipboard/voice 视为"导入来源"
             // manual 视为"手动创建来源"
             if record.category == ImportCategory.manual.rawValue {
@@ -131,10 +145,10 @@ final class SystemStatsCoordinator {
         guard let percentiles = try? await governanceRepo.calculateRetrievalLatency(days: AppConstants.Keys.Stats.dailyStatsDays) else {
             return
         }
-        self.avgLatency = percentiles.p50
-        self.maxLatency = percentiles.p99
-        self.minLatency = percentiles.p50
-        self.latencyCount = percentiles.sampleCount
+        self.avgLatency = max(0, percentiles.p50)
+        self.maxLatency = max(0, percentiles.p99)
+        self.minLatency = max(0, percentiles.p50)
+        self.latencyCount = max(0, percentiles.sampleCount)
     }
 
     /// 从知识库仓库中提取所有 .raw (原始) 页面的存储统计数据（字数与字节大小）
@@ -185,14 +199,13 @@ final class SystemStatsCoordinator {
         let stats = await pageStore.getStorageStats()
         let allLogEntries = await logger.getLogEntries()
         
-        let statsFetchLimit = 2000
-        let records = (try? await importRecordRepo.fetchAll(category: nil, limit: statsFetchLimit)) ?? []
+        let records = (try? await importRecordRepo.fetchAll(category: nil, limit: StatsConstants.importRecordFetchLimit)) ?? []
         var voiceStats = AssetStats(count: 0, size: 0)
         var ocrStats = AssetStats(count: 0, size: 0)
         var fileStats = AssetStats(count: 0, size: 0)
-        
+
         for record in records {
-            let size = record.fileSize ?? 0
+            let size = max(Int64(0), record.fileSize ?? 0)
             if record.category == ImportCategory.voice.rawValue {
                 voiceStats.count += 1
                 voiceStats.size += size
@@ -248,21 +261,27 @@ final class SystemStatsCoordinator {
             }
             items.append(VaultStorageItem(id: vault.id, name: vault.name, icon: vault.icon ?? "", size: totalVaultSize))
         }
-        self.vaultStorageItems = items.sorted { $0.size > $1.size }
+        self.vaultStorageItems = items.sorted { lhs, rhs in
+            if lhs.size != rhs.size { return lhs.size > rhs.size }
+            if lhs.name != rhs.name { return lhs.name < rhs.name }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
     }
 
-    /// 执行数据库深度清理
+    /// 执行数据库深度清理（带防重入守卫与 defer 状态复位，防止连击并发清理）
     func cleanupData() async {
+        guard !isCleaning else { return }
         isCleaning = true
+        defer { isCleaning = false }
+
         do {
             let count = try await vectorRepo.cleanupOrphanedChunks()
-            self.cleanedCount = count
+            self.cleanedCount = max(0, count)
             haptic.trigger(.success)
             await loadStats() // 刷新统计
         } catch {
             logger.error("[SystemStats] Data_cleanup_failed", error: error)
         }
-        isCleaning = false
     }
 
     /// 字节格式化助手

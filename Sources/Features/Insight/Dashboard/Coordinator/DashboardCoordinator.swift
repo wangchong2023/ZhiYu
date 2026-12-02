@@ -42,16 +42,16 @@ final class DashboardCoordinator {
 
     // ── 业务动作 ──
 
-    /// 刷新所有统计数据与 AI 洞察
+    /// 刷新所有统计数据与 AI 洞察（防并发重入，并通过 defer 确保异常/取消时复位 isCalculating）
     func refreshAll(store: AppStore) async {
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, !isCalculating else { return }
         isCalculating = true
+        defer { isCalculating = false }
         updateTags(store: store)
-        guard !Task.isCancelled else { isCalculating = false; return }
+        guard !Task.isCancelled else { return }
         await calculateStats(store: store)
-        guard !Task.isCancelled else { isCalculating = false; return }
+        guard !Task.isCancelled else { return }
         await refreshInsights()
-        isCalculating = false
     }
 
     /// 仅触发 AI 洞察刷新并同步追踪状态
@@ -77,24 +77,34 @@ final class DashboardCoordinator {
             return
         }
         
-        // 1. 计算反链地图 (In-memory calculation)
+        // 1. 计算反链地图（按 trim + lowercase 归一化，对齐 LintService 双链匹配语义）
         var backlinkMap: [String: Int] = [:]
         for page in pages {
             for link in page.outgoingLinks {
-                backlinkMap[link, default: 0] += 1
+                let normalizedLink = Self.normalizedLinkKey(link)
+                guard !normalizedLink.isEmpty else { continue }
+                backlinkMap[normalizedLink, default: 0] += 1
             }
         }
         
         // 2. 计算总链接数
         let links = pages.reduce(0) { $0 + $1.outgoingLinks.count }
         
-        // 3. 计算重要度 (In + Out) Top N 密度数据
+        // 3. 计算重要度 (In + Out) Top N 密度数据（同分按标题字母序确定性排序）
         let density = pages.map { page in
-            let inbound = backlinkMap[page.title, default: 0]
+            let normalizedTitle = Self.normalizedLinkKey(page.title)
+            let inbound = normalizedTitle.isEmpty ? 0 : backlinkMap[normalizedTitle, default: 0]
             let outbound = page.outgoingLinks.count
             return DensityInfo(name: page.title, inbound: Double(inbound), outbound: Double(outbound))
         }
-        .sorted { ($0.inbound + $0.outbound) > ($1.inbound + $1.outbound) }
+        .sorted { lhs, rhs in
+            let lhsScore = lhs.inbound + lhs.outbound
+            let rhsScore = rhs.inbound + rhs.outbound
+            if lhsScore != rhsScore {
+                return lhsScore > rhsScore
+            }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
         .prefix(DashboardConfig.densityTopN)
         .map { $0 }
 
@@ -105,14 +115,27 @@ final class DashboardCoordinator {
         logger.debug("[Dashboard] totalLinks=\(links) densityCount=\(density.count)")
     }
 
-    /// 聚合标签分布
+    /// 聚合标签分布（过滤纯空白标签，同频按标签名确定性排序）
     func updateTags(store: AppStore) {
         var dict: [String: Int] = [:]
         for page in store.pages {
             for tag in page.getAllTags() {
-                dict[tag, default: 0] += 1
+                let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                dict[trimmed, default: 0] += 1
             }
         }
-        self.tags = dict.map { ($0.key, $0.value) }.sorted { $0.count > $1.count }
+        self.tags = dict
+            .map { (tag: $0.key, count: $0.value) }
+            .sorted { lhs, rhs in
+                if lhs.count != rhs.count {
+                    return lhs.count > rhs.count
+                }
+                return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
+            }
+    }
+
+    private static func normalizedLinkKey(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 }

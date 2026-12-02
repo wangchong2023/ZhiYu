@@ -51,7 +51,7 @@ public final class LLMConfigManager {
 
     /// 服务是否已就绪
     public var isReady: Bool {
-        isEnabled && !apiKey.isEmpty
+        isEnabled && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private let configStore: LLMConfigStore

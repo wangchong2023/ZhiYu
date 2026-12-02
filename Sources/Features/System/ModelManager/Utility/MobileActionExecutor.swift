@@ -83,7 +83,9 @@ public final class MobileActionExecutor: ObservableObject {
 
     /// 解析用户输入的自然语言提示词为强类型端侧动作
     public func parseIntent(from prompt: String) -> MobileAction? {
-        let lowercased = prompt.lowercased()
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let lowercased = trimmed.lowercased()
 
         // 1. 手电筒相关意图
         if FeatureConstants.MobileActionPattern.torchKeywords.contains(where: { lowercased.contains($0) }) {
@@ -150,8 +152,8 @@ public final class MobileActionExecutor: ObservableObject {
         if let device = AVCaptureDevice.default(for: .video), device.hasTorch {
             do {
                 try device.lockForConfiguration()
+                defer { device.unlockForConfiguration() }
                 device.torchMode = on ? .on : .off
-                device.unlockForConfiguration()
                 isTorchOn = on
                 return (true, on ? L10n.ModelManager.Lab.Mobile.stateOn : L10n.ModelManager.Lab.Mobile.stateOff)
             } catch {
@@ -169,11 +171,15 @@ public final class MobileActionExecutor: ObservableObject {
     }
 
     private func executeNotification(title: String, body: String) async -> (Bool, String) {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeTitle = trimmedTitle.isEmpty ? FeatureConstants.MobileActionConstants.defaultNotificationTitle : trimmedTitle
+        let safeBody = trimmedBody.isEmpty ? FeatureConstants.MobileActionConstants.defaultNotificationBody : trimmedBody
         #if canImport(UserNotifications)
         let center = UNUserNotificationCenter.current()
         let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
+        content.title = safeTitle
+        content.body = safeBody
         content.sound = .default
 
         let trigger = UNTimeIntervalNotificationTrigger(

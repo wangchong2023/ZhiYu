@@ -29,13 +29,21 @@ final class iOSSpotlightIndexer: SearchIndexerProtocol, Sendable {
     }
 
     /// 将页面按隐私级别拆分为可索引的 Spotlight 项与需撤销的私密页面 ID（防御私密笔记明文泄露）
+    /// 同 ID 若同时出现公开与私密记录，强制隐私优先（仅进撤销队列，绝不生成公开索引项）。
     internal static func partitionPagesForIndexing(_ pages: [KnowledgePage]) -> IndexingPartition {
-        var searchableItems: [CSSearchableItem] = []
+        var privateIDSet = Set<UUID>()
         var privateIDs: [String] = []
+        for page in pages where page.isPrivate {
+            if privateIDSet.insert(page.id).inserted {
+                privateIDs.append(page.id.uuidString)
+            }
+        }
+
+        var indexedIDSet = Set<UUID>()
+        var searchableItems: [CSSearchableItem] = []
 
         for page in pages {
-            if page.isPrivate {
-                privateIDs.append(page.id.uuidString)
+            guard !privateIDSet.contains(page.id), indexedIDSet.insert(page.id).inserted else {
                 continue
             }
 
@@ -43,7 +51,11 @@ final class iOSSpotlightIndexer: SearchIndexerProtocol, Sendable {
             attributeSet.title = page.title
             // Bug #51 修复：魔鬼数字 200 抽取为常量
             attributeSet.contentDescription = String(page.content.prefix(PlatformConstants.Spotlight.contentDescriptionMaxLength))
-            attributeSet.keywords = page.tags + page.aliases
+            // 关键词裁剪空白、过滤空串并保序去重
+            var seenKeywords = Set<String>()
+            attributeSet.keywords = (page.tags + page.aliases)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty && seenKeywords.insert($0).inserted }
             attributeSet.relatedUniqueIdentifier = page.id.uuidString
 
             let item = CSSearchableItem(

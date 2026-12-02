@@ -174,23 +174,21 @@ final class PluginMarketService: ObservableObject {
         self.registry = registry
     }
 
-    /// 从云端抓取插件元数据并更新可用的插件列表（含并发防重入守卫）
+    /// 从云端抓取插件元数据并更新可用的插件列表（含并发防重入守卫与 defer 加载态兜底）
     func fetchPlugins() async {
         guard !isLoading else { return }
-        await MainActor.run {
-            self.isLoading = true
-            self.errorMessage = nil
+        self.isLoading = true
+        self.errorMessage = nil
+        defer {
+            self.isLoading = false
         }
 
         let urlsToTry = self.buildPluginURLs()
         let fetchSuccess = await tryFetchAny(from: urlsToTry)
 
         if !fetchSuccess {
-            await MainActor.run {
-                self.availablePlugins = []
-                self.errorMessage = L10n.Plugin.market.connectionError
-                self.isLoading = false
-            }
+            self.availablePlugins = []
+            self.errorMessage = L10n.Plugin.market.connectionError
         }
     }
 
@@ -236,6 +234,14 @@ final class PluginMarketService: ObservableObject {
         }
     }
 
+    /// 过滤云端返回的非法插件 ID（防路径穿越）并按 ID 保序去重
+    internal static func sanitizeMarketPlugins(_ plugins: [MarketPlugin]) -> [MarketPlugin] {
+        var seenIDs = Set<String>()
+        return plugins.filter { plugin in
+            isSafePluginID(plugin.id) && seenIDs.insert(plugin.id).inserted
+        }
+    }
+
     /// 解析服务器返回的插件市场元数据 JSON 并转换为 MarketPlugin 结构
     private func processPluginResponse(data: Data) async -> Bool {
         let decoder = JSONDecoder()
@@ -254,31 +260,20 @@ final class PluginMarketService: ObservableObject {
             }
             
             if let downloadBase = URL(string: rawURLString) {
-                let plugins = await MainActor.run {
-                    communityPlugins.map { MarketPlugin(from: $0, downloadBase: downloadBase) }
-                }
-                await MainActor.run {
-                    self.availablePlugins = plugins
-                    self.isLoading = false
-                }
+                let rawPlugins = communityPlugins.map { MarketPlugin(from: $0, downloadBase: downloadBase) }
+                self.availablePlugins = Self.sanitizeMarketPlugins(rawPlugins)
                 return true
             }
         }
 
         if let apiResponse = try? decoder.decode(ApiResponse<[MarketPlugin]>.self, from: data),
            let plugins = apiResponse.data {
-            await MainActor.run {
-                self.availablePlugins = plugins
-                self.isLoading = false
-            }
+            self.availablePlugins = Self.sanitizeMarketPlugins(plugins)
             return true
         }
 
         if let decodedPlugins = try? decoder.decode([MarketPlugin].self, from: data) {
-            await MainActor.run {
-                self.availablePlugins = decodedPlugins
-                self.isLoading = false
-            }
+            self.availablePlugins = Self.sanitizeMarketPlugins(decodedPlugins)
             return true
         }
 
@@ -308,6 +303,8 @@ final class PluginMarketService: ObservableObject {
         static let readmeMDFileName = "README.md"
         static let readmeZhHansMDFileName = "README.zh-Hans.md"
         static let languageSeparator = "-"
+        /// 单文件下载体积上限（复用沙盒最大载荷限制，防御恶意大文件耗尽磁盘）
+        static let maxSingleFileBytes: Int64 = Int64(PluginConstants.Sandbox.maxResponseSizeMB) * Int64(SystemConstants.bytesPerMB)
     }
 
     /// 校验远程下载链接协议严格属于 HTTP/HTTPS 白名单且通过 SSRF 内网地址防护
@@ -440,6 +437,11 @@ final class PluginMarketService: ObservableObject {
                     do {
                         let (tempURL, response) = try await URLSession.shared.download(from: task.remoteURL)
                         try self.validateHTTPResponse(response)
+                        let fileSize = (try? FileManager.default.attributesOfItem(atPath: tempURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+                        guard fileSize <= MarketFileConstants.maxSingleFileBytes else {
+                            try? FileManager.default.removeItem(at: tempURL)
+                            throw PluginSandboxError.payloadTooLarge
+                        }
                         
                         if FileManager.default.fileExists(atPath: task.localURL.path) {
                             try FileManager.default.removeItem(at: task.localURL)

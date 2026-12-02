@@ -147,4 +147,37 @@ final class AIInsightStoreTests: XCTestCase {
 
         XCTAssertFalse(store.isGeneratingDailyRecap)
     }
+
+    // MARK: - 缺陷 #310 回归：切库通知清空跨库洞察缓存与统计指标
+
+    /// 验证收到 .vaultWillSwitch 通知时，AIInsightStore 立即清空周报、每日见解、增长曲线与全部统计计数
+    func testVaultWillSwitchNotification_clearsInsightsAndStatistics() {
+        store.sourceCount = 12
+        store.entityCount = 8
+        store.conceptCount = 15
+        store.totalConnectionCount = 40
+        store.dailyRecap = KnowledgeInsightService.DailyRecap(
+            targetPageID: UUID(),
+            targetPageTitle: "Vault A Page",
+            insight: "Insight A",
+            suggestedConnection: "Conn A"
+        )
+        store.weeklyInsight = KnowledgeInsightService.WeeklyInsight(
+            dateRange: "2026-11-24 - 2026-12-01",
+            totalNewPages: 5,
+            topKeywords: ["Swift"],
+            aiSummary: "Summary A",
+            growthTraction: "Steady"
+        )
+
+        NotificationCenter.default.post(name: .vaultWillSwitch, object: nil)
+
+        XCTAssertNil(store.dailyRecap, "切库后必须清空前一个 Vault 的每日见解防止跨库泄露")
+        XCTAssertNil(store.weeklyInsight, "切库后必须清空前一个 Vault 的周报洞察防止跨库泄露")
+        XCTAssertEqual(store.sourceCount, 0)
+        XCTAssertEqual(store.entityCount, 0)
+        XCTAssertEqual(store.conceptCount, 0)
+        XCTAssertEqual(store.totalConnectionCount, 0)
+        XCTAssertTrue(store.growthSeries.isEmpty)
+    }
 }

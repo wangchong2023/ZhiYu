@@ -25,7 +25,7 @@ public final class ModelLabManager {
 
     // MARK: - 依赖注入
 
-    private enum SimulationTiming {
+    enum SimulationTiming {
         static let e4bChunkDelayMs: Int = 45
         static let e2bChunkDelayMs: Int = 30
         static let nanosecondsPerMillisecond: UInt64 = 1_000_000
@@ -39,6 +39,8 @@ public final class ModelLabManager {
         static let e2bMemoryUsageMB: Double = 850.0
         static let memoryJitterMinMB: Double = -20.0
         static let memoryJitterMaxMB: Double = 30.0
+        static let initialGeneration: UInt64 = 0
+        static let generationStep: UInt64 = 1
     }
 
     enum PresetConfidenceScores {
@@ -89,6 +91,8 @@ public final class ModelLabManager {
     let liteRTBackend: any LocalInferenceBackendProtocol
     let localModelURLResolver: @MainActor (String) -> URL?
     var loadedLiteRTModelId: String?
+    /// 推理代际令牌：切换用例或主动停止时递增，阻断旧异步推理任务跨用例串台回写
+    var simulationGeneration: UInt64 = SimulationTiming.initialGeneration
 
     enum LiteRTStreamingTags {
         static let thoughtOpen = "<thought>"
@@ -97,9 +101,14 @@ public final class ModelLabManager {
         static let taskExtension = "task"
     }
 
-    /// 切换目标用例并恢复对应输出与指标状态
+    /// 切换目标用例并恢复对应输出与指标状态，同时使前序推理代际失效并清理特化附加面板
     public func switchUseCase(to useCase: UseCaseType?) {
+        let wasGenerating = isGenerating
+        simulationGeneration &+= SimulationTiming.generationStep
         selectedUseCase = useCase
+        traceSteps = []
+        confidenceItems = []
+        extraPanelTitle = ""
         if let useCase {
             generatedText = useCaseOutputs[useCase.rawValue] ?? ""
             currentStats = useCaseStats[useCase.rawValue] ?? PerformanceStats(
@@ -119,6 +128,10 @@ public final class ModelLabManager {
         }
         isGenerating = false
         loadingStageText = ""
+        if wasGenerating {
+            let backend = liteRTBackend
+            Task { await backend.cancelGeneration() }
+        }
     }
     
     /// 参数特化提示 Tips，避开 View 层的硬编码字符串审计
@@ -205,24 +218,29 @@ public final class ModelLabManager {
         enableThinking: Bool = false
     ) async {
         guard !isGenerating else { return }
-        
+
+        simulationGeneration &+= SimulationTiming.generationStep
+        let currentGeneration = simulationGeneration
         isGenerating = true
+        defer {
+            if simulationGeneration == currentGeneration {
+                loadingStageText = ""
+                isGenerating = false
+            }
+        }
         generatedText = ""
         setupExtraData(for: useCase)
 
         let (isE4B, firstTokenLatency) = initializeSimulationMetrics(for: useCase, model: model)
 
         // 2. Ask Image：处理预置图或相册图片的真实端侧视觉特征与标签
-        var visionResult: VisionAnalysisResult?
-        if useCase == .askImage {
-            if let imageData {
-                visionResult = await OnDeviceVisionAnalyzer.shared.analyze(data: imageData)
-                confidenceItems = visionResult?.confidenceItems ?? []
-            } else {
-                let actualSample = sampleId ?? FeatureConstants.LabSynthesisConstants.sampleSmartDesk
-                setupPresetConfidence(sampleId: actualSample)
-            }
-        }
+        let visionResult = await prepareVisionResultIfNeeded(
+            for: useCase,
+            imageData: imageData,
+            sampleId: sampleId,
+            generation: currentGeneration
+        )
+        guard isActiveGeneration(currentGeneration) else { return }
 
         if isModelDownloadedLocally(modelId: model.modelId) {
             loadingStageText = L10n.ModelManager.Lab.modelLoadingIndicator
@@ -242,11 +260,10 @@ public final class ModelLabManager {
             topP: topPVal,
             enableThinking: enableThinking
         )
+        guard isActiveGeneration(currentGeneration) else { return }
         loadingStageText = ""
         if streamedViaLiteRT {
-            useCaseOutputs[useCase.rawValue] = generatedText
-            useCaseStats[useCase.rawValue] = currentStats
-            isGenerating = false
+            commitSimulationOutput(for: useCase)
             return
         }
 
@@ -260,12 +277,41 @@ public final class ModelLabManager {
             visionResult: visionResult,
             sampleId: sampleId
         )
+        guard isActiveGeneration(currentGeneration) else { return }
 
         try? await Task.sleep(nanoseconds: UInt64(firstTokenLatency) * SimulationTiming.nanosecondsPerMillisecond)
-        await streamOutputText(finalResponseText, isE4B: isE4B)
+        guard isActiveGeneration(currentGeneration) else { return }
+
+        await streamOutputText(finalResponseText, isE4B: isE4B, generation: currentGeneration)
+        guard isActiveGeneration(currentGeneration) else { return }
+        commitSimulationOutput(for: useCase)
+    }
+
+    private func isActiveGeneration(_ generation: UInt64) -> Bool {
+        !Task.isCancelled && simulationGeneration == generation
+    }
+
+    private func commitSimulationOutput(for useCase: UseCaseType) {
         useCaseOutputs[useCase.rawValue] = generatedText
         useCaseStats[useCase.rawValue] = currentStats
-        isGenerating = false
+    }
+
+    private func prepareVisionResultIfNeeded(
+        for useCase: UseCaseType,
+        imageData: Data?,
+        sampleId: String?,
+        generation: UInt64
+    ) async -> VisionAnalysisResult? {
+        guard useCase == .askImage else { return nil }
+        if let imageData {
+            let result = await OnDeviceVisionAnalyzer.shared.analyze(data: imageData)
+            guard isActiveGeneration(generation) else { return nil }
+            confidenceItems = result?.confidenceItems ?? []
+            return result
+        }
+        let actualSample = sampleId ?? FeatureConstants.LabSynthesisConstants.sampleSmartDesk
+        setupPresetConfidence(sampleId: actualSample)
+        return nil
     }
 
     private func initializeSimulationMetrics(for useCase: UseCaseType, model: LLMManifest) -> (isE4B: Bool, firstTokenLatency: Int) {
@@ -310,8 +356,8 @@ public final class ModelLabManager {
         )
     }
 
-    /// 针对中文/多语言文本按短 Chunk 递增流式输出，呈现打字机动效
-    private func streamOutputText(_ text: String, isE4B: Bool) async {
+    /// 针对中文/多语言文本按短 Chunk 递增流式输出，呈现打字机动效（绑定代际令牌防止串台）
+    private func streamOutputText(_ text: String, isE4B: Bool, generation: UInt64) async {
         let characters = Array(text)
         let chunkSize = characters.count > FeatureConstants.ModelLabSimulation.longTextThreshold ? FeatureConstants.ModelLabSimulation.longTextChunkSize : FeatureConstants.ModelLabSimulation.shortTextChunkSize
         var currentIndex = 0
@@ -319,7 +365,7 @@ public final class ModelLabManager {
         let startTime = Date()
 
         while currentIndex < characters.count {
-            if !isGenerating { break }
+            if !isGenerating || Task.isCancelled || simulationGeneration != generation { break }
             let endIndex = min(currentIndex + chunkSize, characters.count)
             let chunk = String(characters[currentIndex..<endIndex])
             generatedText += chunk

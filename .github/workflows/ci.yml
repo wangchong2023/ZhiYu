@@ -82,6 +82,9 @@ jobs:
           bash Tools/scripts/python-venv-bootstrap.sh >/dev/null
           bash Tools/CI/run-code-static-analysis.sh
 
+      - name: Check dialog presentation baseline
+        run: python3 Tools/ios/audit-dialog-baseline.py
+
       - name: Upload SBOM Artifact
         uses: actions/upload-artifact@v4
         with:

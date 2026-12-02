@@ -161,10 +161,12 @@ public extension View {
 
     /// macOS NavigationSplitView 右侧 detail 窗体导航栏：
     /// 主侧边栏折叠按钮已归位至左侧窗体交通灯旁（macOS 原生 sidebarToggle）；
-    /// 右侧 detail 工具栏仅保留本窗体控件：「（可选）知识库二级导航折叠 → VaultBadge」。
+    /// 右侧 detail 工具栏仅保留本窗体控件：「（可选）知识库二级导航折叠 → VaultBadge」；
+    /// 知识库页的 VaultBadge 由内容区顶部自行渲染，避免停留在次级侧栏左缘。
     func appCustomSidebarToggle(
         visibility _: Binding<NavigationSplitViewVisibility>,
-        secondaryVisibility: Binding<Bool>? = nil
+        secondaryVisibility: Binding<Bool>? = nil,
+        showsVaultBadge: Bool = true
     ) -> some View {
         self
             .toolbar {
@@ -184,8 +186,14 @@ public extension View {
                     }
                 }
 
-                ToolbarItem(placement: .navigation) {
-                    VaultBadge()
+                if showsVaultBadge {
+                    if secondaryVisibility != nil {
+                        ToolbarSpacer(.fixed, placement: .navigation)
+                    }
+
+                    ToolbarItem(placement: .navigation) {
+                        VaultBadge()
+                    }
                 }
             }
     }
@@ -197,7 +205,8 @@ public extension View {
     func appHideSystemSidebarToggle() -> some View { self }
     func appCustomSidebarToggle(
         visibility _: Binding<NavigationSplitViewVisibility>,
-        secondaryVisibility: Binding<Bool>? = nil
+        secondaryVisibility: Binding<Bool>? = nil,
+        showsVaultBadge _: Bool = true
     ) -> some View { self }
 }
 #endif
@@ -287,6 +296,45 @@ public extension View {
     }
 }
 
+/// 主题弹窗骨架，统一标题、内容与底部操作区的背景和间距。
+struct AppSheetContainer<Content: View, HeaderActions: View, Footer: View>: View {
+    @Environment(ThemeManager.self) private var theme
+    let title: String
+    private let content: Content
+    private let headerActions: HeaderActions
+    private let footer: Footer
+
+    init(
+        title: String,
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder headerActions: () -> HeaderActions,
+        @ViewBuilder footer: () -> Footer
+    ) {
+        self.title = title
+        self.content = content()
+        self.headerActions = headerActions()
+        self.footer = footer()
+    }
+
+    var body: some View {
+        ZStack {
+            theme.pageBackground().ignoresSafeArea()
+            VStack(spacing: DesignTokens.Spacing.small) {
+                HStack {
+                    Text(title).font(.headline).foregroundStyle(.appText)
+                    Spacer()
+                    headerActions
+                }
+                .padding(DesignTokens.Spacing.standardPadding)
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                footer
+            }
+        }
+        .tint(theme.accentColor)
+        .preferredColorScheme(theme.colorSchemeMode.preferredColorScheme)
+    }
+}
+
 /// macOS 桌面端弹窗尺寸分档（全量基于 DesignTokens 既有令牌）
 public enum DesktopSheetPreset {
     /// 轻量表单（500 × 500pt）：新建/编辑笔记本、链接导入、创建协作房间、Token/服务器配置等
@@ -315,12 +363,17 @@ public enum DesktopSheetPreset {
 
 /// macOS 桌面弹窗最小宽高修饰符（基于运行时 Trait `interfaceIdiom`，零平台宏）
 private struct DesktopSheetSizeModifier: ViewModifier {
+    @Environment(ThemeManager.self) private var theme
     @Environment(\.interfaceIdiom) private var idiom
     let preset: DesktopSheetPreset
 
     func body(content: Content) -> some View {
         if idiom == .mac {
-            content.frame(minWidth: preset.minWidth, minHeight: preset.minHeight)
+            content
+                .frame(minWidth: preset.minWidth, minHeight: preset.minHeight)
+                .presentationBackground { PageBackgroundView(accentColor: theme.accentColor) }
+                .preferredColorScheme(theme.colorSchemeMode.preferredColorScheme)
+                .tint(theme.accentColor)
         } else {
             content
         }
@@ -346,19 +399,24 @@ private struct DesktopReadableWidthModifier: ViewModifier {
 // MARK: - 侧边栏列宽修饰器
 public extension View {
     /// 仅 macOS 桌面应用侧边栏列首选宽度（基于运行时 Trait `interfaceIdiom`，零平台宏）
+    /// 使用 min/ideal/max 三态宽度，允许用户拖拽调整，同时默认收紧主侧栏留白。
     @ViewBuilder
-    func macSidebarColumnWidth(_ width: CGFloat = DesignTokens.Metrics.macSidebarWidth) -> some View {
-        modifier(MacSidebarColumnWidthModifier(width: width))
+    func macSidebarColumnWidth(_ idealWidth: CGFloat = DesignTokens.Metrics.macNavigationSidebarWidth) -> some View {
+        modifier(MacSidebarColumnWidthModifier(idealWidth: idealWidth))
     }
 }
 
 private struct MacSidebarColumnWidthModifier: ViewModifier {
     @Environment(\.interfaceIdiom) private var idiom
-    let width: CGFloat
+    let idealWidth: CGFloat
 
     func body(content: Content) -> some View {
         if idiom == .mac {
-            content.navigationSplitViewColumnWidth(width)
+            content.navigationSplitViewColumnWidth(
+                min: DesignTokens.Metrics.macNavigationSidebarMinWidth,
+                ideal: idealWidth,
+                max: DesignTokens.Metrics.macNavigationSidebarMaxWidth
+            )
         } else {
             content
         }

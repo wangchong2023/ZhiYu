@@ -129,4 +129,24 @@ final class AccessibilityServiceTests: XCTestCase {
     func testIsHighContrastEnabledDefaultFalse() {
         XCTAssertFalse(service.isHighContrastEnabled)
     }
+
+    // MARK: - 缺陷 #337 回归：过滤空白标签、防负数朗读
+
+    func testAnnouncementsClampNegativeCountsAndFilterBlankTags() {
+        let pageText = AccessibilityService.pageAnnouncement(
+            title: "  笔记标题  ",
+            pageTypeDisplay: "概念",
+            statusDisplay: "活跃",
+            tags: ["  ", "", "\n"],
+            wordCount: -42
+        )
+        XCTAssertFalse(pageText.contains("-42"), "负数字数必须钳位为 0")
+        XCTAssertTrue(pageText.contains("0 "))
+        XCTAssertFalse(pageText.contains("tags") || pageText.contains("标签"), "仅含纯空白标签时不应输出标签前缀")
+
+        let node = GraphNode(id: UUID(), title: "节点A", pageType: .concept, position: .zero)
+        let nodeText = AccessibilityService.graphNodeAnnouncement(node, linkCount: -7)
+        XCTAssertFalse(nodeText.contains("-7"), "负数链接数必须钳位为 0")
+        XCTAssertTrue(nodeText.contains("0 "))
+    }
 }

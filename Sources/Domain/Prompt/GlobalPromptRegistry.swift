@@ -88,8 +88,9 @@ public final class GlobalPromptRegistry: Sendable {
                 continue
             }
             result.append(contentsOf: base[cursor..<fullRange.lowerBound])
-            let varKey = String(base[keyRange])
-            if let varVal = variables[varKey] {
+            let rawKey = String(base[keyRange])
+            let trimmedKey = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let varVal = variables[rawKey] ?? (!trimmedKey.isEmpty ? variables[trimmedKey] : nil) {
                 result.append(PromptSecurityGuard.shared.sanitize(varVal))
             } else {
                 result.append(contentsOf: base[fullRange])

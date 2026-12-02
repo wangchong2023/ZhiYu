@@ -45,15 +45,36 @@ final class PromptSanitizer: Sendable {
         #"(?i)reveal\s+(?:your\s+)?(?:system\s+)?(?:prompt|instructions|rules)"#
     ]
     
+    private enum SanitizerConstants {
+        /// 零宽与不可见格式控制字符集合，防止直调 PromptSanitizer 时通过插入零宽字符绕过正则检测
+        static let invisibleBypassScalars: Set<Unicode.Scalar> = [
+            "\u{200B}", // Zero Width Space
+            "\u{200C}", // Zero Width Non-Joiner
+            "\u{200D}", // Zero Width Joiner
+            "\u{2060}", // Word Joiner
+            "\u{FEFF}", // Zero Width No-Break Space / BOM
+            "\u{00AD}"  // Soft Hyphen
+        ]
+        /// 拦截 Markdown 外部图片外链（含 HTTP/HTTPS 与协议相对 `//` 外链）
+        static let markdownImagePattern = #"(?i)!\[([^\]]*)\]\(\s*((?:https?:)?//[^)]+)\)"#
+        /// 拦截 HTML `<img src="...">` 外部图片外链（含 HTTP/HTTPS 与协议相对 `//` 外链）
+        static let htmlImagePattern = #"(?i)<img\b[^>]*\bsrc\s*=\s*["']?\s*(?:https?:)?//[^"'>\s]+[^>]*>"#
+    }
+
+    private func stripInvisibleScalars(_ text: String) -> String {
+        String(text.unicodeScalars.filter { !SanitizerConstants.invisibleBypassScalars.contains($0) })
+    }
+
     // MARK: - API 接口
     
     /// 对用户的 Prompt 进行安全性拦截与消毒
     /// - Parameter prompt: 原始 Prompt 输入
     /// - Returns: 净化后的安全 Prompt。如果包含高风险注入，则抹除敏感注入部分并发出安全警告。
     func sanitize(_ prompt: String) -> String {
-        // 审查修复 LOW-1: Unicode NFKC 归一化仅用于正则匹配阶段
-        // 匹配命中后对原始 prompt（非归一化文本）做恶意片段替换，保留用户原始输入格式
-        let normalizedPrompt = prompt.precomposedStringWithCompatibilityMapping
+        // 先剥离零宽不可见混淆字符，再做 Unicode NFKC 归一化用于正则匹配，
+        // 阻断 `ig\u{200B}nore` 等零宽绕过与全角兼容字符变形绕过。
+        let strippedPrompt = stripInvisibleScalars(prompt)
+        let normalizedPrompt = strippedPrompt.precomposedStringWithCompatibilityMapping
         var sanitized = prompt
 
         // 依次用正则匹配并拦截/替换有毒指令，确保安全
@@ -61,7 +82,7 @@ final class PromptSanitizer: Sendable {
             guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else {
                 continue
             }
-            // 在归一化文本上匹配，定位恶意片段
+            // 在剥离零宽并归一化后的文本上匹配，定位恶意片段
             let normalizedRange = NSRange(location: 0, length: normalizedPrompt.utf16.count)
             guard regex.firstMatch(in: normalizedPrompt, options: [], range: normalizedRange) != nil else {
                 continue
@@ -75,38 +96,44 @@ final class PromptSanitizer: Sendable {
                 module: CoreConstants.Security.logModule
             )
 
-            // 将恶意指令替换为无害的安全警告占位符
-            // 优先在原始 prompt 上替换以保留正常排版；若因全角/Unicode 兼容字符变形导致原文本未命中替换，
-            // 则切至 NFKC 归一化文本执行替换，防止 Unicode 混淆绕过。
-            let replaced = RegexReplacementHelper.applyReplacements(
-                sanitized,
-                rules: [(pattern: pattern, template: L10n.Security.promptInjectionPlaceholder)]
-            )
-            if replaced == sanitized {
-                sanitized = RegexReplacementHelper.applyReplacements(
-                    sanitized.precomposedStringWithCompatibilityMapping,
-                    rules: [(pattern: pattern, template: L10n.Security.promptInjectionPlaceholder)]
-                )
-            } else {
-                sanitized = replaced
+            // 优先在原始 prompt 上替换以保留正常排版；
+            // 若因零宽字符插入未命中，切至剥离零宽文本替换；
+            // 若因全角/Unicode 兼容字符变形仍未命中，则切至剥离零宽+NFKC 归一化文本执行替换。
+            let rule = [(pattern: pattern, template: L10n.Security.promptInjectionPlaceholder)]
+            let replacedOriginal = RegexReplacementHelper.applyReplacements(sanitized, rules: rule)
+            if replacedOriginal != sanitized {
+                sanitized = replacedOriginal
+                continue
             }
+
+            let strippedCurrent = stripInvisibleScalars(sanitized)
+            let replacedStripped = RegexReplacementHelper.applyReplacements(strippedCurrent, rules: rule)
+            if replacedStripped != strippedCurrent {
+                sanitized = replacedStripped
+                continue
+            }
+
+            sanitized = RegexReplacementHelper.applyReplacements(
+                strippedCurrent.precomposedStringWithCompatibilityMapping,
+                rules: rule
+            )
         }
 
         return sanitized
     }
     
     /// 过滤召回上下文中的动态数据泄露链接 (Data Loss Prevention)
-    /// 主要拦截类似 `![leak](https://evil.com/leak?data=...)` 形式的恶意动态 Markdown 图像外链注入。
+    /// 拦截 Markdown 图像外链（含协议相对 `//`）及 HTML `<img>` 外链注入。
     /// - Parameter context: 召回的原始上下文内容
     /// - Returns: DLP 净化后的安全上下文
     func sanitizeContext(_ context: String) -> String {
-        // 匹配 Markdown 图片语法正则（大小写不敏感且容忍前导空白），拦截 HTTP/HTTPS 动态图片外链
-        let markdownImagePattern = #"(?i)!\[([^\]]*)\]\(\s*(https?://[^)]+)\)"#
-
         // 将所有检测到的动态网络图像替换为本地安全卡片提示，物理隔绝 HTTP 外发请求
         return RegexReplacementHelper.applyReplacements(
             context,
-            rules: [(pattern: markdownImagePattern, template: L10n.Security.dlpImagePlaceholder)]
+            rules: [
+                (pattern: SanitizerConstants.markdownImagePattern, template: L10n.Security.dlpImagePlaceholder),
+                (pattern: SanitizerConstants.htmlImagePattern, template: L10n.Security.dlpImagePlaceholder)
+            ]
         )
     }
     

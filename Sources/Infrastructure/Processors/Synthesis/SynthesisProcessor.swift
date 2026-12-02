@@ -36,8 +36,9 @@ enum SynthesisProcessor {
             return ""
         }
 
-        let title = Self.extractMermaidTitle(from: cleaned).title
-        var code = Self.extractMermaidTitle(from: cleaned).code
+        let extracted = Self.extractMermaidTitle(from: cleaned)
+        let title = extracted.title
+        var code = extracted.code
         let foundMatch = Self.findMermaidPattern(in: code, matchedCode: &code)
 
         if foundMatch {
@@ -200,29 +201,60 @@ enum SynthesisProcessor {
                 }
                 line = String(indentation) + content
             } else {
-                let pattern = ProcessorConstants.RegexPattern.mermaidNodeBracket
-                if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
-                    let range = NSRange(location: 0, length: line.utf16.count)
-                    line = regex.stringByReplacingMatches(in: line, options: [], range: range, withTemplate: ProcessorConstants.RegexPattern.mermaidNodeTemplate)
-                }
-
-                if let start = line.firstIndex(of: Character(ProcessorConstants.MarkdownSyntax.openBracket)),
-                   let end = line.lastIndex(of: Character(ProcessorConstants.MarkdownSyntax.closeBracket)),
-                   start < end {
-                    let range = line.index(after: start)..<end
-                    let inner = line[range]
-                    var innerText = String(inner)
-                    if innerText.hasPrefix(ProcessorConstants.MarkdownSyntax.doubleQuote) && innerText.hasSuffix(ProcessorConstants.MarkdownSyntax.doubleQuote) {
-                        innerText = String(innerText.dropFirst().dropLast())
-                    }
-                    let cleaned = innerText.replacingOccurrences(of: ProcessorConstants.MarkdownSyntax.doubleQuote, with: ProcessorConstants.MarkdownSyntax.singleQuote)
-                                           .trimmingCharacters(in: .whitespaces)
-                    line.replaceSubrange(range, with: "\(ProcessorConstants.MarkdownSyntax.doubleQuote)\(cleaned)\(ProcessorConstants.MarkdownSyntax.doubleQuote)")
-                }
+                line = sanitizeFlowchartBracketLabels(in: line)
             }
             lines[i] = line
         }
         return lines.joined(separator: ProcessorConstants.Whitespace.newline)
+    }
+
+    private enum FlowchartLabelSyntax {
+        /// 逐个匹配独立的 `[label]` 方括号节点文本（不含嵌套括号），避免跨多节点吞噬 `-->` 边连接符
+        static let bracketLabelPattern = #"\[([^\[\]]+)\]"#
+        static let labelCaptureGroupIndex = 1
+        static let minQuotedLength = 2
+    }
+
+    /// 逐个清洗流程图行内独立的 `[...]` 节点标签，避免 `firstIndex("[")..<lastIndex("]")` 跨多节点吞噬 `-->` 边连接符
+    private static func sanitizeFlowchartBracketLabels(in line: String) -> String {
+        var result = line
+        if let nodeRegex = try? NSRegularExpression(pattern: ProcessorConstants.RegexPattern.mermaidNodeBracket, options: []) {
+            let fullRange = NSRange(location: 0, length: result.utf16.count)
+            result = nodeRegex.stringByReplacingMatches(
+                in: result,
+                options: [],
+                range: fullRange,
+                withTemplate: ProcessorConstants.RegexPattern.mermaidNodeTemplate
+            )
+        }
+
+        guard let labelRegex = try? NSRegularExpression(pattern: FlowchartLabelSyntax.bracketLabelPattern, options: []) else {
+            return result
+        }
+        let matches = labelRegex.matches(in: result, options: [], range: NSRange(location: 0, length: result.utf16.count))
+        guard !matches.isEmpty else { return result }
+
+        // 逆序替换保证未处理的 NSRange 偏移不变
+        for match in matches.reversed() {
+            guard match.numberOfRanges > FlowchartLabelSyntax.labelCaptureGroupIndex,
+                  let innerRange = Range(match.range(at: FlowchartLabelSyntax.labelCaptureGroupIndex), in: result) else {
+                continue
+            }
+            var innerText = String(result[innerRange]).trimmingCharacters(in: .whitespaces)
+            if innerText.hasPrefix(ProcessorConstants.MarkdownSyntax.doubleQuote),
+               innerText.hasSuffix(ProcessorConstants.MarkdownSyntax.doubleQuote),
+               innerText.count >= FlowchartLabelSyntax.minQuotedLength {
+                innerText = String(innerText.dropFirst().dropLast())
+            }
+            let cleaned = innerText
+                .replacingOccurrences(of: ProcessorConstants.MarkdownSyntax.doubleQuote, with: ProcessorConstants.MarkdownSyntax.singleQuote)
+                .trimmingCharacters(in: .whitespaces)
+            result.replaceSubrange(
+                innerRange,
+                with: "\(ProcessorConstants.MarkdownSyntax.doubleQuote)\(cleaned)\(ProcessorConstants.MarkdownSyntax.doubleQuote)"
+            )
+        }
+        return result
     }
 
     /// 拦截并对 Mermaid 节点文本中的危险字符（冒号、问号、括号、下划线、花括号等）进行前置转义包覆处理，防止渲染语法解析崩溃

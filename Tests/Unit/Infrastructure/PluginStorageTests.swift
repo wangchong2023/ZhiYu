@@ -138,10 +138,34 @@ final class PluginStorageTests: XCTestCase {
 
     func testSavePluginData_thenLoad_returnsValue() {
         let pluginID = "test.plugin.save.\(UUID().uuidString)"
+        defer { storage.removeAllPluginData(pluginID: pluginID) }
         storage.savePluginData(pluginID: pluginID, key: "theme", value: "dark")
 
         let value = storage.loadPluginData(pluginID: pluginID, key: "theme")
         XCTAssertEqual(value, "dark")
+    }
+
+    // MARK: - 缺陷 #353 回归：封禁列表过滤空白/非法 ID、稳定排序持久化，以及卸载私有数据物理清理
+
+    func testSaveAndLoadSuspendedPluginIDs_filtersInvalidAndSortsDeterministically() {
+        storage.saveSuspendedPluginIDs(["plugin.b", "   ", "../evil", "plugin.a", ""])
+
+        let persisted = mockKeyStore.store[AppConstants.Keys.Storage.suspendedPlugins] as? [String]
+        XCTAssertEqual(persisted, ["plugin.a", "plugin.b"], "持久化封禁列表必须过滤空白/非法 ID 并按字典序稳定排序")
+
+        mockKeyStore.store[AppConstants.Keys.Storage.suspendedPlugins] = ["plugin.z", " ", "../escape", "plugin.c"]
+        XCTAssertEqual(storage.loadSuspendedPluginIDs(), ["plugin.c", "plugin.z"], "加载封禁列表时必须过滤脏数据")
+    }
+
+    func testRemoveAllPluginData_deletesPersistedEntries() {
+        let pluginID = "test.plugin.delete.\(UUID().uuidString)"
+        storage.savePluginData(pluginID: pluginID, key: "token", value: "secret")
+        XCTAssertEqual(storage.loadPluginData(pluginID: pluginID, key: "token"), "secret")
+
+        storage.removeAllPluginData(pluginID: pluginID)
+
+        XCTAssertNil(storage.loadPluginData(pluginID: pluginID, key: "token"), "删除后不应再读取到已清理的插件私有数据")
+        XCTAssertTrue(storage.loadAllPluginData(pluginID: pluginID).isEmpty)
     }
 }
 

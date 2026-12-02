@@ -91,19 +91,54 @@ public enum JSONRepairProcessor {
     // MARK: - 私有辅助
 
     /// 从可能包含前导/尾随自然语言说明的文本中提取最外层 JSON 片段。
-    /// 支持流式截断（无闭合括号时仍剥离前导说明）并跳过形如 `[提示]` 的非 JSON 方括号前缀。
+    /// 使用字符串感知的括号深度匹配定位首个完整根 JSON 对象的闭合位置，
+    /// 避免尾随自然语言中的 `}` / `]`（如 `[注：...]`）被 `lastIndex(of:)` 误截入；
+    /// 流式截断尚无闭合括号时仍剥离前导说明，交由 PartialJSON 补全。
     private static func extractOutermostJSONSlice(from text: String) -> String {
         guard let startIndex = findJSONStartIndex(in: text) else {
             return text
         }
-        let expectedClose: Character = text[startIndex] == JSONToken.openingBrace
-            ? JSONToken.closingBrace
-            : JSONToken.closingBracket
-        if let endIndex = text.lastIndex(of: expectedClose), startIndex <= endIndex {
+        if let endIndex = findMatchingClosingBracketIndex(in: text, from: startIndex) {
             return String(text[startIndex...endIndex])
         }
         // 流式截断尚无闭合括号：仍剥离前导自然语言废话，交由 PartialJSON 补全
         return String(text[startIndex...])
+    }
+
+    /// 字符串感知的括号深度匹配，定位从 `startIndex` 开始的最外层 JSON 闭合括号索引
+    private static func findMatchingClosingBracketIndex(in text: String, from startIndex: String.Index) -> String.Index? {
+        let openChar = text[startIndex]
+        let closeChar: Character = openChar == JSONToken.openingBrace
+            ? JSONToken.closingBrace
+            : JSONToken.closingBracket
+        var depth = 0
+        var inString = false
+        var escape = false
+        var idx = startIndex
+
+        while idx < text.endIndex {
+            let ch = text[idx]
+            if inString {
+                if escape {
+                    escape = false
+                } else if ch == JSONToken.backslash {
+                    escape = true
+                } else if ch == JSONToken.doubleQuote {
+                    inString = false
+                }
+            } else if ch == JSONToken.doubleQuote {
+                inString = true
+            } else if ch == openChar {
+                depth += 1
+            } else if ch == closeChar {
+                depth -= 1
+                if depth == 0 {
+                    return idx
+                }
+            }
+            idx = text.index(after: idx)
+        }
+        return nil
     }
 
     /// 查找合法 JSON 起始位置：遇到 `{` 直接命中；遇到 `[` 时需后续首非空白字符符合 JSON 值起始特征

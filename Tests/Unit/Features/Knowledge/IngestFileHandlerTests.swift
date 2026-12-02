@@ -106,8 +106,19 @@ final class IngestFileHandlerTests: XCTestCase {
     // MARK: - isLLMConfigured
 
     /// 验证 isLLMConfigured 反映 LLM 服务状态
-    func testIsLLMConfiguredReflectsLLMService() {
-        // MockLLMService 默认 isEnabled=true, apiKey=""
+    func testIsLLMConfiguredReflectsLLMService() throws {
+        let mockLLM = try XCTUnwrap(coordinator.llmService as? MockLLMService)
+        let oldKey = mockLLM.apiKey
+        let oldEnabled = mockLLM.isEnabled
+        defer {
+            mockLLM.apiKey = oldKey
+            mockLLM.isEnabled = oldEnabled
+        }
+
+        // MockLLMService 默认 isEnabled=true, apiKey="mock_key" -> 已就绪
+        XCTAssertTrue(coordinator.isLLMConfigured, "MockLLMService 默认配置有效 apiKey 时 isLLMConfigured 应为 true")
+
+        mockLLM.apiKey = ""
         XCTAssertFalse(coordinator.isLLMConfigured, "apiKey 为空时 isLLMConfigured 应为 false")
     }
 }

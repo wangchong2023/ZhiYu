@@ -51,13 +51,13 @@ actor IngestService: IngestServiceProtocol {
         fileSize: Int64? = nil,
         sourceType: String? = nil
     ) async throws -> KnowledgePage {
+        try Task.checkCancellation()
         let startTime = Date()
         let manager = dbManager  // 捕获以跨 actor 边界传递
         // Finding #18 修复：通过 TransactionGatekeeper 获取事务许可，排空期间抛 draining
         try await manager.incrementActiveTransactions()
 
-        // Bug #120 修复：defer 中 fire-and-forget Task 不保证及时执行，
-        // 改为在所有退出路径前 await 释放事务许可
+        // Bug #120 & #336 修复：所有退出路径严格精确释放一次事务许可（不在 throw 前重复 decrement）
         do {
             let pageID = UUID()
 
@@ -71,7 +71,7 @@ actor IngestService: IngestServiceProtocol {
             )
 
             // 2. 创建包含归档信息的原始页面
-            // Bug #136 修复：anyCreatePage 失败时返回 nil，需处理
+            // Bug #136 修复：anyCreatePage 失败时返回 nil，由统一 catch 释放事务许可，避免双重 decrement
             guard let rawPage = await pageStore.anyCreatePage(
                 title: title,
                 pageType: type,
@@ -84,7 +84,6 @@ actor IngestService: IngestServiceProtocol {
                 sourceType: sourceType,
                 forceDeepScan: forceDeepScan
             ) else {
-                await manager.decrementActiveTransactions()
                 throw AppError.ingest(L10n.Ingest.error)
             }
 
@@ -176,9 +175,14 @@ actor IngestService: IngestServiceProtocol {
         return page
     }
 
-    /// 安全地将文本中的概念匹配替换为双链（Bug #58 修复：保护已有双链、Markdown 链接与代码块，并过滤纯空白概念）
+    /// 安全地将文本中的概念匹配替换为双链（保护已有双链、Markdown 链接与代码块，裁剪空白并按大小写去重）
     static func linkConceptsSafely(content: String, concepts: [String]) -> String {
-        let validConcepts = concepts.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        var seenLower: Set<String> = []
+        let validConcepts = concepts.compactMap { raw -> String? in
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seenLower.insert(trimmed.lowercased()).inserted else { return nil }
+            return trimmed
+        }
         guard !validConcepts.isEmpty else { return content }
 
         // 1. 保护已有双链、Markdown 链接和代码块

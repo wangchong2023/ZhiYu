@@ -60,14 +60,15 @@ extension GraphLayoutProcessor {
 
         var undirectedEdges: Set<EdgePair> = []
         for edge in edges {
-            if nodeIDs.contains(edge.source) && nodeIDs.contains(edge.target) {
-                let pair = EdgePair(min(edge.source, edge.target), max(edge.source, edge.target))
-                if undirectedEdges.insert(pair).inserted {
-                    adjacency[edge.source]?.insert(edge.target)
-                    adjacency[edge.target]?.insert(edge.source)
-                    nodeDegree[edge.source, default: 0] += 1
-                    nodeDegree[edge.target, default: 0] += 1
-                }
+            guard edge.source != edge.target,
+                  nodeIDs.contains(edge.source),
+                  nodeIDs.contains(edge.target) else { continue }
+            let pair = EdgePair(min(edge.source, edge.target), max(edge.source, edge.target))
+            if undirectedEdges.insert(pair).inserted {
+                adjacency[edge.source]?.insert(edge.target)
+                adjacency[edge.target]?.insert(edge.source)
+                nodeDegree[edge.source, default: 0] += 1
+                nodeDegree[edge.target, default: 0] += 1
             }
         }
         return GraphStructures(adjacency: adjacency, nodeDegree: nodeDegree, undirectedEdges: undirectedEdges)
@@ -94,7 +95,11 @@ extension GraphLayoutProcessor {
         return (community, communityNodes)
     }
 
-    /// 迭代优化社区分配
+    private enum CommunityConstants {
+        static let maxRefinementIterations: Int = 10
+    }
+
+    /// 迭代优化社区分配（按确定性节点与社区顺序遍历，消除 Dictionary 随机哈希导致的聚类抖动）
     private static func refineCommunities(
         community: inout [UUID: Int],
         communityNodes: inout [Int: Set<UUID>],
@@ -105,10 +110,9 @@ extension GraphLayoutProcessor {
         var currentModularity = calculateModularity(community: community, adjacency: adjacency, nodeDegree: nodeDegree, m: m)
         var improved = true
         var iteration = 0
-        let maxIterations = 10
-        let nodeIDs = Array(community.keys)
+        let nodeIDs = community.keys.sorted { $0.uuidString < $1.uuidString }
 
-        while improved && iteration < maxIterations {
+        while improved && iteration < CommunityConstants.maxRefinementIterations {
             improved = false
             iteration += 1
 
@@ -164,7 +168,7 @@ extension GraphLayoutProcessor {
         var bestComm = currentComm
         var bestGain = 0.0
 
-        for (targetComm, _) in neighborCommunities {
+        for targetComm in neighborCommunities.keys.sorted() {
             let gain = calculateModularityGain(
                 nodeID: nodeID,
                 targetComm: targetComm,
@@ -203,17 +207,14 @@ extension GraphLayoutProcessor {
             }
         }
 
-        let nodeIndexMap = Dictionary(uniqueKeysWithValues: workingNodes.enumerated().map { ($0.element.id, $0.offset) })
-
-        for (nodeID, comm) in community {
+        for idx in workingNodes.indices {
+            let nodeID = workingNodes[idx].id
+            guard let comm = community[nodeID] else { continue }
             let internalEdges = communityInternalEdges[comm] ?? 0
             let totalEdges = communityTotalEdges[comm] ?? 1
             let cohesion = Double(internalEdges) / Double(totalEdges)
-
-            if let idx = nodeIndexMap[nodeID] {
-                workingNodes[idx].communityID = comm
-                workingNodes[idx].communityCohesion = cohesion
-            }
+            workingNodes[idx].communityID = comm
+            workingNodes[idx].communityCohesion = cohesion
         }
 
         return workingNodes

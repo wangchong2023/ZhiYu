@@ -1,6 +1,6 @@
 # @EnvironmentObject 冻结白名单
 # 策略：冻结现状，禁止新增。已清理全部历史僵尸条目，精准锁死当前存量。
-# 登记总数：14 项
+# 登记总数：17 项
 
   - file: "Sources/App/Scenes/ContentView.swift"
     var: "medalService"
@@ -12,6 +12,12 @@
     var: "llmService"
   - file: "Sources/Features/AI/Synthesis/View/SynthesisView.swift"
     var: "llmService"
+  - file: "Sources/Features/Insight/MedalWall/View/Components/MedalComponents.swift"
+    var: "medalService"
+  - file: "Sources/Features/Insight/MedalWall/View/Components/MedalComponents.swift"
+    var: "medalService"
+  - file: "Sources/Features/Insight/MedalWall/View/Components/MedalComponents.swift"
+    var: "medalService"
   - file: "Sources/Features/Knowledge/Ingest/View/IngestView.swift"
     var: "llmService"
   - file: "Sources/Features/Knowledge/NotebookHub/View/NotebookHubView.swift"

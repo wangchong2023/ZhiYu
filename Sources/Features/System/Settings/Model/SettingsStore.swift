@@ -102,25 +102,58 @@ public final class SettingsStore {
 
     // ── 引导状态 ──
     public var hasShownGraphCoachMark: Bool {
-        get { boolSetting(for: AppConstants.Keys.Storage.hasShownGraphCoachMark, default: false) }
-        set { setSetting(newValue, for: AppConstants.Keys.Storage.hasShownGraphCoachMark) }
+        get {
+            access(keyPath: \.hasShownGraphCoachMark)
+            return boolSetting(for: AppConstants.Keys.Storage.hasShownGraphCoachMark, default: false)
+        }
+        set {
+            withMutation(keyPath: \.hasShownGraphCoachMark) {
+                setSetting(newValue, for: AppConstants.Keys.Storage.hasShownGraphCoachMark)
+            }
+        }
     }
 
     // ── iCloud 同步偏好 ──
     public var iCloudConflictResolution: String {
-        get { stringSetting(for: AppConstants.Keys.Storage.iCloudConflictResolution, default: AppConstants.Storage.ConflictResolution.merge) }
-        set { setSetting(newValue, for: AppConstants.Keys.Storage.iCloudConflictResolution) }
+        get {
+            access(keyPath: \.iCloudConflictResolution)
+            return stringSetting(for: AppConstants.Keys.Storage.iCloudConflictResolution, default: AppConstants.Storage.ConflictResolution.merge)
+        }
+        set {
+            withMutation(keyPath: \.iCloudConflictResolution) {
+                setSetting(newValue, for: AppConstants.Keys.Storage.iCloudConflictResolution)
+            }
+        }
     }
 
     public var iCloudAutoSync: Bool {
-        get { boolSetting(for: AppConstants.Keys.Storage.iCloudAutoSync, default: false) }
-        set { setSetting(newValue, for: AppConstants.Keys.Storage.iCloudAutoSync) }
+        get {
+            access(keyPath: \.iCloudAutoSync)
+            return boolSetting(for: AppConstants.Keys.Storage.iCloudAutoSync, default: false)
+        }
+        set {
+            withMutation(keyPath: \.iCloudAutoSync) {
+                setSetting(newValue, for: AppConstants.Keys.Storage.iCloudAutoSync)
+            }
+        }
     }
 
     // ── 协作用户名 ──
     public var collabUsername: String {
-        get { stringSetting(for: AppConstants.Keys.Storage.userName, default: "") }
-        set { setSetting(newValue, for: AppConstants.Keys.Storage.userName) }
+        get {
+            access(keyPath: \.collabUsername)
+            return stringSetting(for: AppConstants.Keys.Storage.userName, default: "")
+        }
+        set {
+            withMutation(keyPath: \.collabUsername) {
+                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    keyStore?.removeObject(forKey: AppConstants.Keys.Storage.userName)
+                } else {
+                    setSetting(trimmed, for: AppConstants.Keys.Storage.userName)
+                }
+            }
+        }
     }
 
     /// 重置
@@ -129,10 +162,15 @@ public final class SettingsStore {
         isBiometricEnabled = true
         showPerfDashboard = false
         hasShownGraphCoachMark = false
-        guard let ks = keyStore else { return } // inject_exempt: DI 就绪性检查（Key 返回非可选，测试时未注册会崩溃，故保留 resolveOptional）
-        ks.removeObject(forKey: AppConstants.Keys.Storage.iCloudConflictResolution)
-        ks.removeObject(forKey: AppConstants.Keys.Storage.iCloudAutoSync)
-        ks.removeObject(forKey: AppConstants.Keys.Storage.userName)
+        withMutation(keyPath: \.iCloudConflictResolution) {
+            keyStore?.removeObject(forKey: AppConstants.Keys.Storage.iCloudConflictResolution)
+        }
+        withMutation(keyPath: \.iCloudAutoSync) {
+            keyStore?.removeObject(forKey: AppConstants.Keys.Storage.iCloudAutoSync)
+        }
+        withMutation(keyPath: \.collabUsername) {
+            keyStore?.removeObject(forKey: AppConstants.Keys.Storage.userName)
+        }
     }
 }
 

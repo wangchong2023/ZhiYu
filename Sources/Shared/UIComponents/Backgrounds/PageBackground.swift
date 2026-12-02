@@ -18,7 +18,12 @@ import UFPDesignSystem
 public struct MeshGradientView: View {
     @Environment(\.interfaceIdiom) private var interfaceIdiom
 
-    public init() {}
+    /// 背景主色调，默认跟随全局主题强调色
+    public let accentColor: Color
+
+    public init(accentColor: Color = .appAccent) {
+        self.accentColor = accentColor
+    }
     
     public var body: some View {
         GeometryReader { geometry in
@@ -38,8 +43,9 @@ public struct MeshGradientView: View {
                             ],
                             colors: [
                                 .appBackground, .appBackground, .appBackground,
-                                // swiftlint:disable:next magic_numbers_opacity
-                                .appAccent.opacity(DesignTokens.Opacity.medium), .appConcept.opacity(DesignTokens.Opacity.glass), .appSource.opacity(0.18),
+                                accentColor.opacity(DesignTokens.Opacity.medium),
+                                accentColor.opacity(DesignTokens.Opacity.glass),
+                                accentColor.opacity(DesignTokens.Opacity.light),
                                 .appBackground, .appBackground, .appBackground
                             ],
                             smoothsColors: true
@@ -70,7 +76,7 @@ public struct MeshGradientView: View {
                 context.stroke(Path { p in
                     p.move(to: CGPoint(x: 0, y: y))
                     p.addLine(to: CGPoint(x: size.width, y: y))
-                }, with: .color(Color.appAccent.opacity(DesignTokens.Opacity.ghost)), lineWidth: 0.5)
+                }, with: .color(accentColor.opacity(DesignTokens.Opacity.ghost)), lineWidth: 0.5)
             }
             
             for col in 0...cols {
@@ -78,7 +84,7 @@ public struct MeshGradientView: View {
                 context.stroke(Path { p in
                     p.move(to: CGPoint(x: x, y: 0))
                     p.addLine(to: CGPoint(x: x, y: size.height))
-                }, with: .color(Color.appAccent.opacity(DesignTokens.Opacity.ghost)), lineWidth: 0.5)
+                }, with: .color(accentColor.opacity(DesignTokens.Opacity.ghost)), lineWidth: 0.5)
             }
         }
     }
@@ -123,7 +129,7 @@ public struct PageBackgroundView: View {
     
     public var body: some View {
         ZStack {
-            MeshGradientView()
+            MeshGradientView(accentColor: accentColor)
             VStack {
                 AmbientGlowView(color: accentColor)
                     .frame(height: DesignTokens.Metrics.backgroundDecorativeSize)
@@ -134,5 +140,6 @@ public struct PageBackgroundView: View {
         .ignoresSafeArea()
         .background(Color.appBackground)
         .drawingGroup()
+        .allowsHitTesting(false)
     }
 }

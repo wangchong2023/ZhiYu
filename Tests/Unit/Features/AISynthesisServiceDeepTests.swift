@@ -272,6 +272,59 @@ final class AISynthesisServiceDeepTests: XCTestCase {
         XCTAssertFalse(result.isEmpty, "过短响应应触发 fallback")
     }
 
+    func testPresentationFallbackUsesSourceWithoutControlInstructions() async throws {
+        await MainActor.run { mockLLM.defaultResponse = "" }
+        let instruction = "instruction-marker-do-not-export"
+        let source = "# Architecture topic\n- First fact\n- Second fact"
+
+        let result = try await AISynthesisService.shared.generatePresentation(
+            content: "\(instruction)\n\n\(source)", fallbackSource: source
+        )
+
+        XCTAssertFalse(result.contains(instruction))
+        XCTAssertTrue(result.contains("Architecture topic"))
+    }
+
+    func testPresentationStrictModePropagatesLLMErrors() async throws {
+        await MainActor.run {
+            mockLLM.shouldThrow = true
+            mockLLM.throwError = LLMError.notConfigured
+        }
+
+        do {
+            _ = try await AISynthesisService.shared.generatePresentation(
+                content: "instruction", fallbackSource: "source", propagateErrors: true
+            )
+            XCTFail("模型调用失败必须向上报告")
+        } catch is LLMError {
+            // 保留模型错误供界面展示。
+        } catch {
+            XCTFail("错误类型发生变化: \(error)")
+        }
+    }
+
+    func testPresentationStrictModeRejectsEmptyResponse() async throws {
+        await MainActor.run { mockLLM.defaultResponse = "" }
+        do {
+            _ = try await AISynthesisService.shared.generatePresentation(
+                content: "instruction", fallbackSource: "source", propagateErrors: true
+            )
+            XCTFail("空响应不能作为成功的合成结果")
+        } catch {
+            // 空响应必须向调用方报告。
+        }
+    }
+
+    func testInfographicRejectsProseMentioningGraphSyntax() async throws {
+        await MainActor.run { mockLLM.defaultResponse = "• graph TD\n这是对提示词和节点格式的分析，不是 Mermaid 代码。" }
+        do {
+            _ = try await AISynthesisService.shared.generateInfographic(content: "source", propagateErrors: true)
+            XCTFail("说明文字不能作为信息图")
+        } catch {
+            // 没有独立图表声明时应报告错误。
+        }
+    }
+
     /// 验证 generatePresentation 使用 try? 降级，LLM 抛错时走 fallback
     /// - Note: C-14/Bug#1 评估结论 — generatePresentation/generateQuiz/generateInfographic/
     ///   generateReport/expandKnowledge 使用 try? 降级是有意设计，这些方法有 fallback 逻辑
@@ -791,14 +844,16 @@ final class AISynthesisServiceDeepTests: XCTestCase {
         }
     }
 
-    /// 验证 synthesize(.slides) 在 LLM 抛错时静默降级（因 generatePresentation 用 try?）。
+    /// 验证页面级合成在模型失败时不会保存占位结果。
     func testSynthesizeSlidesLLMThrowsSilentDegrade() async throws {
         await MainActor.run { mockLLM.shouldThrow = true }
 
-        // slides 走 generatePresentation，使用 try? 降级
-        let result = try await AISynthesisService.shared.synthesize(type: .slides, content: "内容")
-
-        XCTAssertFalse(result.isEmpty, "slides 在 LLM 抛错时应降级返回 fallback")
+        do {
+            _ = try await AISynthesisService.shared.synthesize(type: .slides, content: "内容")
+            XCTFail("模型失败应向调用方报告")
+        } catch {
+            // 预期错误向调用方传播。
+        }
     }
 
     // MARK: - currentLLM 动态解析

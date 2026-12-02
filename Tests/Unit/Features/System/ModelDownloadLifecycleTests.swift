@@ -201,4 +201,27 @@ final class ModelDownloadLifecycleTests: XCTestCase {
             XCTAssertEqual(error.code, .unsupportedURL)
         }
     }
+
+    // MARK: - 6. 缺陷 #323 回归：modelId 归一化、多点路径名兜底与非有限进度钳位
+
+    func testModelDownloadManager_normalizesModelIDAndSanitizesProgressAndDots() async {
+        XCTAssertEqual(ModelDownloadManager.sanitizedDestinationFileName(for: "..."), "model.bin")
+        XCTAssertEqual(ModelDownloadManager.sanitizedDestinationFileName(for: "../.."), "model.bin")
+        XCTAssertEqual(ModelDownloadManager.sanitizedDestinationFileName(for: ".hidden."), "hidden.bin")
+
+        XCTAssertEqual(ModelDownloadManager.sanitizedProgress(.nan), 0.0)
+        XCTAssertEqual(ModelDownloadManager.sanitizedProgress(.infinity), 0.0)
+        XCTAssertEqual(ModelDownloadManager.sanitizedProgress(-0.5), 0.0)
+        XCTAssertEqual(ModelDownloadManager.sanitizedProgress(1.8), 1.0)
+        XCTAssertEqual(ModelDownloadManager.sanitizedProgress(0.42), 0.42, accuracy: 0.0001)
+
+        let downloader = ModelDownloadManager(configuration: .ephemeral)
+        await downloader.registerChecksum(for: "  qwen-3b  ", checksum: "deadbeef")
+        let resolved = await downloader.getChecksum(for: "qwen-3b")
+        XCTAssertEqual(resolved, "deadbeef", "带首尾空白与无空白的同一 modelId 应命中同一任务键")
+
+        await downloader.registerChecksum(for: "   ", checksum: "ignored")
+        let blankChecksum = await downloader.getChecksum(for: "   ")
+        XCTAssertNil(blankChecksum, "纯空白 modelId 不应注册或命中校验和")
+    }
 }

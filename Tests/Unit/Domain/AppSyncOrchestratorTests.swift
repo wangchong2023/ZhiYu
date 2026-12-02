@@ -244,4 +244,21 @@ final class AppSyncOrchestratorTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - 缺陷 #359 回归：并发重入互斥守卫与 CancellationError 恢复 .idle
+
+    func testPerformSync_whenCancelledDuringPull_restoresIdleStatus() async {
+        provider.pullHandler = {
+            throw CancellationError()
+        }
+
+        do {
+            _ = try await orchestrator.performSync(localPages: localPages, localLogs: localLogs)
+            XCTFail("取消同步应抛出 CancellationError")
+        } catch is CancellationError {
+            XCTAssertEqual(orchestrator.syncStatus, .idle, "同步被取消时应恢复为 .idle，而非卡死在 .syncing 或误报 .error")
+        } catch {
+            XCTFail("应抛出 CancellationError，实际为: \(error)")
+        }
+    }
 }

@@ -48,6 +48,10 @@ enum MacSceneBuilder {
                     appEnv: appEnv, appModel: appModel, dependencies: dependencies,
                     themeManager: themeManager, onboardingService: onboardingService
                 ))
+                .background(MacWindowConfigurator(minSize: CGSize(
+                    width: DesignTokens.Metrics.minWindowWidth,
+                    height: DesignTokens.Metrics.minWindowHeight
+                )))
                 .onAppear {
                     syncAppAppearance(with: themeManager.colorSchemeMode)
                 }
@@ -59,6 +63,8 @@ enum MacSceneBuilder {
             width: DesignTokens.Metrics.macMainWindowWidth,
             height: DesignTokens.Metrics.macMainWindowHeight
         )
+        .windowBackgroundDragBehavior(.enabled)
+        .windowResizability(.contentMinSize)
         .commands { MacMenuCommands() }
     }
 
@@ -81,6 +87,10 @@ enum MacSceneBuilder {
                     appEnv: appEnv, appModel: appModel, dependencies: dependencies,
                     themeManager: themeManager, onboardingService: onboardingService
                 ))
+                .background(MacWindowConfigurator(minSize: CGSize(
+                    width: DesignTokens.Metrics.macSettingsWindowWidth,
+                    height: DesignTokens.Metrics.macSettingsWindowHeight
+                )))
         }
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified)
@@ -118,7 +128,7 @@ enum MacSceneBuilder {
         ) { SubscriptionPlanView() }
 
         auxiliaryWindow(
-            title: L10n.Settings.Section.ai, id: "ai-settings",
+            title: L10n.Settings.Section.ai, id: AuxiliaryWindowID.aiSettings,
             width: DesignTokens.Metrics.macSettingsWindowWidth,
             height: DesignTokens.Metrics.macSettingsWindowHeight,
             injection: injection
@@ -154,6 +164,10 @@ enum MacSceneBuilder {
                 .frame(minWidth: minWidth ?? width, minHeight: height)
                 .modifier(MacAuxiliaryWindowCentering())
                 .modifier(injection)
+                .background(MacWindowConfigurator(minSize: CGSize(
+                    width: minWidth ?? width,
+                    height: height
+                )))
         }
         .defaultSize(width: width, height: height)
         .defaultPosition(.center)

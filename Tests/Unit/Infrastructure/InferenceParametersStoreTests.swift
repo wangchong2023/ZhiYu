@@ -159,4 +159,56 @@ final class InferenceParametersStoreTests: XCTestCase {
         XCTAssertEqual(loaded?.temperature, 0.2)
         XCTAssertEqual(store.allConfigurations().count, 1)
     }
+
+    // MARK: - 缺陷 #300 回归：NaN/Infinity 毒丸防持久化崩溃、空白 modelId 拦截与超参安全钳位
+
+    /// 验证保存含 NaN/Infinity/越界超参的配置会被安全钳位，不破坏 JSONEncoder 持久化且拒绝空白 modelId
+    func testSaveParameters_sanitizesNaNInfinityOutOfBoundsAndRejectsBlankModelId() {
+        let blankConfig = InferenceParametersConfig(
+            modelId: "   \t  ",
+            presetName: "custom",
+            temperature: 0.7,
+            topP: 0.9,
+            topK: 40,
+            maxTokens: 1024
+        )
+        store.saveParameters(blankConfig)
+        XCTAssertTrue(store.allConfigurations().isEmpty, "纯空白 modelId 的推理配置必须被拒绝")
+
+        let poisonedConfig = InferenceParametersConfig(
+            modelId: "model-poison",
+            presetName: "   ",
+            temperature: .nan,
+            topP: .infinity,
+            topK: -5,
+            maxTokens: 0
+        )
+        store.saveParameters(poisonedConfig)
+
+        let loaded = store.loadParameters(for: "model-poison")
+        XCTAssertNotNil(loaded)
+        XCTAssertTrue(loaded?.temperature.isFinite ?? false, "NaN temperature 必须回退至有限默认值")
+        XCTAssertEqual(loaded?.temperature, 0.7)
+        XCTAssertTrue(loaded?.topP.isFinite ?? false, "Infinity topP 必须回退至有限默认值")
+        XCTAssertEqual(loaded?.topP, 0.9)
+        XCTAssertEqual(loaded?.topK, 1, "非正 topK 必须钳位至下限 1")
+        XCTAssertEqual(loaded?.maxTokens, 1, "非正 maxTokens 必须钳位至下限 1")
+        XCTAssertEqual(loaded?.presetName, "balanced", "纯空白预设名应回退默认值")
+
+        // 验证极端越界大值被钳位到上限
+        let oversized = InferenceParametersConfig(
+            modelId: "model-oversized",
+            presetName: "custom",
+            temperature: 99.0,
+            topP: 5.0,
+            topK: 999,
+            maxTokens: 999_999
+        )
+        store.saveParameters(oversized)
+        let clamped = store.loadParameters(for: "model-oversized")
+        XCTAssertEqual(clamped?.temperature, 2.0)
+        XCTAssertEqual(clamped?.topP, 1.0)
+        XCTAssertEqual(clamped?.topK, 100)
+        XCTAssertEqual(clamped?.maxTokens, 32_768)
+    }
 }

@@ -61,7 +61,7 @@ public struct LocalModelManagerView: View {
         VStack(spacing: 0) {
             // 顶层 Segmented 分栏控制器
             topSegmentedControl
-                .padding(.horizontal, DesignTokens.Spacing.medium)
+                .padding(.horizontal, DesignTokens.Spacing.giant)
                 .padding(.top, DesignTokens.SystemSpacing.small)
                 .padding(.bottom, DesignTokens.SystemSpacing.tiny)
 

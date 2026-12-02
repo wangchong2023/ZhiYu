@@ -57,13 +57,19 @@ public final class GoogleAuthStrategy: AuthStrategy {
         infoPlist: [String: Any]?,
         sdkClientID: String?
     ) -> String? {
-        let fromInfo = infoPlist?[FeatureConstants.GoogleConfig.clientIDKey] as? String
-        let candidate = fromInfo ?? sdkClientID
-        guard let candidate, !candidate.isEmpty,
-              candidate != FeatureConstants.GoogleConfig.placeholderClientID else {
-            return nil
+        let candidates = [
+            infoPlist?[FeatureConstants.GoogleConfig.clientIDKey] as? String,
+            sdkClientID
+        ]
+        for rawCandidate in candidates {
+            guard let trimmed = rawCandidate?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !trimmed.isEmpty,
+                  trimmed != FeatureConstants.GoogleConfig.placeholderClientID else {
+                continue
+            }
+            return trimmed
         }
-        return candidate
+        return nil
     }
     
     /// 返回当前有效的 Google 客户端 ID
@@ -109,7 +115,8 @@ public final class GoogleAuthStrategy: AuthStrategy {
         }
 
         let data = try await signInProvider.signIn(presenting: anchor)
-        guard !data.idToken.isEmpty else {
+        let trimmedIDToken = data.idToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedIDToken.isEmpty else {
             throw AppError.auth(domain: FeatureConstants.ModuleName.googleAuthStrategy, code: -2, description: L10n.Auth.googleTokenError)
         }
 
@@ -118,7 +125,7 @@ public final class GoogleAuthStrategy: AuthStrategy {
             identifier: data.userID ?? "",
             credential: FeatureConstants.GoogleConfig.oidcCredentialPlaceholder, // Google 使用 idToken 发往后端，传非空以绕过 @NotBlank 校验
             extraInfo: [
-                "idToken": data.idToken,
+                "idToken": trimmedIDToken,
                 "email": data.email ?? "",
                 "nickname": data.name ?? "",
                 "state": UUID().uuidString // C 端原生 App（RFC 8252）本地生成 state，后端 lenient 仅要求非空

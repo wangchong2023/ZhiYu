@@ -19,10 +19,33 @@ import Foundation
 final class ActivityService: LiveActivityProtocol {
     static let shared = ActivityService()
 
+    private enum ActivityLimits {
+        static let initialProgress: Double = 0.05
+        static let minProgress: Double = 0.0
+        static let maxProgress: Double = 1.0
+        static let percentScale: Double = 100.0
+        static let maxConcurrentActivities: Int = 5
+    }
+
+    /// 归一化实时活动进度值至 [0.0, 1.0]：拦截 NaN/Infinity 防止 Int(progress * 100) 触发 Swift 运行时崩溃
+    internal static func sanitizedProgress(_ rawProgress: Double) -> Double {
+        guard rawProgress.isFinite else { return ActivityLimits.minProgress }
+        return min(max(rawProgress, ActivityLimits.minProgress), ActivityLimits.maxProgress)
+    }
+
+    /// 格式化安全百分比整数 [0, 100]
+    internal static func sanitizedPercent(_ rawProgress: Double) -> Int {
+        Int((sanitizedProgress(rawProgress) * ActivityLimits.percentScale).rounded())
+    }
+
     #if os(iOS) && !targetEnvironment(macCatalyst)
     /// 任务 ID 与实时活动的映射表，支持多任务并发展示
     /// `Activity` 非 Sendable，但所有访问均在 `@MainActor` 上下文，由类级隔离保证线程安全。
     private var activeActivities: [UUID: Activity<AIProcessingAttributes>] = [:]
+    /// 按启动先后顺序记录活动 ID，确保超出上限时严格淘汰最旧活动而非随机哈希项
+    private var activityOrder: [UUID] = []
+    /// 记录在异步启动完成前已被取消结束的 ID，防止延迟启动完成后残留幽灵灵动岛
+    private var cancelledBeforeStartIDs: Set<UUID> = []
     #endif
 
     private init() {}
@@ -52,13 +75,14 @@ final class ActivityService: LiveActivityProtocol {
     ) {
         #if os(iOS) && !targetEnvironment(macCatalyst)
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        cancelledBeforeStartIDs.remove(id)
         
         Task { @MainActor in
             Logger.shared.debug("DynamicIsland_Preparing")
             
             let attributes = AIProcessingAttributes(taskName: name, startTime: Date())
             let contentState = AIProcessingAttributes.ContentState(
-                progress: 0.05,
+                progress: ActivityLimits.initialProgress,
                 status: target,
                 kind: kind,
                 sourceCount: sourceCount,
@@ -67,18 +91,28 @@ final class ActivityService: LiveActivityProtocol {
             )
             
             do {
-                if activeActivities.count >= 5 {
-                    if let oldestID = activeActivities.keys.first {
-                        await activeActivities[oldestID]?.end(nil, dismissalPolicy: .immediate)
-                        activeActivities.removeValue(forKey: oldestID)
+                // 若同 ID 已有活动先关闭，防止覆写引用造成旧灵动岛泄漏
+                if let existing = activeActivities.removeValue(forKey: id) {
+                    activityOrder.removeAll { $0 == id }
+                    await existing.end(nil, dismissalPolicy: .immediate)
+                }
+
+                while activeActivities.count >= ActivityLimits.maxConcurrentActivities,
+                      let oldestID = activityOrder.first {
+                    activityOrder.removeFirst()
+                    if let oldest = activeActivities.removeValue(forKey: oldestID) {
+                        await oldest.end(nil, dismissalPolicy: .immediate)
                     }
                 }
+
+                guard cancelledBeforeStartIDs.remove(id) == nil else { return }
                 
                 let activity = try Activity<AIProcessingAttributes>.request(
                     attributes: attributes,
                     content: ActivityContent(state: contentState, staleDate: nil)
                 )
                 activeActivities[id] = activity
+                activityOrder.append(id)
                 Logger.shared.debug("DynamicIsland_Started")
             } catch {
                 Logger.shared.error("DynamicIsland_Failed")
@@ -111,14 +145,15 @@ final class ActivityService: LiveActivityProtocol {
         #if os(iOS) && !targetEnvironment(macCatalyst)
         guard let activity = activeActivities[id] else { return }
         
+        let safeProgress = Self.sanitizedProgress(progress)
         var currentState = activity.content.state
-        currentState.progress = progress
+        currentState.progress = safeProgress
         currentState.status = message
         if sourceCount > 0 { currentState.sourceCount = sourceCount }
         if !currentFileName.isEmpty { currentState.currentFileName = currentFileName }
         if estimatedSecondsRemaining > 0 { currentState.estimatedSecondsRemaining = estimatedSecondsRemaining }
 
-        let title = LocalizedStringResource(stringLiteral: "\(Int(progress * 100))%")
+        let title = LocalizedStringResource(stringLiteral: "\(Self.sanitizedPercent(safeProgress))%")
         let body = LocalizedStringResource(stringLiteral: message)
         let alertConfiguration = AlertConfiguration(title: title, body: body, sound: .default)
         
@@ -132,13 +167,16 @@ final class ActivityService: LiveActivityProtocol {
     /// 结束指定任务的实时活动
     func endActivity(id: UUID) async {
         #if os(iOS) && !targetEnvironment(macCatalyst)
-        guard let activity = activeActivities[id] else { return }
+        guard let activity = activeActivities.removeValue(forKey: id) else {
+            cancelledBeforeStartIDs.insert(id)
+            return
+        }
+        activityOrder.removeAll { $0 == id }
         
         Logger.shared.debug("DynamicIsland_Ending")
         
         let content = ActivityContent(state: activity.content.state, staleDate: nil)
         await activity.end(content, dismissalPolicy: .immediate)
-        activeActivities.removeValue(forKey: id)
         #endif
     }
 }

@@ -26,7 +26,8 @@ public actor LiteRTMultimodalEmbeddingEngine: MultimodalEmbeddingProtocol {
         dimension: Int = MultimodalEmbeddingEngine.Constants.defaultDimension,
         fallbackEngine: MultimodalEmbeddingProtocol = MultimodalEmbeddingEngine.shared
     ) {
-        self.dimension = dimension
+        // 钳位非正维度，防止后续构造零向量时触发负数数组长度崩溃
+        self.dimension = max(MultimodalEmbeddingEngine.Constants.minDimension, dimension)
         self.fallbackEngine = fallbackEngine
     }
 

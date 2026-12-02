@@ -223,6 +223,29 @@ final class DatabaseManagerLifecycleTests: XCTestCase {
         let error = ZhiYuUnitTestHost.DatabaseError.draining
         XCTAssertNotNil(error, "ZhiYuUnitTestHost.DatabaseError.draining 应存在")
     }
+
+    // MARK: - 缺陷 #377 回归：hasValidSQLiteHeader 拦截 0 字节空文件与非 SQLite 伪造文件
+
+    func testHasValidSQLiteHeader_rejectsZeroByteAndFakeFilesAndAcceptsRealSQLite() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("sqlite-hdr-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let emptyFile = tempDir.appendingPathComponent("empty.sqlite3")
+        try Data().write(to: emptyFile)
+        XCTAssertFalse(DatabaseManager.hasValidSQLiteHeader(at: emptyFile), "0 字节截断文件绝不得被判为健康 SQLite")
+
+        let fakeFile = tempDir.appendingPathComponent("fake.sqlite3")
+        try Data(repeating: 0x41, count: 256).write(to: fakeFile)
+        XCTAssertFalse(DatabaseManager.hasValidSQLiteHeader(at: fakeFile), "非 SQLite 魔数头的伪造文件必须被拒绝")
+
+        let realDB = tempDir.appendingPathComponent("real.sqlite3")
+        let queue = try DatabaseQueue(path: realDB.path)
+        try queue.write { db in
+            try db.execute(sql: "CREATE TABLE t (id INTEGER PRIMARY KEY)")
+        }
+        XCTAssertTrue(DatabaseManager.hasValidSQLiteHeader(at: realDB), "真实 SQLite3 数据库文件应通过头部校验")
+    }
 }
 
 /// 测试用 DatabaseWriterProvider stub，用于验证 Finding #17 降级行为

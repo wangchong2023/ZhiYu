@@ -39,6 +39,11 @@ struct PluginSandboxGateway {
 
     /// 运行时：单次 JS 调用的最大执行耗时 (秒) (@SR-04)
     private static let executionTimeLimit: Double = AppConfig.pluginTimeoutLimit
+
+    private enum GatewayConstants {
+        static let defaultHTTPMethod = "GET"
+        static let invalidStorageKeyPermission = "storage.invalidKey"
+    }
     
     // MARK: - 网络请求审计
     
@@ -77,21 +82,28 @@ struct PluginSandboxGateway {
         var request = URLRequest(url: requestURL)
 
         if let opts = options {
-            let method = (opts["method"] as? String)?.uppercased() ?? "GET"
+            let rawMethod = (opts["method"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .uppercased()
+            let method = (rawMethod?.isEmpty == false ? rawMethod : nil) ?? GatewayConstants.defaultHTTPMethod
             // Bug #33 修复：限制 HTTP 方法为安全白名单，拒绝 DELETE/TRACE/CONNECT 等
-                guard PluginConstants.NetworkSecurity.allowedHTTPMethods.contains(method) else {
-                    throw PluginSandboxError.permissionDenied(PluginConstants.Permission.httpMethod)
-                }
+            guard PluginConstants.NetworkSecurity.allowedHTTPMethods.contains(method) else {
+                throw PluginSandboxError.permissionDenied(PluginConstants.Permission.httpMethod)
+            }
             request.httpMethod = method
             if let headers = opts["headers"] as? [String: String] {
-                // Bug #32 / #132 / #197 修复：修剪空白并大小写不敏感过滤危险 header，防止 " Authorization " 等变体绕过拦截
+                // Bug #32 / #132 / #197 / #351 修复：修剪空白并大小写不敏感过滤危险 header，且拒绝含 CR/LF 的 Header 值防 CRLF 注入
                 for (key, val) in headers {
-                    let normalizedHeaderKey = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let normalizedHeaderKey = trimmedKey.lowercased()
+                    // 使用 CharacterSet.newlines 按标量检测 CR/LF/CRLF 等所有换行符，避免 Swift 将 "\r\n" 视为单一簇导致 String.contains 漏检
+                    let containsCRLF = val.rangeOfCharacter(from: .newlines) != nil
                     guard !normalizedHeaderKey.isEmpty,
+                          !containsCRLF,
                           !PluginConstants.NetworkSecurity.blockedHeadersLowercased.contains(normalizedHeaderKey) else {
                         throw PluginSandboxError.permissionDenied(PluginConstants.Permission.httpHeader)
                     }
-                    request.setValue(val, forHTTPHeaderField: key.trimmingCharacters(in: .whitespacesAndNewlines))
+                    request.setValue(val, forHTTPHeaderField: trimmedKey)
                 }
             }
             if let body = opts["body"] as? String {
@@ -105,15 +117,24 @@ struct PluginSandboxGateway {
         return request
     }
     
-    /// 精确域名白名单匹配：允许完全相同或合法子域，拒绝空串与前缀欺骗
+    /// 精确域名白名单匹配：允许完全相同或合法子域，规范化 FQDN 尾点并拒绝空串/前导点号通配与前缀欺骗
     static func isHostAllowed(_ host: String, allowedDomains: [String]) -> Bool {
-        let normalizedHost = host.lowercased()
+        let normalizedHost = host
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .trimmingCharacters(in: CharacterSet(charactersIn: SystemConstants.Character.dot))
+        guard !normalizedHost.isEmpty else { return false }
+
         return allowedDomains.contains { domain in
-            let normalizedDomain = domain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            // 拒绝空字符串白名单（空字符串会匹配任意 host）
+            let trimmedDomain = domain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            // 拒绝空串与前导点号（如 ".com" / "."）避免非法宽泛匹配
+            guard !trimmedDomain.isEmpty, !trimmedDomain.hasPrefix(SystemConstants.Character.dot) else {
+                return false
+            }
+            let normalizedDomain = trimmedDomain.trimmingCharacters(in: CharacterSet(charactersIn: SystemConstants.Character.dot))
             guard !normalizedDomain.isEmpty else { return false }
             // 精确匹配或合法子域后缀匹配（".domain" 确保是子域，而非前缀欺骗）
-            return normalizedHost == normalizedDomain || normalizedHost.hasSuffix("." + normalizedDomain)
+            return normalizedHost == normalizedDomain || normalizedHost.hasSuffix(SystemConstants.Character.dot + normalizedDomain)
         }
     }
 
@@ -137,6 +158,12 @@ struct PluginSandboxGateway {
     ///   - value: 持久化文本数据
     /// - Throws: 包含存储超限的异常错误
     static func auditStorage(key: String, value: String) throws {
+        let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty,
+              key.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw PluginSandboxError.permissionDenied(GatewayConstants.invalidStorageKeyPermission)
+        }
+
         guard key.count <= maxKeyLength else {
             throw PluginSandboxError.keyLengthExceeded(maxKeyLength)
         }

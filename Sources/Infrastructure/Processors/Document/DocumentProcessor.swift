@@ -41,6 +41,7 @@ public final class DocumentExtractionService: DocumentExtractionServiceProtocol 
     /// - Parameter url: 文件物理路径
     /// - Returns: 返回解析出的纯文本字符串
     public func extractText(from url: URL) async throws -> String {
+        try Task.checkCancellation()
         let format = DocumentFormat.detectFormat(from: url)
         guard let processor = getProcessor(for: format) else {
             throw ProcessorError.extractionFailed
@@ -129,8 +130,12 @@ struct XlsxProcessorProxy: DocumentProcessor {
 
         var allText: [String] = []
 
-        // Step 2: 按确定顺序遍历提取每个子工作表中的文字，映射共享字符串索引
-        for (path, data) in archive.sorted(by: { $0.key < $1.key }) {
+        // Step 2: 按自然序遍历提取每个子工作表中的文字（确保 sheet2 排在 sheet10 之前）
+        let sortedSheets = archive.sorted {
+            $0.key.localizedStandardCompare($1.key) == .orderedAscending
+        }
+        for (path, data) in sortedSheets {
+            try Task.checkCancellation()
             if path.hasPrefix(ProcessorConstants.OOXML.excelWorksheetPrefix) && path.hasSuffix(ProcessorConstants.OOXML.xmlExtension) {
                 let parser = ExcelProcessor(xmlData: data)
                 if parser.parse() {
@@ -155,16 +160,28 @@ struct XlsxProcessorProxy: DocumentProcessor {
     }
 }
 
-/// 纯文本与 Markdown 格式处理器代理
+/// 纯文本与 Markdown 格式处理器代理（支持 UTF-8 优先 + 自动编码探测与 GB18030 中文降级）
 struct TextProcessorProxy: DocumentProcessor {
 
     /// 提取Text
     /// - Returns: 字符串
     func extractText(from url: URL) async throws -> String {
-        do {
-            return try String(contentsOf: url, encoding: .utf8)
-        } catch {
-            throw ProcessorError.extractionFailed
+        try Task.checkCancellation()
+        if let utf8Text = try? String(contentsOf: url, encoding: .utf8) {
+            return utf8Text
         }
+        var detectedEncoding: String.Encoding = .utf8
+        if let autoDetected = try? String(contentsOf: url, usedEncoding: &detectedEncoding) {
+            return autoDetected
+        }
+        let gb18030 = String.Encoding(
+            rawValue: CFStringConvertEncodingToNSStringEncoding(
+                CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)
+            )
+        )
+        if let gbText = try? String(contentsOf: url, encoding: gb18030) {
+            return gbText
+        }
+        throw ProcessorError.extractionFailed
     }
 }

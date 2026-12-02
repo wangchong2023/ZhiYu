@@ -58,7 +58,7 @@ struct AuthView: View {
 
     /// 桌面形态双栏画报布局（方案 B）：全窗统一协调背景 + 居中黄金比例双栏舞台（全屏超宽屏不再拉散）
     private var desktopLoginLayout: some View {
-        ZStack(alignment: .topTrailing) {
+        ZStack {
             // 整窗统一连续背景层，消除左右栏色差割裂
             themeManager.pageBackground()
                 .ignoresSafeArea()
@@ -78,50 +78,58 @@ struct AuthView: View {
                     Divider()
                         .opacity(DesignTokens.Opacity.subtle)
 
-                    // 右半边：等高玻璃登录表单区（方案 A：三段式节奏，顶部标题 → 核心登录 → 底部访客入口）
-                    ScrollView(showsIndicators: false) {
-                        VStack(spacing: 0) {
-                            Spacer(minLength: DesignTokens.Spacing.large)
+                    // 右半边：等高玻璃登录表单区（顶部内嵌控制条 + 三段式居中表单，避免非最大化时按钮骑跨卡片外框）
+                    VStack(spacing: 0) {
+                        desktopTopControlBar
+                            .padding(.horizontal, DesignTokens.Spacing.wide)
+                            .padding(.top, DesignTokens.Spacing.large)
 
-                            VStack(spacing: DesignTokens.Spacing.huge) {
-                                // 卡片登录承载容器 (保留 3D 翻转动画)
-                                Group {
-                                    if displayedRegion == .china {
-                                        AuthPhonePanel(
+                        GeometryReader { formProxy in
+                            ScrollView(showsIndicators: false) {
+                                VStack(spacing: 0) {
+                                    Spacer(minLength: DesignTokens.Spacing.medium)
+
+                                    VStack(spacing: DesignTokens.Spacing.huge) {
+                                        // 卡片登录承载容器 (保留 3D 翻转动画)
+                                        Group {
+                                            if displayedRegion == .china {
+                                                AuthPhonePanel(
+                                                    isLoading: $isLoading,
+                                                    isAgreementChecked: $isAgreementChecked,
+                                                    showPrivacySheet: $showPrivacySheet,
+                                                    showTermsSheet: $showTermsSheet,
+                                                    handleAuth: handleAuth
+                                                )
+                                            } else {
+                                                OverseasLoginCardView()
+                                                    .id(Localized.currentLanguage)
+                                                    .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1.0, z: 0.0))
+                                            }
+                                        }
+                                        .rotation3DEffect(.degrees(rotateDegrees), axis: (x: 0, y: 1.0, z: 0.0))
+
+                                        AuthOAuthPanel(
                                             isLoading: $isLoading,
                                             isAgreementChecked: $isAgreementChecked,
-                                            showPrivacySheet: $showPrivacySheet,
-                                            showTermsSheet: $showTermsSheet,
-                                            handleAuth: handleAuth
+                                            errorMessage: $errorMessage,
+                                            handleThirdPartyLogin: handleThirdPartyLogin
                                         )
-                                    } else {
-                                        OverseasLoginCardView()
-                                            .id(Localized.currentLanguage)
-                                            .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1.0, z: 0.0))
+                                    }
+
+                                    Spacer(minLength: DesignTokens.Spacing.huge)
+
+                                    VStack(spacing: DesignTokens.Spacing.medium) {
+                                        Divider()
+                                            .overlay(Color.appBorder.opacity(DesignTokens.Opacity.medium))
+                                        AuthGuestSection()
                                     }
                                 }
-                                .rotation3DEffect(.degrees(rotateDegrees), axis: (x: 0, y: 1.0, z: 0.0))
-
-                                AuthOAuthPanel(
-                                    isLoading: $isLoading,
-                                    isAgreementChecked: $isAgreementChecked,
-                                    errorMessage: $errorMessage,
-                                    handleThirdPartyLogin: handleThirdPartyLogin
-                                )
-                            }
-
-                            Spacer(minLength: DesignTokens.Spacing.huge)
-
-                            VStack(spacing: DesignTokens.Spacing.medium) {
-                                Divider()
-                                    .overlay(Color.appBorder.opacity(DesignTokens.Opacity.medium))
-                                AuthGuestSection()
+                                .frame(maxWidth: DesignTokens.Metrics.authFormWidth)
+                                .padding(.horizontal, DesignTokens.Spacing.wide)
+                                .padding(.bottom, DesignTokens.Spacing.giant)
+                                .frame(maxWidth: .infinity, minHeight: formProxy.size.height)
                             }
                         }
-                        .frame(maxWidth: DesignTokens.Metrics.authFormWidth)
-                        .padding(.horizontal, DesignTokens.Spacing.wide)
-                        .padding(.vertical, DesignTokens.Spacing.giant)
-                        .frame(maxWidth: .infinity, minHeight: stageHeight)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.appCard.opacity(DesignTokens.Opacity.prominent))
@@ -144,11 +152,6 @@ struct AuthView: View {
                 .padding(.vertical, DesignTokens.Spacing.giant)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-
-            // 窗口右上角低调悬浮控制条（区域切换 + 语言胶囊）
-            desktopTopControlBar
-                .padding(.horizontal, DesignTokens.Spacing.giant)
-                .padding(.top, DesignTokens.Spacing.large)
         }
         .policySheet(
             isPresented: $showPrivacySheet,

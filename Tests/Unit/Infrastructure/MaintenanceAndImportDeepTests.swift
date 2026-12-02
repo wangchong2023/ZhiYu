@@ -62,6 +62,104 @@ final class MaintenanceServiceDeepTests: XCTestCase {
         XCTAssertNotNil(service)
         await service.clearAllDeveloperData()
     }
+
+    // MARK: - 切库恢复、防重入与空白名防御回归 (#320)
+
+    /// generateInitialNotebooks 结束后应恢复用户原本选中的笔记本，而非停留在最后一个遍历的 Vault
+    func testGenerateInitialNotebooks_restoresOriginalVaultAfterCompletion() async {
+        let originalVault = Vault(name: "用户当前笔记本")
+        let researchVault = Vault(name: L10n.Vault.researchName)
+        let stubVaultService = MaintenanceStubVaultService(
+            vaults: [originalVault, researchVault],
+            currentVault: originalVault
+        )
+
+        let service = withDependencies {
+            $0.vaultService = stubVaultService
+        } operation: {
+            MaintenanceService()
+        }
+
+        _ = await service.generateInitialNotebooks()
+
+        XCTAssertEqual(
+            stubVaultService.currentVault?.id,
+            originalVault.id,
+            "生成初始笔记本完成后必须恢复用户原本选中的 Vault"
+        )
+    }
+
+    /// 并发重入调用 generateInitialNotebooks 时，第二次调用应被重入守卫拦截并立即返回空结果
+    func testGenerateInitialNotebooks_reentrantCallReturnsEmptyImmediately() async {
+        let originalVault = Vault(name: L10n.Vault.defaultName)
+        let stubVaultService = MaintenanceStubVaultService(
+            vaults: [originalVault],
+            currentVault: originalVault,
+            selectDelayNanoseconds: 80_000_000
+        )
+
+        let service = withDependencies {
+            $0.vaultService = stubVaultService
+        } operation: {
+            MaintenanceService()
+        }
+
+        async let firstCall = service.generateInitialNotebooks()
+        try? await Task.sleep(nanoseconds: 15_000_000)
+        let secondResult = await service.generateInitialNotebooks()
+        _ = await firstCall
+
+        XCTAssertEqual(secondResult.total, 0, "并发重入调用应立即返回 0 防止多 Vault 串写")
+        XCTAssertTrue(secondResult.details.isEmpty, "并发重入调用不应产生详情条目")
+    }
+
+    /// seedDefaultContent 传入纯空白笔记本名时应直接跳过，不落入兜底分支注入演示数据
+    func testSeedDefaultContent_whitespaceOnlyVaultNameSkipsInjection() async {
+        let stubVaultService = MaintenanceStubVaultService(vaults: [], currentVault: nil)
+        let spyLogger = MockLogger()
+
+        let service = withDependencies {
+            $0.vaultService = stubVaultService
+            $0.logger = spyLogger
+        } operation: {
+            MaintenanceService()
+        }
+
+        await service.seedDefaultContent(pages: [], vaultName: "   \n\t  ")
+
+        XCTAssertTrue(spyLogger.logEntries.isEmpty, "纯空白笔记本名不应触发种子注入或写入日志")
+    }
+}
+
+@MainActor
+private final class MaintenanceStubVaultService: VaultServiceProtocol {
+    var vaults: [Vault]
+    var selectedVaultID: UUID? { currentVault?.id }
+    var currentVault: Vault?
+    private let selectDelayNanoseconds: UInt64
+
+    init(vaults: [Vault], currentVault: Vault?, selectDelayNanoseconds: UInt64 = 0) {
+        self.vaults = vaults
+        self.currentVault = currentVault
+        self.selectDelayNanoseconds = selectDelayNanoseconds
+    }
+
+    func selectVaultAndWait(_ vault: Vault) async throws {
+        if selectDelayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: selectDelayNanoseconds)
+        }
+        currentVault = vault
+    }
+
+    func refreshPageCount(for vaultID: UUID) async {}
+    func selectVault(_ vault: Vault) { currentVault = vault }
+    func exitVault() { currentVault = nil }
+    func createVault(name: String, icon: String?, description: String?) {
+        vaults.append(Vault(name: name, icon: icon ?? "book", description: description ?? ""))
+    }
+    func updateVault(id: UUID, name: String, icon: String?, description: String?) {}
+    func renameVault(id: UUID, newName: String) {}
+    func deleteVault(id: UUID) {}
 }
 
 // MARK: - FileImportFileStore 补盲测试
@@ -145,5 +243,25 @@ final class FileImportFileStoreDeepTests: XCTestCase {
                 try? FileManager.default.removeItem(atPath: path)
             }
         }
+    }
+
+    // MARK: - 缺陷 #343 回归：扩展名前导点号去重、控制字符清理与目录拒绝复制
+
+    func testSaveDataAndCopyFile_sanitizesLeadingDotsControlCharsAndRejectsDirectory() throws {
+        let store = FileImportFileStore()
+
+        XCTAssertEqual(FileImportFileStore.sanitizeComponent(".md"), "md")
+        XCTAssertEqual(FileImportFileStore.sanitizeComponent("..hidden\n.txt"), "hidden\n".trimmingCharacters(in: .newlines) + ".txt")
+
+        let savedPath = try XCTUnwrap(store.saveData(Data([0x41]), category: .file, ext: ".md"))
+        defer { try? FileManager.default.removeItem(atPath: savedPath) }
+        XCTAssertFalse(savedPath.contains("..md"), "带前导点号的扩展名不应生成双点后缀")
+        XCTAssertTrue(savedPath.hasSuffix(".md"))
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("dir-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        XCTAssertNil(store.copyFile(at: tempDir, category: .file), "copyFile 必须拒绝目录路径")
     }
 }

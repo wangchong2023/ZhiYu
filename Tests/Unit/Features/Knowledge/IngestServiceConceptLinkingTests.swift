@@ -99,4 +99,12 @@ final class IngestServiceConceptLinkingTests: XCTestCase {
         XCTAssertEqual(resolved.count, 2, "regularFileURLs 必须排除子目录条目，仅返回常规文件")
         XCTAssertFalse(resolved.contains(where: { $0.lastPathComponent == "SubFolder" }))
     }
+
+    // MARK: - 7. 缺陷 #336 回归：重复概念大小写去重与空白裁剪
+
+    func testLinkConceptsSafely_deduplicatesCaseInsensitiveAndTrimsWhitespace() {
+        let content = "We build with Swift and swift every day."
+        let result = IngestService.linkConceptsSafely(content: content, concepts: ["  Swift  ", "swift", "SWIFT"])
+        XCTAssertEqual(result, "We build with [[Swift]] and [[Swift]] every day.", "重复/大小写等价概念应去重且裁剪首尾空白")
+    }
 }

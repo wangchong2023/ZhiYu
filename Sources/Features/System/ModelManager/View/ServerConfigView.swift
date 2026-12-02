@@ -269,7 +269,7 @@ struct ServerEditSheet: View {
     @State private var testResult: String?
 
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(title: server == nil ? L10n.ModelManager.Server.formAddTitle : L10n.ModelManager.Server.formEditTitle) {
             ZStack {
                 themeManager.pageBackground()
                     .ignoresSafeArea()
@@ -312,22 +312,20 @@ struct ServerEditSheet: View {
                 .appGroupedFormStyle()
                 .scrollContentBackground(.hidden)
             }
-            .navigationTitle(server == nil ? L10n.ModelManager.Server.formAddTitle : L10n.ModelManager.Server.formEditTitle)
-            .appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.ModelManager.Server.formCancel) {
-                        dismiss()
-                    }
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.ModelManager.Server.formSave) {
-                        saveServer()
-                    }
+        } headerActions: {
+            PanelCloseButton()
+                .accessibilityLabel(L10n.Common.close)
+                .keyboardShortcut(.cancelAction)
+        } footer: {
+            HStack(spacing: DesignTokens.Spacing.small) {
+                Spacer()
+                Button(L10n.ModelManager.Server.formCancel) { dismiss() }
+                Button(L10n.ModelManager.Server.formSave) { saveServer() }
                     .disabled(name.isEmpty || baseURL.isEmpty)
-                }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
             }
+            .padding(DesignTokens.Spacing.standardPadding)
         }
         .onAppear {
             if let server = server {

@@ -202,4 +202,32 @@ final class GraphCommunityProcessorEdgeTests: XCTestCase {
         XCTAssertNotNil(commC, "孤立节点应被分配社区 ID")
         XCTAssertEqual(result.first { $0.id == idA }?.communityID, result.first { $0.id == idB }?.communityID)
     }
+
+    // MARK: - 缺陷 #331 回归：重复节点防崩溃与确定性社区发现
+
+    func testDetectCommunities_duplicateNodeIDs_doesNotCrashAndIsDeterministic() {
+        let idA = UUID()
+        let idB = UUID()
+        let idC = UUID()
+        let nodes = [
+            GraphNode(id: idA, title: "A", pageType: .concept, position: .zero),
+            GraphNode(id: idA, title: "A-dup", pageType: .concept, position: .zero),
+            GraphNode(id: idB, title: "B", pageType: .concept, position: .zero),
+            GraphNode(id: idC, title: "C", pageType: .concept, position: .zero)
+        ]
+        let edges = [
+            GraphEdge(source: idA, target: idB),
+            GraphEdge(source: idB, target: idC),
+            GraphEdge(source: idA, target: idA)
+        ]
+
+        let baseline = GraphLayoutProcessor.detectCommunities(nodes: nodes, edges: edges).map(\.communityID)
+        XCTAssertEqual(baseline.count, 4)
+        XCTAssertTrue(baseline.allSatisfy { $0 != nil })
+
+        for _ in 0..<10 {
+            let current = GraphLayoutProcessor.detectCommunities(nodes: nodes, edges: edges).map(\.communityID)
+            XCTAssertEqual(current, baseline, "相同图的社区划分在多次运行间必须完全确定一致")
+        }
+    }
 }

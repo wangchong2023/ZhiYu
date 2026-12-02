@@ -152,6 +152,10 @@ final class SynthesisStoreTests: XCTestCase {
     }
 
     func testPerformSynthesis_WithOptionsAndCustomPrompt() async throws {
+        let mockLLM = SynthesisStoreControllableLLM()
+        mockLLM.defaultResponse = "# 高并发架构深度报告\n这是包含高并发架构视角的完整技术基座深度分析报告，用于验证控制选项合成路径。"
+        ServiceContainer.shared.register(mockLLM as any LLMServiceProtocol, for: (any LLMServiceProtocol).self)
+
         let type = SynthesisStore.SynthesisType.report
         let customOptions = SynthesisControlOptions(depth: .detailed, audience: .executive, tone: .academic, customPrompt: "包含高并发架构视角")
         let sourceText = "# 系统架构\n这是智宇应用的技术基座架构说明文档。面向 iOS/macOS/watchOS 多端同步。"

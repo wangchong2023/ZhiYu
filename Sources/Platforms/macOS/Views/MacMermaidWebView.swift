@@ -47,7 +47,7 @@ struct MermaidPlatformWebView: NSViewRepresentable {
             theme: MermaidMacSpec.theme,
             fallbackBulletPrefix: MermaidMacSpec.fallbackBulletPrefix
         )
-        nsView.loadHTMLString(html, baseURL: Bundle.main.bundleURL)
+        nsView.loadHTMLString(html, baseURL: Bundle.main.resourceURL)
     }
 
     /// 按比例缩放（macOS 使用 WKWebView.pageZoom 实现，与 iOS 保持 min/max 边界钳位）

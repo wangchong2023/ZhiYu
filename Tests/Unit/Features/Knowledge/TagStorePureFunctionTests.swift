@@ -7,6 +7,7 @@
 //
 
 import XCTest
+import UFPCore
 @testable import ZhiYuUnitTestHost
 
 @MainActor
@@ -90,5 +91,36 @@ final class TagStorePureFunctionTests: XCTestCase {
         let allTags = store.getAllTags(from: [pageA, pageB])
         let sortedTags = store.sortedTags(from: [pageA, pageB])
         XCTAssertEqual(Set(allTags.keys), Set(sortedTags), "getAllTags 的键应与 sortedTags 一致")
+    }
+
+    // MARK: - 空白标签过滤与写操作边界回归 (#322)
+
+    func testGetAllTagsAndSortedTags_ignoresWhitespaceOnlyTagsAndTrimsWhitespace() {
+        let page = KnowledgePage(title: "A", tags: ["  swift ", "   ", "", "\n\t", "ios"])
+        let counts = store.getAllTags(from: [page])
+        let sorted = store.sortedTags(from: [page])
+
+        XCTAssertEqual(counts, ["swift": 1, "ios": 1], "应裁剪空白并彻底过滤纯空白脏标签")
+        XCTAssertEqual(sorted, ["ios", "swift"], "排序列表不应包含空白标签")
+    }
+
+    func testTagMutations_rejectBlankInputsAndNoOpSameNameRename() async {
+        setupFullMockEnvironment()
+        defer {
+            DatabaseManager.shared.reset()
+            ServiceContainer.shared.reset()
+        }
+
+        let spyLogger = MockLogger()
+        ServiceContainer.shared.register(spyLogger as any LoggerProtocol, for: (any LoggerProtocol).self)
+        let activeStore = TagStore()
+
+        await activeStore.renameTag(old: "swift", to: "   ")
+        await activeStore.renameTag(old: "swift", to: " swift ")
+        await activeStore.deleteTag("   ")
+        await activeStore.bulkDeleteTags(["", "   ", "\n"])
+        activeStore.addNewTag("   ")
+
+        XCTAssertTrue(spyLogger.logEntries.isEmpty, "空白标签或同名重命名应被静默拦截，不应执行写库与记日志")
     }
 }

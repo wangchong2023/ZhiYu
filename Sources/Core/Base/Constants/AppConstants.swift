@@ -295,6 +295,8 @@ public struct AppConstants {
             public static let hasCompletedOnboarding = "app_has_completed_onboarding"
             public static let selectedTab = "app_selected_tab"
             public static let firstLaunchTime = "app.firstLaunchTime"
+            /// 主侧栏列宽迁移标记（v2：260pt → 200pt，清理旧的 NSSplitView 自动保存帧）
+            public static let sidebarWidthMigration = "app.sidebarWidthMigration.v2"
             
             // ── 认证与会话 ──
             public static let authIsAuthenticated = "auth.isAuthenticated"
@@ -464,9 +466,9 @@ extension AppConstants {
         /// 引用 SystemConstants.Version.defaultSemVer 作为默认值
         public static let semVer: String = SystemConstants.Version.defaultSemVer
         /// Git 短提交哈希（构建时自动注入）
-        public static let gitShortHash = "52ad917e"
+        public static let gitShortHash = "c9529d3d"
         /// 构建时间戳 ISO 8601（构建时自动注入）
-        public static let buildTimestamp = "2026-11-26T13:14:59Z"
+        public static let buildTimestamp = "2026-12-02T01:51:02Z"
     }
 
     /// 通用格式化常量

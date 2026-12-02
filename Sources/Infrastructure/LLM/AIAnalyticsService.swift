@@ -42,22 +42,57 @@ public struct AIAnalyticsService: AIAnalyticsServiceProtocol, Sendable {
         self.isEnabled = isEnabled
     }
 
+    private enum AnalyticsConstants {
+        static let usageKey = "usage"
+        static let promptTokensKey = "prompt_tokens"
+        static let completionTokensKey = "completion_tokens"
+        static let minValidCount: Int = 0
+        static let minCharsPerToken: Int = 1
+    }
+
+    internal struct UsageMetrics: Equatable, Sendable {
+        let model: String
+        let promptTokens: Int
+        let completionTokens: Int
+        let latencyMS: Int
+    }
+
+    /// 提取并清洗 LLM 用量指标：拦截空白模型名，兼容 Int/NSNumber，并钳位负数 Token 与负延迟
+    internal static func extractSafeUsageMetrics(
+        model: String,
+        response: [String: Any],
+        latency: Int
+    ) -> UsageMetrics? {
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedModel.isEmpty,
+              let usage = response[AnalyticsConstants.usageKey] as? [String: Any],
+              let rawPrompt = (usage[AnalyticsConstants.promptTokensKey] as? NSNumber)?.intValue,
+              let rawCompletion = (usage[AnalyticsConstants.completionTokensKey] as? NSNumber)?.intValue else {
+            return nil
+        }
+        return UsageMetrics(
+            model: trimmedModel,
+            promptTokens: max(AnalyticsConstants.minValidCount, rawPrompt),
+            completionTokens: max(AnalyticsConstants.minValidCount, rawCompletion),
+            latencyMS: max(AnalyticsConstants.minValidCount, latency)
+        )
+    }
+
     /// 记录单次 LLM 调用指标
     public func recordUsage(model: String, response: [String: Any], latency: Int) {
-        guard isEnabled else { return }
-
-        guard let usage = response["usage"] as? [String: Any],
-              let prompt = usage["prompt_tokens"] as? Int,
-              let completion = usage["completion_tokens"] as? Int else { return }
+        guard isEnabled,
+              let metrics = Self.extractSafeUsageMetrics(model: model, response: response, latency: latency) else {
+            return
+        }
 
         let governance = self.governance
         Task.detached(priority: .background) {
             await AIAnalyticsService.logCallAndTokenUsage(
                 governance: governance,
-                model: model,
-                promptTokens: prompt,
-                completionTokens: completion,
-                latency: latency
+                model: metrics.model,
+                promptTokens: metrics.promptTokens,
+                completionTokens: metrics.completionTokens,
+                latency: metrics.latencyMS
             )
         }
     }
@@ -74,21 +109,25 @@ public struct AIAnalyticsService: AIAnalyticsServiceProtocol, Sendable {
         latency: Int
     ) {
         guard isEnabled else { return }
+        let trimmedModel = modelName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeLatency = max(AnalyticsConstants.minValidCount, latency)
 
         let governance = self.governance
         let evalService = self.evalService
         Task.detached(priority: .background) {
-            let charsPerToken = max(1, PromptConstants.TokenLimits.charactersPerToken)
+            let charsPerToken = max(AnalyticsConstants.minCharsPerToken, PromptConstants.TokenLimits.charactersPerToken)
             let promptTokens = (systemPrompt.count + query.count) / charsPerToken
             let completionTokens = response.count / charsPerToken
 
-            await AIAnalyticsService.logCallAndTokenUsage(
-                governance: governance,
-                model: modelName,
-                promptTokens: promptTokens,
-                completionTokens: completionTokens,
-                latency: latency
-            )
+            if !trimmedModel.isEmpty {
+                await AIAnalyticsService.logCallAndTokenUsage(
+                    governance: governance,
+                    model: trimmedModel,
+                    promptTokens: promptTokens,
+                    completionTokens: completionTokens,
+                    latency: safeLatency
+                )
+            }
             _ = await evalService.evaluate(query: query, answer: response, context: context, sources: sources)
         }
     }

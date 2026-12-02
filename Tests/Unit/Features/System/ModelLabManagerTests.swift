@@ -192,4 +192,43 @@ final class ModelLabManagerTests: XCTestCase {
         manager.stopSimulation()
         await runTask.value
     }
+
+    // MARK: - 缺陷 #292 回归：切换用例清理附加面板与代际隔离防串台、取消状态复位
+
+    /// 验证推理途中切换用例时立即清空特化附加面板，且旧推理任务被代际令牌拦截不得串台污染新用例
+    func testSwitchUseCase_clearsExtraPanelsAndPreventsCrossUseCasePollution() async {
+        manager.switchUseCase(to: .askImage)
+        let oldTask = Task {
+            await manager.runSimulation(for: .askImage, model: mockMultimodalModel, prompt: "分析桌面物体")
+        }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertFalse(manager.confidenceItems.isEmpty, "askImage 推理期间应填充置信度面板")
+
+        // 推理中途切换到 promptLab
+        manager.switchUseCase(to: .promptLab)
+        XCTAssertTrue(manager.confidenceItems.isEmpty, "切换用例后必须清空前序用例的置信度面板")
+        XCTAssertTrue(manager.traceSteps.isEmpty, "切换用例后必须清空前序用例的追踪步骤")
+        XCTAssertEqual(manager.extraPanelTitle, "", "切换用例后必须清空附加面板标题")
+        XCTAssertEqual(manager.generatedText, "", "切换到无缓存的新用例时输出文本应为空")
+
+        await oldTask.value
+        XCTAssertEqual(manager.selectedUseCase, .promptLab)
+        XCTAssertEqual(manager.generatedText, "", "旧用例异步任务结束后绝不得向当前用例串台写入文本")
+        XCTAssertNil(manager.useCaseOutputs[UseCaseType.askImage.rawValue], "被切换打断的旧推理不应写入完成态缓存")
+    }
+
+    /// 验证外部取消推理 Task 后 isGenerating 与 loadingStageText 正确复位且不落盘半截输出
+    func testRunSimulation_whenTaskCancelled_resetsStateWithoutPollutingCache() async {
+        manager.switchUseCase(to: .aiChat)
+        let task = Task {
+            await manager.runSimulation(for: .aiChat, model: mockMultimodalModel, prompt: "写一段总结")
+        }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        task.cancel()
+        await task.value
+
+        XCTAssertFalse(manager.isGenerating, "任务取消后 isGenerating 必须复位为 false")
+        XCTAssertEqual(manager.loadingStageText, "", "任务取消后 loadingStageText 必须清空")
+        XCTAssertNil(manager.useCaseOutputs[UseCaseType.aiChat.rawValue], "被取消的推理不得写入完成态缓存")
+    }
 }

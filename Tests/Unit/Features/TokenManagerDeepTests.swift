@@ -260,6 +260,33 @@ final class TokenManagerDeepTests: XCTestCase {
         XCTAssertNil(AuthService.shared.currentUser, "不应填充 currentUser")
     }
 
+    /// 缺陷 #364 回归：纯空白 JWT 不得发起自动登录请求，且 handleSuccessfulLogin 拒绝纯空白 accessToken
+    func testTryAutoLogin_blankTokenReturnsFalseWithoutNetworkRequest() async throws {
+        try KeychainService.shared.store(key: jwtTokenKey, value: "   \n\t  ")
+        AuthSession.shared.logout()
+
+        var networkCalled = false
+        TestMockURLProtocol.requestHandler = { _ in
+            networkCalled = true
+            throw URLError(.cannotConnectToHost)
+        }
+
+        let success = await AuthService.shared.tryAutoLogin()
+        XCTAssertFalse(success, "纯空白 JWT 应直接返回 false")
+        XCTAssertFalse(networkCalled, "纯空白 JWT 不得发起网络请求")
+
+        let blankLogin = LoginResponse(
+            accessToken: "   ",
+            refreshToken: nil,
+            expiresIn: nil,
+            tokenType: nil,
+            isNewUser: false,
+            totpRequired: false
+        )
+        let handled = await AuthService.shared.handleSuccessfulLogin(response: blankLogin, identity: "test")
+        XCTAssertFalse(handled, "纯空白 accessToken 必须被拒绝")
+    }
+
     /// 验证非 Mock 模式下 tryAutoLogin 有 Token 且网络成功返回 true 并填充 currentUser
     func testTryAutoLoginNonMockModeHasTokenNetworkSuccessReturnsTrueAndFillsUser() async throws {
         try KeychainService.shared.store(key: jwtTokenKey, value: testJWTToken)

@@ -145,8 +145,9 @@ extension ModelLabManager {
         return false
     }
 
-    /// 停止当前的测试推理（同步通知 LiteRT-LM 原生引擎中断生成）
+    /// 停止当前的测试推理（同步递增代际令牌并通知 LiteRT-LM 原生引擎中断生成）
     public func stopSimulation() {
+        simulationGeneration &+= SimulationTiming.generationStep
         isGenerating = false
         loadingStageText = ""
         let backend = liteRTBackend

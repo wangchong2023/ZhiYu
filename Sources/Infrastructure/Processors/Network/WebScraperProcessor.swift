@@ -88,6 +88,7 @@ final class WebScraperProcessor: Sendable {
     /// 责任链遍历入口：按 Jina → Googlebot → Archive → DumbExtractor 顺序尝试抓取。
     /// 自动补全 https:// 前缀，拒绝空输入与非 http/https 危险协议（如 file://、javascript:）。
     func fetchMarkdown(from urlString: String) async throws -> (markdown: String, title: String) {
+        try Task.checkCancellation()
         let startTime = Date()
         var normalizedString = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedString.isEmpty else {
@@ -143,8 +144,15 @@ struct JinaScraperHandler: WebScraperHandler {
             let content = try await fetchUTF8Content(for: request)
 
             let lines = content.components(separatedBy: .newlines)
-            let title = lines.first(where: { $0.hasPrefix(ProcessorConstants.MarkdownSyntax.h1Prefix) })?.replacingOccurrences(of: ProcessorConstants.MarkdownSyntax.h1Prefix, with: "")
-                        ?? url.host ?? ""
+            let extractedTitle = lines
+                .first(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix(ProcessorConstants.MarkdownSyntax.h1Prefix) })
+                .map { line -> String in
+                    let trimmed = line.trimmingCharacters(in: .whitespaces)
+                    return String(trimmed.dropFirst(ProcessorConstants.MarkdownSyntax.h1Prefix.count))
+                        .trimmingCharacters(in: .whitespaces)
+                }
+                .flatMap { $0.isEmpty ? nil : $0 }
+            let title = extractedTitle ?? url.host ?? ""
 
             logScraper(url: url, msg: L10n.Ingest.Status.webscraperLevel1Success, length: content.count, startTime: startTime)
             return (content, title)

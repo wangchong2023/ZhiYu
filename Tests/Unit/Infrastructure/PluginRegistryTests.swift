@@ -52,6 +52,21 @@ final class PluginRegistryTests: XCTestCase {
         registry.unloadPlugin(id: "p1")
         registry.unloadPlugin(id: "p2")
     }
+
+    // MARK: - 缺陷 #352 回归：reset() 取消冷启动异步扫描任务，避免清空后竞态回灌
+
+    @MainActor
+    func testReset_immediatelyAfterInit_cancelsInitialScanTaskAndStaysClean() async {
+        let freshRegistry = PluginRegistry()
+        freshRegistry.reset()
+
+        // 让出主线程调度片，确认被取消的冷启动 Task 不会回灌任何插件状态
+        await Task.yield()
+        let pluginsEmpty = freshRegistry.plugins.isEmpty
+        let suspendedEmpty = freshRegistry.suspendedPluginIDs.isEmpty
+        XCTAssertTrue(pluginsEmpty, "reset() 后冷启动扫描任务应已取消，不得回灌插件")
+        XCTAssertTrue(suspendedEmpty, "reset() 后封禁集合应保持清空")
+    }
 }
 
 // MARK: - Mock Plugin Helper

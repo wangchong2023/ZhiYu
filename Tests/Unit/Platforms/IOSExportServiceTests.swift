@@ -241,5 +241,60 @@ final class IOSExportServiceTests: XCTestCase {
             XCTAssertFalse(error.localizedDescription.isEmpty, "第二次导出底层抛错描述不应为空")
         }
     }
+
+    // MARK: - 缺陷 #289 回归：取消传播、幻灯片正文保真、JSON 内联转义与控制字符/隐藏文件名清洗
+
+    /// 等待导出槽位期间被取消时必须显式抛出 CancellationError，严禁吞掉取消继续抢占槽位
+    func testWaitForExportSlot_whenCancelledWhileBusy_throwsCancellationError() async {
+        let service = iOSExportService()
+        service.isExporting = true
+
+        let task = Task { @MainActor in
+            try await service.waitForExportSlot()
+        }
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        task.cancel()
+
+        do {
+            try await task.value
+            XCTFail("取消等待槽位后应抛出 CancellationError，而不是静默放行")
+        } catch is CancellationError {
+            XCTAssertTrue(service.isExporting, "原占用状态不应被取消的等待者破坏")
+        } catch {
+            XCTFail("应抛出 CancellationError，实际抛出: \(error)")
+        }
+    }
+
+    /// 幻灯片 Markdown 切分必须仅剥离行首标记，保留标题与正文中的 `#`、`-`、`*` 并兼容 CRLF
+    func testParseMarkdownForSlides_preservesInlineSpecialCharsAndCRLF() {
+        let markdown = "# C# 编程指南\r\n- A - B 架构对比\r\n* 2 * 3 数学公式\r\n## 第二节 # 标签\r\n- 保留 - 连字符"
+        let slides = iOSExportService.parseMarkdownForSlides(markdown)
+
+        XCTAssertEqual(slides.count, 2, "CRLF 分隔的二级标题应正确切分为 2 页幻灯片")
+        XCTAssertEqual(slides[0].title, "C# 编程指南", "标题中的 'C# ' 不得被误删")
+        XCTAssertEqual(slides[0].bullets, ["A - B 架构对比", "2 * 3 数学公式"], "列表项正文中的 '- ' 与 '* ' 不得被误删")
+        XCTAssertEqual(slides[1].title, "第二节 # 标签", "二级标题正文中的 '# ' 不得被误删")
+        XCTAssertEqual(slides[1].bullets, ["保留 - 连字符"])
+    }
+
+    /// 内联 JSON 注入 JS 源码前必须转义 U+2028/U+2029 与闭合 </script>
+    func testEscapeJSONForInlineJS_escapesLineSeparatorsAndScriptTag() {
+        let rawJSON = #"[{"title":"line\u2028break\u2029</SCRIPT>"}]"#
+            .replacingOccurrences(of: "\\u2028", with: "\u{2028}")
+            .replacingOccurrences(of: "\\u2029", with: "\u{2029}")
+        let escaped = iOSExportService.escapeJSONForInlineJS(rawJSON)
+
+        XCTAssertFalse(escaped.contains("\u{2028}"), "JSON 中的 U+2028 必须转义")
+        XCTAssertFalse(escaped.contains("\u{2029}"), "JSON 中的 U+2029 必须转义")
+        XCTAssertFalse(escaped.lowercased().contains("</script"), "JSON 中的 </script 必须转义")
+    }
+
+    /// 文件名清洗必须剥离所有控制字符与前导点，防止产出隐藏文件或非法控制符文件名
+    func testSanitizedExportFileName_stripsControlCharsAndLeadingDots() {
+        XCTAssertEqual(iOSExportService.sanitizedExportFileName(".secret"), "secret", "前导点必须被剥离防止生成隐藏文件")
+        XCTAssertEqual(iOSExportService.sanitizedExportFileName("..."), "export", "纯点号必须回退至默认名")
+        XCTAssertEqual(iOSExportService.sanitizedExportFileName("../../../"), "export", "纯路径穿越串必须回退至默认名")
+        XCTAssertEqual(iOSExportService.sanitizedExportFileName("rep\tort\u{0007}name"), "reportname", "制表符与响铃等控制字符必须被剔除")
+    }
 }
 #endif

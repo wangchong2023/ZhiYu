@@ -37,8 +37,8 @@ final class LLMChatService: Sendable {
         let fullSystemPrompt = systemPrompt + promptService.languageInstruction + lengthHint
         var messages: [[String: Any]] = [[LLMConstants.APIKey.role: LLMConstants.Role.system, LLMConstants.APIKey.content: fullSystemPrompt]]
 
-        // 注入历史记录
-        for msg in history {
+        // 注入历史记录（过滤纯空白消息防止严格 LLM 网关返回 HTTP 400）
+        for msg in history where !msg.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             messages.append([LLMConstants.APIKey.role: msg.role.rawValue, LLMConstants.APIKey.content: msg.content])
         }
 
@@ -103,12 +103,18 @@ final class LLMChatService: Sendable {
         }
 
         let task = Task {
+            guard !Task.isCancelled else {
+                continuation.finish()
+                return
+            }
             do {
                 let bytes = try await localClient.sendStreamingRequest(body: safeBody.dict)
                 for try await chunk in SSEParser.parse(bytes: bytes, logger: logger) {
                     if Task.isCancelled { break }
                     continuation.yield(chunk)
                 }
+                continuation.finish()
+            } catch is CancellationError {
                 continuation.finish()
             } catch {
                 continuation.finish(throwing: error)

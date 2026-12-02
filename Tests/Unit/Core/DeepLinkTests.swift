@@ -321,4 +321,32 @@ final class DeepLinkTests: XCTestCase {
         }
         XCTAssertEqual(spotlightID, targetID)
     }
+
+    // MARK: - 11. 缺陷 #338 回归：查询参数键大小写不敏感匹配 (?ID= / ?Title= / ?Q=)
+
+    func testHandleURL_CaseInsensitiveQueryParameterKeys() throws {
+        IntentRateLimiter.shared.reset()
+        let targetID = UUID()
+
+        let upperIDURL = try XCTUnwrap(URL(string: "zhiyu://page?ID=\(targetID.uuidString)"))
+        XCTAssertTrue(service.handleURL(upperIDURL))
+        guard case .openPage(let parsedID) = service.consumeDeepLink() else {
+            XCTFail("大写 ID 查询参数应成功解析为 .openPage"); return
+        }
+        XCTAssertEqual(parsedID, targetID)
+
+        let upperTitleURL = try XCTUnwrap(URL(string: "zhiyu://page?Title=SwiftNotes"))
+        XCTAssertTrue(service.handleURL(upperTitleURL))
+        guard case .openPageByTitle(let parsedTitle) = service.consumeDeepLink() else {
+            XCTFail("大写 Title 查询参数应成功解析为 .openPageByTitle"); return
+        }
+        XCTAssertEqual(parsedTitle, "SwiftNotes")
+
+        let upperQueryURL = try XCTUnwrap(URL(string: "zhiyu://search?Q=RAG"))
+        XCTAssertTrue(service.handleURL(upperQueryURL))
+        guard case .search(let parsedQuery) = service.consumeDeepLink() else {
+            XCTFail("大写 Q 查询参数应成功解析为 .search"); return
+        }
+        XCTAssertEqual(parsedQuery, "RAG")
+    }
 }

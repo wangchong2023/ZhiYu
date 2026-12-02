@@ -27,6 +27,8 @@ final class BackupService: ObservableObject {
         static let dirtyFlagFileName: String = ".knowledge-management_dirty"
         static let missingSizePlaceholder: String = "-"
         static let fileNameDateFormat: String = "yyyy-MM-dd_HH-mm-ss-SSS"
+        static let uniqueSuffixLength: Int = 6
+        static let uniqueSuffixSeparator: String = "_"
     }
 
     /// Maximum number of backups to retain before auto-cleanup removes the oldest.
@@ -175,8 +177,15 @@ final class BackupService: ObservableObject {
         encoder.dateEncodingStrategy = .iso8601
 
         let timestamp = Date()
-        // Bug #42 修复：文件名包含毫秒，避免同秒备份文件名冲突
-        let fileName = "\(StorageConstants.Backup.prefix)\(DateFormatterFactory.shared.string(from: timestamp, format: BackupFileConstants.fileNameDateFormat)).\(SystemConstants.FileExtension.json)"
+        let baseStem = "\(StorageConstants.Backup.prefix)\(DateFormatterFactory.shared.string(from: timestamp, format: BackupFileConstants.fileNameDateFormat))"
+        var fileName = "\(baseStem).\(SystemConstants.FileExtension.json)"
+        let dir = backupDirectory
+        // 同一毫秒内多次强制备份时附加短随机后缀，防止覆盖物理文件并产生重复索引项
+        if FileManager.default.fileExists(atPath: dir.appendingPathComponent(fileName).path)
+            || backupEntries.contains(where: { $0.fileName == fileName }) {
+            let suffix = String(UUID().uuidString.prefix(BackupFileConstants.uniqueSuffixLength))
+            fileName = "\(baseStem)\(BackupFileConstants.uniqueSuffixSeparator)\(suffix).\(SystemConstants.FileExtension.json)"
+        }
 
         do {
             let encoded = try encoder.encode(pages)
@@ -185,7 +194,7 @@ final class BackupService: ObservableObject {
             }
             let ciphertext = try SecurityManager.shared.encrypt(plaintext)
             let data = Data(ciphertext.utf8)
-            let url = backupDirectory.appendingPathComponent(fileName)
+            let url = dir.appendingPathComponent(fileName)
             try data.write(to: url, options: .atomicWrite)
 
             let entry = makeBackupEntry(timestamp: timestamp, pages: pages, fileName: fileName)
@@ -229,20 +238,9 @@ final class BackupService: ObservableObject {
             )
             return nil
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-
         do {
             let data = try Data(contentsOf: url)
-            let pages: [KnowledgePage]
-            if let ciphertext = String(data: data, encoding: .utf8),
-               let plaintext = try? SecurityManager.shared.decrypt(ciphertext),
-               let plaintextData = plaintext.data(using: .utf8) {
-                pages = try decoder.decode([KnowledgePage].self, from: plaintextData)
-            } else {
-                // 兼容旧版未加密备份
-                pages = try decoder.decode([KnowledgePage].self, from: data)
-            }
+            let pages = try Self.decodeBackupPages(from: data)
             logBackupOperation(
                 action: .ingest,
                 target: entry.fileName,
@@ -259,6 +257,18 @@ final class BackupService: ObservableObject {
             )
             return nil
         }
+    }
+
+    /// 统一解码备份文件内容：优先解密新版加密备份，解密失败时回退兼容旧版明文 JSON 备份
+    private static func decodeBackupPages(from data: Data) throws -> [KnowledgePage] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        if let ciphertext = String(data: data, encoding: .utf8),
+           let plaintext = try? SecurityManager.shared.decrypt(ciphertext),
+           let plaintextData = plaintext.data(using: .utf8) {
+            return try decoder.decode([KnowledgePage].self, from: plaintextData)
+        }
+        return try decoder.decode([KnowledgePage].self, from: data)
     }
 
     // MARK: - Delete Backup
@@ -378,10 +388,8 @@ final class BackupService: ObservableObject {
 
         var entries: [BackupEntry] = []
         for file in files where file.lastPathComponent.hasPrefix(StorageConstants.Backup.prefix) && file.pathExtension == SystemConstants.FileExtension.json {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
             if let data = try? Data(contentsOf: file),
-               let pages = try? decoder.decode([KnowledgePage].self, from: data) {
+               let pages = try? Self.decodeBackupPages(from: data) {
                 let entry = makeBackupEntry(
                     timestamp: (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date(),
                     pages: pages,

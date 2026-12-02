@@ -75,6 +75,22 @@ final class LLMConfigStoreTests: XCTestCase {
     }
 
     // MARK: - 2. 7 大提供商隔离恢复全覆盖矩阵测试
+
+    func testProviderSwitch_DoesNotDeleteKeyWhenKeychainReadFails() throws {
+        let keychain = ReadFailingKeychainService()
+        KeychainService.testOverride = keychain
+        let key = "llm_api_key_\(LLMProvider.zhipu.rawValue)"
+        try keychain.store(key: key, value: "existing-test-key")
+        let store = LLMConfigStore()
+        store.provider = .deepSeek
+
+        keychain.failingKey = key
+        store.provider = .zhipu
+
+        XCTAssertEqual(store.apiKey, "")
+        keychain.failingKey = nil
+        XCTAssertEqual(try keychain.retrieve(key: key), "existing-test-key")
+    }
     
     func testProviderSwitch_RestoresProviderSpecificConfig_AllProviders() {
         let store = LLMConfigStore()
@@ -206,5 +222,26 @@ final class LLMConfigStoreTests: XCTestCase {
         XCTAssertEqual(store.provider, .deepSeek, "重置后默认提供商必须为 DeepSeek")
         XCTAssertEqual(store.model, "deepseek-v4-pro", "重置后默认模型必须为 deepseek-v4-pro")
         XCTAssertEqual(store.baseURL, "https://api.deepseek.com/v1", "重置后默认 BaseURL 必须为官方标准地址")
+    }
+}
+
+/// 模拟指定钥匙串条目暂时无法读取，验证异常不会触发删除。
+private final class ReadFailingKeychainService: KeychainService, @unchecked Sendable {
+    private var values: [String: String] = [:]
+    var failingKey: String?
+
+    override func store(key: String, value: String) throws {
+        values[key] = value
+    }
+
+    override func retrieve(key: String) throws -> String? {
+        if key == failingKey {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        return values[key]
+    }
+
+    override func delete(key: String) throws {
+        values.removeValue(forKey: key)
     }
 }

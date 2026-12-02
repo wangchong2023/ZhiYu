@@ -35,6 +35,7 @@ struct SynthesisView: View {
     @State private var selectedDoc: SynthesisStore.SynthesisDocument?
     @Environment(ThemeManager.self) var themeManager
     @Environment(\.interfaceIdiom) private var idiom
+    @Environment(\.openWindow) private var openWindow
     @State private var pdfURL: IdentifiableURL?
 
     @State private var exportError: String?
@@ -80,7 +81,7 @@ struct SynthesisView: View {
             docToRename: docToRename,
             docToDelete: docToDelete,
             batchDelete: batchDelete,
-            onConfigureAI: { router.isShowingAISettingsSheet = true },
+            onConfigureAI: { presentAISettings(router: router, idiom: idiom, openWindow: openWindow) },
             synthesisStore: synthesisStore,
             outputSheet: outputSheet
         )
@@ -309,7 +310,7 @@ struct SynthesisView: View {
     
     @ViewBuilder
     private var outputSheet: some View {
-        NavigationStack {
+        AppSheetContainer(title: selectedDoc?.name ?? L10n.AI.Synthesis.title) {
             Group {
                 if let doc = selectedDoc {
                     SynthesisOutputContent(doc: doc)
@@ -335,25 +336,27 @@ struct SynthesisView: View {
                     )
                 }
             }
-            .navigationTitle("")
-            .appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                appToolbarLeading {
-                    Button(L10n.Common.done) { showOutput = false }
-                }
-                appToolbarTrailing {
-                    HStack(spacing: DesignTokens.Typography.headlineFontSize) {
-                        Button {
-                            if let doc = selectedDoc {
-                                AppPasteboard.string = doc.content
-                                HapticFeedback.shared.trigger(.success)
-                            }
-                        } label: { Image(systemName: DesignTokens.Icons.copy) }
-
-                        Button { exportAction() } label: { Image(systemName: DesignTokens.Icons.export) }
+        } headerActions: {
+            HStack(spacing: DesignTokens.Spacing.small) {
+                Button {
+                    if let doc = selectedDoc {
+                        AppPasteboard.string = doc.content
+                        HapticFeedback.shared.trigger(.success)
                     }
+                } label: {
+                    Image(systemName: DesignTokens.Icons.copy)
                 }
+                .buttonStyle(.plain)
+                Button { exportAction() } label: {
+                    Image(systemName: DesignTokens.Icons.export)
+                }
+                .buttonStyle(.plain)
+                PanelCloseButton()
+                    .accessibilityLabel(L10n.Common.close)
+                    .keyboardShortcut(.cancelAction)
             }
+        } footer: {
+            EmptyView()
         }
     }
 
@@ -415,16 +418,16 @@ struct SynthesisView: View {
             .appContainer(padding: true)
         }
         .sheet(isPresented: $showPromptWorkshop) {
-            NavigationStack {
+            AppSheetContainer(title: L10n.AI.Prompt.Factory.title) {
                 PromptWorkshopView()
-                    .inlineNavBarWithCancel(title: L10n.AI.Prompt.Factory.title, cancelTitle: L10n.Common.done) {
-                        showPromptWorkshop = false
-                    }
+            } headerActions: {
+                PanelCloseButton()
+                    .accessibilityLabel(L10n.Common.close)
+                    .keyboardShortcut(.cancelAction)
+            } footer: {
+                EmptyView()
             }
-            .frame(
-                minWidth: idiom == .mac ? DesignTokens.Metrics.macProfileWindowWidth : nil,
-                minHeight: idiom == .mac ? DesignTokens.Metrics.macSettingsWindowHeight : nil
-            )
+            .appDesktopSheetSize(.standard)
         }
     }
 }
@@ -442,15 +445,4 @@ private extension View {
         self.listRowInsets(EdgeInsets(top: 0, leading: DesignTokens.Spacing.standardPadding, bottom: 0, trailing: DesignTokens.Spacing.standardPadding))
     }
 
-    /// 内联导航栏 + 取消按钮工具栏（消除重复的 navigationTitle + navigationBarTitleDisplayMode + toolbar 链）
-    func inlineNavBarWithCancel(title: String, cancelTitle: String, onCancel: @escaping () -> Void) -> some View {
-        self
-            .navigationTitle(title)
-            .appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(cancelTitle) { onCancel() }
-                }
-            }
-    }
 }

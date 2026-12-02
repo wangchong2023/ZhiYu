@@ -31,8 +31,10 @@ struct ImageExtractor: Sendable {
         var okCount = 0
 
         for url in urls {
+            if Task.isCancelled { break }
             guard let data = await downloadImage(url) else { continue }
             if data.count > maxImageSize { continue }
+            if Task.isCancelled { break }
             await ocrAndAppend(data: data, okCount: &okCount, results: &results, template: ProcessorConstants.OCRAnnotation.htmlImageTemplate)
         }
 
@@ -55,7 +57,11 @@ struct ImageExtractor: Sendable {
         var allData: [Data] = []
 
         guard let archive = ZipUtility.readZipArchive(at: url) else { return "" }
-        for (path, data) in archive {
+        let sortedEntries = archive.sorted {
+            $0.key.localizedStandardCompare($1.key) == .orderedAscending
+        }
+        for (path, data) in sortedEntries {
+            if Task.isCancelled { break }
             let lower = path.lowercased()
             guard imageFolders.contains(where: { lower.hasPrefix($0) }) else { continue }
             guard AppConstants.Keys.ImportLimits.imageExtensions.contains(where: { lower.hasSuffix($0) }) else { continue }
@@ -76,6 +82,7 @@ struct ImageExtractor: Sendable {
         var okCount = 0
 
         for data in dataList {
+            if Task.isCancelled { break }
             await ocrAndAppend(data: data, okCount: &okCount, results: &results, template: ProcessorConstants.OCRAnnotation.prefixedImageTemplate, prefixArgs: prefix)
         }
         return Self.formatOCRResults(results)
@@ -186,20 +193,30 @@ struct ImageExtractor: Sendable {
         }
     }
 
+    private enum SchemeConstants {
+        static let allowedSchemes: Set<String> = ["http", "https"]
+    }
+
     private func resolveURL(_ src: String, baseURL: URL?) -> URL? {
-        if src.hasPrefix(SystemConstants.URLScheme.http) || src.hasPrefix(SystemConstants.URLScheme.https) {
-            return URL(string: src)
+        let lowerSrc = src.lowercased()
+        let resolved: URL?
+        if lowerSrc.hasPrefix(SystemConstants.URLScheme.http) || lowerSrc.hasPrefix(SystemConstants.URLScheme.https) {
+            resolved = URL(string: src)
+        } else if src.hasPrefix(ProcessorConstants.MarkdownSyntax.doubleSlash) {
+            resolved = URL(string: "\(ProcessorConstants.WebScraper.httpsPrefix)\(src)")
+        } else if let base = baseURL {
+            // 原生相对解析，保留 query string（?w=800）与 fragment
+            resolved = URL(string: src, relativeTo: base)?.absoluteURL
+        } else {
+            resolved = nil
         }
-        if src.hasPrefix(ProcessorConstants.MarkdownSyntax.doubleSlash) {
-            return URL(string: "\(ProcessorConstants.WebScraper.httpsPrefix)\(src)")
+
+        // 协议白名单：仅允许 HTTP/HTTPS，拦截 javascript:/data:/file: 等非网络协议
+        guard let candidate = resolved,
+              let scheme = candidate.scheme?.lowercased(),
+              SchemeConstants.allowedSchemes.contains(scheme) else {
+            return nil
         }
-        if src.hasPrefix(ProcessorConstants.MarkdownSyntax.slash), let base = baseURL {
-            // 原生相对解析，保留 query string（?w=800）与 fragment，避免 appendingPathComponent 将 '?' 编码为 '%3F'
-            return URL(string: src, relativeTo: base)?.absoluteURL
-        }
-        if let base = baseURL {
-            return URL(string: src, relativeTo: base)?.absoluteURL
-        }
-        return nil
+        return candidate
     }
 }

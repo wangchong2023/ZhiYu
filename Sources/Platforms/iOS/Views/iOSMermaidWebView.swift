@@ -51,7 +51,7 @@ struct MermaidPlatformWebView: UIViewRepresentable {
             viewportMeta: true,
             bodyExtraStyle: MermaidZoomSpec.bodyExtraStyle
         )
-        uiView.loadHTMLString(html, baseURL: Bundle.main.bundleURL)
+        uiView.loadHTMLString(html, baseURL: Bundle.main.resourceURL)
     }
 
     /// 按比例缩放（受 min/max 约束）

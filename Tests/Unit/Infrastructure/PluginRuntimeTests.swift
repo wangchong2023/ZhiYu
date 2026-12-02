@@ -325,6 +325,43 @@ final class PluginRuntimeTests: XCTestCase {
         XCTAssertFalse(PluginRuntime.shouldRemovePluginFile(fileNameWithoutExtension: "evil", pluginID: "../evil"))
         XCTAssertFalse(PluginRuntime.shouldRemovePluginFile(fileNameWithoutExtension: "a", pluginID: "com.zhiyu.plugin."))
     }
+
+    // MARK: - 缺陷 #349 回归：卸载/封禁清理限流状态与资源快照、触发限流更新 .throttled 状态
+
+    func testUnloadPlugin_clearsResourceUsageAndThrottleQuotaAndPrivateData() {
+        let pluginID = "com.zhiyu.plugin.unload.cleanup.\(UUID().uuidString)"
+        let plugin = MockInterceptionPlugin(manifest: makeManifest(id: pluginID))
+        plugin.processedContent = "mutated"
+        runtime.loadPlugin(plugin)
+
+        // 消耗满 AI 配额并写入私有数据
+        for _ in 0..<PluginConstants.Sandbox.maxCallsPerWindow {
+            _ = runtime.consumeAICallQuota(pluginID: pluginID)
+        }
+        XCTAssertFalse(runtime.consumeAICallQuota(pluginID: pluginID))
+        registry.savePluginData(pluginID: pluginID, key: "secret", value: "val")
+        XCTAssertEqual(registry.loadPluginData(pluginID: pluginID, key: "secret"), "val")
+
+        runtime.unloadPlugin(id: pluginID)
+
+        XCTAssertNil(runtime.pluginResourceUsage[pluginID], "卸载后应清理 pluginResourceUsage 快照")
+        XCTAssertTrue(runtime.consumeAICallQuota(pluginID: pluginID), "卸载后应取消并清理残留限流计数")
+        XCTAssertNil(registry.loadPluginData(pluginID: pluginID, key: "secret"), "卸载后应清理插件私有数据文件，避免孤儿残留")
+    }
+
+    func testApplyPreProcess_throttledPluginUpdatesStatusToThrottled() {
+        let pluginID = "com.zhiyu.plugin.throttle.status"
+        let plugin = MockInterceptionPlugin(manifest: makeManifest(id: pluginID))
+        plugin.processedContent = "ok"
+        runtime.loadPlugin(plugin)
+
+        for _ in 0..<PluginConstants.Sandbox.maxCallsPerWindow {
+            _ = runtime.applyPreProcess(to: "in")
+        }
+        _ = runtime.applyPreProcess(to: "in")
+
+        XCTAssertEqual(runtime.pluginResourceUsage[pluginID]?.status, .throttled, "触发流控时应将插件状态标记为 .throttled")
+    }
 }
 
 // MARK: - Mock 类

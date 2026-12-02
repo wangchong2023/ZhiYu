@@ -81,11 +81,15 @@ extension iOSSpeechService {
         selectedLanguage = Self.detectPreferredSpeechLanguage(from: supportedLanguages)
     }
 
-    /// 启动Recording
+    /// 启动Recording（重入时先安全停止前序会话，音频引擎启动失败时不派发孤儿识别任务与录音器）
     func startRecording() {
         guard hasPermission else {
             statusMessage = L10n.Voice.Speech.Status.denied
             return
+        }
+
+        if isRecording || audioEngine != nil || audioRecorder != nil {
+            stopRecording()
         }
 
         let locale = Locale(identifier: selectedLanguage)
@@ -94,6 +98,7 @@ extension iOSSpeechService {
             return
         }
 
+        recordingGeneration &+= SpeechServiceConstants.generationStep
         speechRecognizer = recognizer
         let audioEngine = AVAudioEngine()
         self.audioEngine = audioEngine
@@ -105,7 +110,11 @@ extension iOSSpeechService {
         guard recognitionRequest != nil else { return }
 
         setupAudioTap(inputNode: audioEngine.inputNode)
-        startAudioEngine(audioEngine)
+        guard startAudioEngine(audioEngine) else {
+            recognitionRequest = nil
+            self.audioEngine = nil
+            return
+        }
         startRecognitionTask(recognizer: recognizer)
         #endif
 
@@ -141,7 +150,9 @@ extension iOSSpeechService {
     ///   `Sendable` 数据（`String`/`Bool`/`Error`），再传到 `Task { @MainActor in }`。
     nonisolated func startRecognitionTask(recognizer: SFSpeechRecognizer) {
         let box = SpeechServiceBox(self)
-        let request = runOnMainSync { box.value.recognitionRequest }
+        let (request, capturedGeneration) = runOnMainSync {
+            (box.value.recognitionRequest, box.value.recordingGeneration)
+        }
         guard let request = request else { return }
         let task = recognizer.recognitionTask(with: request) { result, error in
             // 在后台线程同步提取 Sendable 数据，避免跨 actor 传递非 Sendable 的 result/error
@@ -150,17 +161,24 @@ extension iOSSpeechService {
             let errorMessage: String? = error?.localizedDescription
             Task { @MainActor in
                 let service = box.value
+                guard service.recordingGeneration == capturedGeneration else { return }
                 if let text = transcribedText {
                     service.transcribedText = text
                     if isFinal { service.stopRecording() }
                 }
-                if let message = errorMessage {
+                if let message = errorMessage, service.recordingGeneration == capturedGeneration {
                     service.statusMessage = "\(L10n.Voice.Speech.Status.error): \(message)"
                     service.stopRecording()
                 }
             }
         }
-        runOnMainSync { box.value.recognitionTask = task }
+        runOnMainSync {
+            if box.value.recordingGeneration == capturedGeneration {
+                box.value.recognitionTask = task
+            } else {
+                task.cancel()
+            }
+        }
     }
 
     /// transcribeFile

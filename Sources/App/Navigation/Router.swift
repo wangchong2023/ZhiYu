@@ -355,6 +355,13 @@ final class Router: TestStateResettable {
         path = NavigationPath()
     }
     
+    /// 打开笔记本前先清空旧笔记本的侧栏选择与详情路径。
+    func openNotebook(_ notebook: Vault, using vaultService: any VaultServiceProtocol) {
+        sidebarSelection = nil
+        selectedTab = .knowledge
+        vaultService.selectVault(notebook)
+    }
+
     /// 返回上一级
     func pop() {
         if !path.isEmpty {

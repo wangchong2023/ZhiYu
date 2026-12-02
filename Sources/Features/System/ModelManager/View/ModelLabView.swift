@@ -149,6 +149,7 @@ public struct ModelLabView: View {
                 useCaseGridView
             }
         }
-        .padding(DesignTokens.Spacing.medium)
+        .padding(.horizontal, DesignTokens.Spacing.giant)
+        .padding(.vertical, DesignTokens.Spacing.medium)
     }
 }

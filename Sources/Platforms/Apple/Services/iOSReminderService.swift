@@ -103,23 +103,27 @@ final class iOSReminderService: ReminderServiceProtocol, @unchecked Sendable {
     func createReminder(title: String, notes: String) async throws {
         // Bug #49 修复：创建前检查权限，未授权时抛错
         let granted = try await requestAccessHandler()
+        try Task.checkCancellation()
         guard granted else {
             throw Self.makeNoCalendarError()
         }
 
         let reminder = EKReminder(eventStore: eventStore)
-        reminder.title = title
-        reminder.notes = notes
-        // 优先使用默认日历，若不存在则尝试获取第一个可用的提醒事项日历
-        if let calendar = defaultCalendarHandler() {
-            reminder.calendar = calendar
+        reminder.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        reminder.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 优先选择可写默认日历，否则从所有提醒日历中优先挑选可写日历，避免选中只读订阅列表导致保存失败
+        let defaultCal = defaultCalendarHandler()
+        let allCalendars = calendarsHandler(.reminder)
+        if let defaultCal, defaultCal.allowsContentModifications {
+            reminder.calendar = defaultCal
+        } else if let writableCalendar = allCalendars.first(where: { $0.allowsContentModifications }) {
+            reminder.calendar = writableCalendar
+        } else if let fallbackCalendar = defaultCal ?? allCalendars.first {
+            reminder.calendar = fallbackCalendar
         } else {
-            let calendars = calendarsHandler(.reminder)
-            guard let firstCalendar = calendars.first else {
-                // Bug #50 修复：魔鬼数字 404 抽取为常量
-                throw Self.makeNoCalendarError()
-            }
-            reminder.calendar = firstCalendar
+            // Bug #50 修复：魔鬼数字 404 抽取为常量
+            throw Self.makeNoCalendarError()
         }
 
         try saveHandler(reminder, true)

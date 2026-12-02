@@ -36,10 +36,14 @@ struct GraphLayoutProcessor {
     ) -> (nodes: [GraphNode], edges: [GraphEdge]) {
         guard !pages.isEmpty else { return ([], []) }
 
+        // 按 page.id 保序去重，防止重复节点 ID 破坏 SwiftUI ForEach 与边索引映射
+        var seenPageIDs = Set<UUID>()
+        let uniquePages = pages.filter { seenPageIDs.insert($0.id).inserted }
+
         let safeCanvasSize = sanitizedCanvasSize(canvasSize)
-        let canvas = computeCanvasDimensions(canvasSize: safeCanvasSize, nodeCount: pages.count)
-        var nodes = createInitialCircularLayout(pages: pages, canvas: canvas)
-        let edges = createEdges(pages: pages, linkResolver: linkResolver)
+        let canvas = computeCanvasDimensions(canvasSize: safeCanvasSize, nodeCount: uniquePages.count)
+        var nodes = createInitialCircularLayout(pages: uniquePages, canvas: canvas)
+        let edges = createEdges(pages: uniquePages, linkResolver: linkResolver)
 
         let safeIterations = max(0, config.iterations)
         for iteration in 0..<safeIterations {
@@ -291,10 +295,12 @@ struct GraphLayoutProcessor {
         }
     }
 
-    /// 对节点 i 与 j 施加对称力（i 累加 +fx/+fy，j 累加 -fx/-fy），消除排斥力与吸引力计算间的样板重复。
+    /// 对节点 i 与 j 施加对称力（i 累加 +fx/+fy，j 累加 -fx/-fy），内置 dist > 0 与有限性守卫防除零 NaN。
     private static func applySymmetricForce(dx: CGFloat, dy: CGFloat, dist: CGFloat, force: CGFloat, i: Int, j: Int, forces: inout [CGPoint]) {
+        guard dist.isFinite, dist > 0, force.isFinite else { return }
         let fx = (dx / dist) * force
         let fy = (dy / dist) * force
+        guard fx.isFinite, fy.isFinite else { return }
         forces[i].x += fx
         forces[i].y += fy
         forces[j].x -= fx

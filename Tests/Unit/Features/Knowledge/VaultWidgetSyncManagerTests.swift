@@ -134,4 +134,49 @@ final class VaultWidgetSyncManagerTests: XCTestCase {
 
         XCTAssertEqual(vaultService.vaults.first?.pageCount, 100)
     }
+
+    // MARK: - 缺陷 #296 回归：跨库错写防护与 Widget 快照 NaN/Infinity/负数安全序列化
+
+    /// 验证当目标 vaultID 与当前活跃 selectedVaultID 不一致时，refreshPageCount 拒绝把当前库页数错写到非活跃库
+    func testRefreshPageCount_nonActiveVault_preventsCrossVaultOverwrite() async {
+        let activeID = UUID()
+        let inactiveID = UUID()
+        let activeVault = Vault(id: activeID, name: "活跃库", createdAt: Date(), pageCount: 10)
+        let inactiveVault = Vault(id: inactiveID, name: "非活跃库", createdAt: Date(), pageCount: 88)
+        vaultService.vaults = [activeVault, inactiveVault]
+        vaultService.selectedVaultID = activeID
+
+        await vaultService.refreshPageCount(for: inactiveID)
+
+        XCTAssertEqual(vaultService.vaults.first(where: { $0.id == inactiveID })?.pageCount, 88,
+                       "非活跃库的 pageCount 绝不得被当前活跃库的查询结果错写覆盖")
+    }
+
+    /// 验证包含 NaN/Infinity 权重与负数计数的 Widget 快照可安全序列化且不触发 ObjC NSException 闪退
+    func testBuildWidgetStatsSnapshotData_sanitizesNaNInfinityAndNegatives() throws {
+        let data = try XCTUnwrap(
+            VaultService.buildWidgetStatsSnapshotData(
+                pageCount: -5,
+                linkCount: -3,
+                tagCount: -1,
+                distribution: [
+                    "nanKey": .nan,
+                    "infKey": .infinity,
+                    "negKey": -0.4,
+                    "validKey": 0.75
+                ]
+            ),
+            "含 NaN/Infinity 的快照必须先清洗再序列化，不得崩溃或返回 nil"
+        )
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(json[WidgetSnapshotKey.pageCount] as? Int, 0, "负数 pageCount 必须钳位为 0")
+        XCTAssertEqual(json[WidgetSnapshotKey.linkCount] as? Int, 0, "负数 linkCount 必须钳位为 0")
+        XCTAssertEqual(json[WidgetSnapshotKey.tagCount] as? Int, 0, "负数 tagCount 必须钳位为 0")
+
+        let dist = try XCTUnwrap(json[WidgetSnapshotKey.distribution] as? [String: Double])
+        XCTAssertEqual(dist["nanKey"], 0.0, "NaN 权重必须清洗为 0.0")
+        XCTAssertEqual(dist["infKey"], 0.0, "Infinity 权重必须清洗为 0.0")
+        XCTAssertEqual(dist["negKey"], 0.0, "负权重必须钳位为 0.0")
+        XCTAssertEqual(dist["validKey"], 0.75, "合法权重应完整保留")
+    }
 }

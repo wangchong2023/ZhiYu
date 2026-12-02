@@ -35,15 +35,16 @@ final class iOSPDFService: PDFServiceProtocol {
 
     // MARK: - File Management
 
-    /// 校验并归一化安全的单层文件名，防御空串、"."、".."、路径分隔符与空字节
+    /// 校验并归一化安全的单层文件名，防御空串、"."、".."、前导点隐藏文件、路径分隔符与任意控制字符
     internal func sanitizedSafeFileName(_ fileName: String) -> String? {
         let trimmed = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               trimmed != PlatformConstants.PDFSecurity.currentDirectoryMarker,
+              !trimmed.hasPrefix(PlatformConstants.PDFSecurity.currentDirectoryMarker),
               !trimmed.contains(PlatformConstants.PDFSecurity.pathTraversalMarker),
               !trimmed.contains(PlatformConstants.PDFSecurity.pathSeparator),
               !trimmed.contains(PlatformConstants.PDFSecurity.backslashSeparator),
-              !trimmed.unicodeScalars.contains(UnicodeScalar(0)) else {
+              !trimmed.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
             return nil
         }
         return trimmed
@@ -56,7 +57,7 @@ final class iOSPDFService: PDFServiceProtocol {
         sanitizedSafeFileName(fileName) != nil
     }
 
-    /// 保存PDF
+    /// 保存PDF（原子落盘，避免写入中断残留半截损坏文件）
     /// - Parameter data: data
     /// - Parameter fileName: fileName
     /// - Returns: 可选值
@@ -65,7 +66,7 @@ final class iOSPDFService: PDFServiceProtocol {
         guard let safeName = sanitizedSafeFileName(fileName) else { return nil }
         let fileURL = documentsDirectory.appendingPathComponent(safeName)
         do {
-            try data.write(to: fileURL)
+            try data.write(to: fileURL, options: .atomic)
             return fileURL
         } catch {
             return nil
@@ -138,6 +139,7 @@ final class iOSPDFService: PDFServiceProtocol {
         guard start < end else { return text }
         
         for i in start..<end {
+            guard !Task.isCancelled else { return nil }
             if let page = document.page(at: i) {
                 // 实时推送当前正在处理的 PDF 物理页状态
                 Task { @MainActor in
@@ -218,32 +220,39 @@ final class iOSPDFService: PDFServiceProtocol {
         var images: [Data] = []
 
         for i in 0..<pageCount {
+            guard !Task.isCancelled else { return images }
             guard let page = document.page(at: i) else { continue }
-            // 渲染页面为图片（经有限数校验与最大像素钳位，防超大工程图/恶意 PDF 导致 OOM）
-            let rect = page.bounds(for: .mediaBox)
-            let scale = AppConstants.Keys.ImportLimits.pdfRenderScale
-            guard let layout = Self.safeRenderLayout(for: rect, scale: scale) else { continue }
-            let size = CGSize(width: CGFloat(layout.width), height: CGFloat(layout.height))
+            let renderedData: Data? = autoreleasepool {
+                // 渲染页面为图片（经有限数校验与最大像素钳位，防超大工程图/恶意 PDF 导致 OOM）
+                let rect = page.bounds(for: .mediaBox)
+                let scale = AppConstants.Keys.ImportLimits.pdfRenderScale
+                guard let layout = Self.safeRenderLayout(for: rect, scale: scale) else { return nil }
+                let size = CGSize(width: CGFloat(layout.width), height: CGFloat(layout.height))
 
-            // 用 CGContext 跨平台渲染 PDF 页面为位图（iOS/macOS 通用，替代 UIGraphicsImageRenderer）
-            guard let context = CGContext(
-                data: nil,
-                width: layout.width,
-                height: layout.height,
-                bitsPerComponent: PlatformConstants.PDFSecurity.bitmapBitsPerComponent,
-                bytesPerRow: 0,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ) else { continue }
+                // 用 CGContext 跨平台渲染 PDF 页面为位图（iOS/macOS 通用，替代 UIGraphicsImageRenderer）
+                guard let context = CGContext(
+                    data: nil,
+                    width: layout.width,
+                    height: layout.height,
+                    bitsPerComponent: PlatformConstants.PDFSecurity.bitmapBitsPerComponent,
+                    bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ) else { return nil }
 
-            context.setFillColor(AppColorBridge.from(Color.theme.white).cgColor)
-            context.fill(CGRect(origin: .zero, size: size))
-            context.scaleBy(x: layout.effectiveScale, y: layout.effectiveScale)
-            page.draw(with: .mediaBox, to: context)
-            guard let image = context.makeImage() else { continue }
+                context.setFillColor(AppColorBridge.from(Color.theme.white).cgColor)
+                context.fill(CGRect(origin: .zero, size: size))
+                context.scaleBy(x: layout.effectiveScale, y: layout.effectiveScale)
+                page.draw(with: .mediaBox, to: context)
+                guard let image = context.makeImage() else { return nil }
 
-            if let jpegData = AppImageBridge.jpegData(from: image, compressionQuality: AppConstants.Keys.ImportLimits.imageJPEGQuality),
-               jpegData.count <= AppConstants.Keys.ImportLimits.maxImageSizeBytes {
+                guard let jpegData = AppImageBridge.jpegData(from: image, compressionQuality: AppConstants.Keys.ImportLimits.imageJPEGQuality),
+                      jpegData.count <= AppConstants.Keys.ImportLimits.maxImageSizeBytes else {
+                    return nil
+                }
+                return jpegData
+            }
+            if let jpegData = renderedData {
                 images.append(jpegData)
             }
         }

@@ -23,8 +23,10 @@ extension ContentView {
     func mainContainer(tintColor: Color) -> some View {
         if authSession.isLoggedIn || authSession.isGuest {
             Group {
-                if vaultService.selectedVaultID != nil {
+                if let vaultID = vaultService.selectedVaultID {
                     mainContent(tintColor: tintColor)
+                        // 桌面分栏持有原生窗口工具栏，切换笔记本时保留分栏实例。
+                        .id(idiom == .mac && appEnv.screenClass != .compact ? nil : vaultID)
                         .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
                 } else {
                     NavigationStack {
@@ -128,7 +130,7 @@ extension ContentView {
                     if let medal = medalService.newlyEarnedMedal {
                         MedalRewardPopup(medal: medal) {
                             withAnimation(.spring()) {
-                                medalService.newlyEarnedMedal = nil
+                                medalService.dismissNewlyEarnedMedal()
                             }
                         }
                         .zIndex(DesignTokens.ZIndex.medalPopup)
@@ -177,6 +179,7 @@ extension ContentView {
                         AdaptiveDetailView(selectedTab: $router.selectedTab, selection: $router.sidebarSelection, heroNamespace: heroNamespace)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
+                    .id(vaultService.selectedVaultID)
                     .appCustomSidebarToggle(
                         visibility: $splitColumnVisibility,
                         secondaryVisibility: router.selectedTab == .knowledge ? $isKnowledgeSidebarVisible : nil

@@ -399,7 +399,7 @@ struct GraphContainerView: View {
      * @return {View}
      */
     private var insightsPanel: some View {
-        NavigationStack {
+        AppSheetContainer(title: L10n.Graph.insights) {
             GraphInsightsPanel(
                 surprising: viewModel.insightSurprising,
                 orphans: viewModel.insightOrphans,
@@ -413,13 +413,10 @@ struct GraphContainerView: View {
                     viewModel.showInsights = false
                 }
             )
-            .navigationTitle(L10n.Graph.insights)
-            .appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.Common.done) { viewModel.showInsights = false }
-                }
-            }
+        } headerActions: {
+            PanelCloseButton()
+        } footer: {
+            EmptyView()
         }
     }
 }

@@ -35,13 +35,16 @@ public final class LLMRefactorService: Sendable {
 
     // MARK: - 链接发现 (Link Discovery)
 
-    /// 扫描文本以发现潜在的内部链接建议
+    /// 扫描文本以发现潜在的内部链接建议（过滤空白标题并对返回建议裁剪去重）
     func discoverPotentialLinks(content: String, existingTitles: [String]) async throws -> [String] {
+        let validTitles = existingTitles
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
         let prompt = """
         \(promptService.potentialLinksPrompt)
 
         
-        \(existingTitles.joined(separator: ", "))
+        \(validTitles.joined(separator: ", "))
 
         
         \"\"\"
@@ -57,12 +60,17 @@ public final class LLMRefactorService: Sendable {
         )
 
         let responseContent = try await LLMResponseHandler.sendAndExtract(client: client, body: body)
-        return LLMUtils.parseJSONArray(responseContent)
+        var seen: Set<String> = []
+        return LLMUtils.parseJSONArray(responseContent).compactMap { item in
+            let trimmed = item.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return nil }
+            return trimmed
+        }
     }
 
     // MARK: - 智能折叠 (Smart Folding)
 
-    /// 增量折叠：将新资料合并至现有页面，避免重复
+    /// 增量折叠：将新资料合并至现有页面，避免重复（LLM 返回空或纯空白时安全回退拼接，防止覆写销毁原文）
     func foldContent(existingContent: String, newContent: String, title _: String) async throws -> String {
         let prompt = """
         \(promptService.foldingPrompt)
@@ -82,7 +90,12 @@ public final class LLMRefactorService: Sendable {
         )
 
         let folded = try await LLMResponseHandler.sendAndExtract(client: client, body: body)
-        return folded.isEmpty ? (existingContent + "\n\n" + newContent) : folded
+        if folded.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if existingContent.isEmpty { return newContent }
+            if newContent.isEmpty { return existingContent }
+            return existingContent + "\n\n" + newContent
+        }
+        return folded
     }
 
     // MARK: - 架构重构建议

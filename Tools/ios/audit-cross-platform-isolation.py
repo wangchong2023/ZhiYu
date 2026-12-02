@@ -98,6 +98,22 @@ def check_macos_sheet_sizing() -> list[str]:
     ]
 
 
+def automatic_close_lines(source: str) -> list[int]:
+    """定位自动布局的纯文字关闭项；macOS 会将这类控件移到底部操作栏。"""
+    code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
+    pattern = r"\bToolbarItem\s*\(\s*placement:\s*\.automatic\s*\)\s*\{\s*Button\s*\(\s*L10n\.Common\.close\b"
+    return [code.count("\n", 0, match.start()) + 1 for match in re.finditer(pattern, code)]
+
+
+def check_automatic_close_items() -> list[str]:
+    """业务面板应使用显式关闭位置，避免系统自动改变关闭按钮布局。"""
+    return [
+        f"{path.relative_to(PROJECT_DIR)}:{line} 请使用面板关闭组件或显式的操作位置"
+        for path in sorted(FEATURES_DIR.rglob("*.swift"))
+        for line in automatic_close_lines(path.read_text(encoding="utf-8"))
+    ]
+
+
 def check_infrastructure_zero_platform_macros() -> list[str]:
     """确保 Sources/Infrastructure/ 保持 0 处 #if os() 平台宏（平台差异应走 canImport 或 Platforms/）。"""
     infra_root = PROJECT_DIR / "Sources" / "Infrastructure"
@@ -146,6 +162,7 @@ def main() -> int:
     errors.extend(check_target_physical_isolation(template_text))
     errors.extend(check_watch_lightweight_dependencies(template_text))
     errors.extend(check_macos_sheet_sizing())
+    errors.extend(check_automatic_close_items())
     errors.extend(check_infrastructure_zero_platform_macros())
     errors.extend(check_no_misplaced_platform_files())
 

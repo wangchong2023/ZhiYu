@@ -146,14 +146,17 @@ final class PluginRuntime {
             registry.plugins.remove(at: index)
         }
         removeAllRegistrations(for: id)
+        cancelThrottleState(for: id)
+        pluginResourceUsage.removeValue(forKey: id)
 
         // 安全注销页面处理器
         if let store = knowledgeStore as KnowledgeStore? {
             store.unregisterProcessors(for: id)
         }
 
-        // 删除磁盘上的插件文件，防止重启后重新加载
+        // 删除磁盘上的插件文件及私有持久化数据，防止重启后重新加载或孤儿数据残留
         removePluginFilesFromDisk(pluginID: id)
+        registry.storage.removeAllPluginData(pluginID: id)
 
         registry.analytics?.trackEvent("plugin_unloaded", properties: [PluginConstants.AnalyticsKey.id: id])
     }
@@ -162,7 +165,7 @@ final class PluginRuntime {
     func suspendPlugin(_ id: String) {
 
         suspendedPluginIDs.insert(id)
-        let array = Array(suspendedPluginIDs)
+        let array = Array(suspendedPluginIDs).sorted()
         keyStore?.set(array, forKey: AppConstants.Keys.Storage.suspendedPlugins)
 
         // 物理回收：从活跃插件列表中彻底移除，释放 JSContext 内存
@@ -172,6 +175,12 @@ final class PluginRuntime {
             registry.plugins.remove(at: index)
         }
         removeAllRegistrations(for: id)
+        cancelThrottleState(for: id)
+
+        // 安全注销已注册页面处理器，防止被熔断封禁的插件继续参与知识库处理管线
+        if let store = knowledgeStore as KnowledgeStore? {
+            store.unregisterProcessors(for: id)
+        }
 
         // 更新资源状态
         var usage = pluginResourceUsage[id] ?? ResourceUsage()
@@ -179,6 +188,14 @@ final class PluginRuntime {
         pluginResourceUsage[id] = usage
 
         Logger.shared.error(" [Watchdog 2.0]  \(id) ")
+    }
+
+    /// 取消并清理指定插件的限流定时器与窗口计数，防止卸载/封禁后定时任务泄漏
+    private func cancelThrottleState(for id: String) {
+        pluginThrottleResetTasks.removeValue(forKey: id)?.cancel()
+        aiThrottleResetTasks.removeValue(forKey: id)?.cancel()
+        pluginCallCounts.removeValue(forKey: id)
+        aiCallCounts.removeValue(forKey: id)
     }
 
     /// 清理指定插件在注册中心的所有扩展点注册项（commands / ribbonItems / settingTabs / customViews / eventListeners / intercepters）
@@ -200,6 +217,37 @@ final class PluginRuntime {
         }
     }
 
+    /// 校验并消耗一次拦截管道调用配额；超限时将插件资源状态标记为 `.throttled`，窗口重置后恢复 `.active`
+    private func consumePreProcessQuota(pluginID: String) -> Bool {
+        let callCount = pluginCallCounts[pluginID] ?? 0
+        if callCount >= maxCallsPerWindow {
+            var throttledUsage = pluginResourceUsage[pluginID] ?? ResourceUsage()
+            if throttledUsage.status != .suspended {
+                throttledUsage.status = .throttled
+                pluginResourceUsage[pluginID] = throttledUsage
+            }
+            Logger.shared.debug(" [Throttling]  \(pluginID) ")
+            return false
+        }
+        pluginCallCounts[pluginID] = callCount + 1
+
+        if callCount == 0 {
+            pluginThrottleResetTasks[pluginID]?.cancel()
+            pluginThrottleResetTasks[pluginID] = Task { [weak self] in
+                guard let self else { return }
+                try? await Task.sleep(nanoseconds: UInt64(self.throttlingWindow * ThrottleConstants.nanosecondsPerSecond))
+                guard !Task.isCancelled else { return }
+                self.pluginCallCounts[pluginID] = 0
+                self.pluginThrottleResetTasks.removeValue(forKey: pluginID)
+                if var usage = self.pluginResourceUsage[pluginID], usage.status == .throttled {
+                    usage.status = .active
+                    self.pluginResourceUsage[pluginID] = usage
+                }
+            }
+        }
+        return true
+    }
+
     /// 执行全量拦截过滤 (含超时熔断逻辑)
     func applyPreProcess(to content: String) -> String {
         var result = content
@@ -210,32 +258,16 @@ final class PluginRuntime {
             // 安全隔离：过滤已挂起的插件
             guard !suspendedPluginIDs.contains(pluginID) else { continue }
 
-            // 动态流控监控 (Throttling)：严格限制窗口内调用次数不超过 maxCallsPerWindow，且每个窗口仅调度一次重置
-            let callCount = pluginCallCounts[pluginID] ?? 0
-            if callCount >= maxCallsPerWindow {
-                Logger.shared.debug(" [Throttling]  \(pluginID) ")
-                continue
-            }
-            pluginCallCounts[pluginID] = callCount + 1
-
-            if callCount == 0 {
-                pluginThrottleResetTasks[pluginID]?.cancel()
-                pluginThrottleResetTasks[pluginID] = Task { [weak self] in
-                    guard let self else { return }
-                    try? await Task.sleep(nanoseconds: UInt64(self.throttlingWindow * ThrottleConstants.nanosecondsPerSecond))
-                    guard !Task.isCancelled else { return }
-                    self.pluginCallCounts[pluginID] = 0
-                    self.pluginThrottleResetTasks.removeValue(forKey: pluginID)
-                }
-            }
-
-            let start = CFAbsoluteTimeGetCurrent()
-
-            // 安全校验：权限检查
+            // 安全校验：权限检查前置，无权限插件不得消耗限流配额或创建重置定时器
             if !intercepter.manifest.permissions.contains(PluginConstants.Permission.writeContent) {
                 Logger.shared.error(" []  \(intercepter.manifest.name)  writeContent ", error: nil)
                 continue
             }
+
+            // 动态流控监控 (Throttling)：严格限制窗口内调用次数不超过 maxCallsPerWindow
+            guard consumePreProcessQuota(pluginID: pluginID) else { continue }
+
+            let start = CFAbsoluteTimeGetCurrent()
 
             do {
                 let processed = try intercepter.preProcess(content: result)

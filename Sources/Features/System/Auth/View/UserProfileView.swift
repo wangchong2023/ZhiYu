@@ -88,6 +88,9 @@ public struct UserProfileView: View {
                         
                         // 3. 知识资产统计与活跃度看板（用于充实大屏设备底部的留白空间）
                         statisticsSection
+
+                        // 4. 成就勋章墙内嵌区块（与资产大盘同风格，iOS / macOS 独立窗口直接展示）
+                        ProfileMedalWallSection()
                     }
                     .padding(DesignTokens.Spacing.medium)
                     .appDesktopReadableWidth(DesignTokens.Metrics.macReadableContentWidth)

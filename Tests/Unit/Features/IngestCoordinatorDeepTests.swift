@@ -52,20 +52,24 @@ final class IngestCoordinatorDeepTests: XCTestCase {
 
     // MARK: - isLLMConfigured
 
-    /// 验证 isLLMConfigured 状态随 LLMService 状态联动
-    func testIsLLMConfiguredReflectsLLMServiceState() {
-        let oldKey = LLMService.shared.apiKey
-        let oldEnabled = LLMService.shared.isEnabled
+    /// 验证 isLLMConfigured 状态随注入的 llmService 状态联动
+    func testIsLLMConfiguredReflectsLLMServiceState() throws {
+        let mockLLM = try XCTUnwrap(coordinator.llmService as? MockLLMService)
+        let oldKey = mockLLM.apiKey
+        let oldEnabled = mockLLM.isEnabled
         defer {
-            LLMService.shared.apiKey = oldKey
-            LLMService.shared.isEnabled = oldEnabled
+            mockLLM.apiKey = oldKey
+            mockLLM.isEnabled = oldEnabled
         }
 
-        LLMService.shared.apiKey = ""
+        mockLLM.apiKey = ""
         XCTAssertFalse(coordinator.isLLMConfigured, "当 apiKey 为空时 isLLMConfigured 应为 false")
 
-        LLMService.shared.apiKey = "sk-valid-key"
-        LLMService.shared.isEnabled = true
+        mockLLM.apiKey = "sk-valid-key"
+        mockLLM.isEnabled = false
+        XCTAssertFalse(coordinator.isLLMConfigured, "当未启用时 isLLMConfigured 应为 false")
+
+        mockLLM.isEnabled = true
         XCTAssertTrue(coordinator.isLLMConfigured, "当配置了有效 apiKey 且启用时 isLLMConfigured 应为 true")
     }
 

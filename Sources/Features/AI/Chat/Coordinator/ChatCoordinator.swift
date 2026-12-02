@@ -74,7 +74,7 @@ final class ChatCoordinator {
     /// - Parameter pages: pages
     /// - Parameter forceRefresh: 是否强制刷新（忽略已有问题）
     func loadInsightfulQuestions(pages: [KnowledgePage], forceRefresh: Bool = false) async {
-        guard !pages.isEmpty && llmService.isEnabled && (forceRefresh || insightfulQuestions.isEmpty) && !isGeneratingAIQuestions else { return }
+        guard !pages.isEmpty && llmService.isReady && (forceRefresh || insightfulQuestions.isEmpty) && !isGeneratingAIQuestions else { return }
         
         isGeneratingAIQuestions = true
         do {
@@ -85,12 +85,20 @@ final class ChatCoordinator {
         isGeneratingAIQuestions = false
     }
 
+    private func checkChatConfiguration() -> Bool {
+        guard llmService.isReady else {
+            showLLMAlert = true
+            return false
+        }
+        return true
+    }
+
     /// 发送Message
     /// - Parameter query: query
     /// - Parameter pages: pages
     func sendMessage(query: String? = nil, pages: [KnowledgePage]) async {
         let rawText = (query ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !rawText.isEmpty else { return }
+        guard !rawText.isEmpty, checkChatConfiguration() else { return }
 
         // 用户输入长度保护：截断至 PromptConstants.TokenLimits.maxUserInputLength
         let text = String(rawText.prefix(PromptConstants.TokenLimits.maxUserInputLength))
@@ -193,6 +201,7 @@ final class ChatCoordinator {
 
     /// 重新生成最后一次助手消息
     func regenerateLastMessage(pages: [KnowledgePage]) async {
+        guard chatHistory.contains(where: { $0.role == .user }), checkChatConfiguration() else { return }
         // 0. 若当前仍在流式生成，先中止旧流，防止后续 sendMessage 命中 isProcessing 早退导致用户消息丢失
         if isProcessing {
             cancelCurrentRequest()
@@ -280,7 +289,7 @@ final class ChatCoordinator {
     /// 根据当前对话的上下文，自动预测 3 个后续追问
     /// - Parameter pages: 相关知识库页面列表
     func generatePredictedQuestions(pages: [KnowledgePage]) async {
-        guard !chatHistory.isEmpty && llmService.isEnabled && !isGeneratingPredictedQuestions else { return }
+        guard !chatHistory.isEmpty && llmService.isReady && !isGeneratingPredictedQuestions else { return }
         
         let capturedGeneration = historyGeneration
         isGeneratingPredictedQuestions = true

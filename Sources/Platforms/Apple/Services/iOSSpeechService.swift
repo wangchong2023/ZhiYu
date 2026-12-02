@@ -47,8 +47,23 @@ final class iOSSpeechService: NSObject, SpeechServiceProtocol {
     internal var audioEngine: AVAudioEngine?
     internal var audioRecorder: AVAudioRecorder?
     internal var lastRecordingDuration: TimeInterval = 0
+    /// 录音会话代际令牌：每次启停录音递增，阻断停录后延迟到达的识别回调污染状态文案
+    internal var recordingGeneration: UInt64 = SpeechServiceConstants.initialGeneration
     var currentAudioFileURL: URL? {
         audioRecorder?.url
+    }
+
+    internal enum SpeechServiceConstants {
+        static let initialGeneration: UInt64 = 0
+        static let generationStep: UInt64 = 1
+        static let audioHistoryCount: Int = 20
+        static let recorderSampleRate: Int = 44_100
+        static let recorderChannels: Int = 1
+        static let fileNameDateFormat: String = "yyyyMMdd_HHmmss"
+        static let uniqueSuffixLength: Int = 6
+        static let recordingFilePrefix: String = "voice_"
+        static let recordingFileExtension: String = ".m4a"
+        static let audioBusIndex: AVAudioNodeBus = 0
     }
 
     override init() {
@@ -66,13 +81,14 @@ final class iOSSpeechService: NSObject, SpeechServiceProtocol {
             named: StorageConstants.Subdirectory.importRecords,
             fileManager: fm
         )
-        let ts = DateFormatterFactory.shared.string(from: Date(), format: "yyyyMMdd_HHmmss")
-        let fileName = "voice_\(ts).m4a"
+        let ts = DateFormatterFactory.shared.string(from: Date(), format: SpeechServiceConstants.fileNameDateFormat)
+        let uniqueSuffix = String(UUID().uuidString.prefix(SpeechServiceConstants.uniqueSuffixLength))
+        let fileName = "\(SpeechServiceConstants.recordingFilePrefix)\(ts)_\(uniqueSuffix)\(SpeechServiceConstants.recordingFileExtension)"
         let fileURL = recordsDir.appendingPathComponent(fileName)
         let settings: [String: Any] = [
             AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
-            AVSampleRateKey: 44100,
-            AVNumberOfChannelsKey: 1,
+            AVSampleRateKey: SpeechServiceConstants.recorderSampleRate,
+            AVNumberOfChannelsKey: SpeechServiceConstants.recorderChannels,
             AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
         ]
         audioRecorder = try? AVAudioRecorder(url: fileURL, settings: settings)
@@ -113,30 +129,40 @@ final class iOSSpeechService: NSObject, SpeechServiceProtocol {
         }
     }
 
-    func startAudioEngine(_ audioEngine: AVAudioEngine) {
+    @discardableResult
+    func startAudioEngine(_ audioEngine: AVAudioEngine) -> Bool {
         audioEngine.prepare()
         do {
             try audioEngine.start()
             isRecording = true
             statusMessage = L10n.Voice.Speech.Status.recording
+            return true
         } catch {
+            audioEngine.inputNode.removeTap(onBus: SpeechServiceConstants.audioBusIndex)
+            isRecording = false
             statusMessage = L10n.Voice.Speech.Status.audioError
+            return false
         }
     }
 
     /// 停止Recording
     func stopRecording() {
-        audioEngine?.inputNode.removeTap(onBus: 0)
+        recordingGeneration &+= SpeechServiceConstants.generationStep
+        audioEngine?.inputNode.removeTap(onBus: SpeechServiceConstants.audioBusIndex)
         audioEngine?.stop()
+        audioEngine = nil
 #if canImport(Speech)
         recognitionRequest?.endAudio()
+        recognitionRequest = nil
         recognitionTask?.cancel()
+        recognitionTask = nil
 #endif
         lastRecordingDuration = audioRecorder?.currentTime ?? 0
         audioRecorder?.stop()
+        audioRecorder = nil
         isRecording = false
-        audioLevel = 0
-        audioLevelHistory = Array(repeating: 0, count: 20)
+        audioLevel = AudioLevelConstants.minNormalizedLevel
+        audioLevelHistory = Array(repeating: AudioLevelConstants.minNormalizedLevel, count: SpeechServiceConstants.audioHistoryCount)
         statusMessage = transcribedText.isEmpty ? L10n.Voice.Speech.Status.ready : L10n.Voice.Speech.Status.complete
     }
 

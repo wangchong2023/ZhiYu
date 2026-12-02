@@ -194,4 +194,59 @@ final class PerformanceServiceTests: XCTestCase {
         let metrics2 = PerformanceService.PerformanceMetrics()
         XCTAssertNotEqual(metrics1.id, metrics2.id)
     }
+
+    // MARK: - 边界与 AI 成功率回归 (#316)
+
+    func testMeasureAsync_nonAIFailureDoesNotPolluteAISuccessRate() async {
+        enum SampleError: Error { case failed }
+
+        do {
+            _ = try await service.measureAsync("database_save") { () async throws -> Int in
+                throw SampleError.failed
+            }
+            XCTFail("应向上抛出错误")
+        } catch {
+            // 预期抛错
+        }
+
+        XCTAssertEqual(service.metrics.llmCallCount, 0, "非 AI 标签失败不应计入 llmCallCount")
+        XCTAssertEqual(service.metrics.aiSuccessRate, 1.0, accuracy: 0.0001, "非 AI 标签失败不应污染 aiSuccessRate")
+    }
+
+    func testMeasureAsync_aiFailureAndRecoveryCalculatesAccurateRatio() async throws {
+        enum SampleError: Error { case timeout }
+
+        do {
+            _ = try await service.measureAsync("ai_synthesis") { () async throws -> String in
+                throw SampleError.timeout
+            }
+            XCTFail("应向上抛出错误")
+        } catch {
+            // 预期抛错
+        }
+
+        XCTAssertEqual(service.metrics.llmCallCount, 1, "AI 失败应计入 llmCallCount")
+        XCTAssertEqual(service.metrics.aiSuccessRate, 0.0, accuracy: 0.0001, "首次 AI 调用失败成功率应为 0")
+
+        let result = try await service.measureAsync("llm_chat") { "ok" }
+        XCTAssertEqual(result, "ok")
+        XCTAssertEqual(service.metrics.llmCallCount, 2, "后续 AI 成功应递增 llmCallCount")
+        XCTAssertEqual(service.metrics.aiSuccessRate, 0.5, accuracy: 0.0001, "1 失败 + 1 成功应恢复为 0.5")
+    }
+
+    func testMetricsSanitization_clampsNegativeAndNonFiniteValues() {
+        service.record(.databaseLoad, duration: -2.5)
+        service.record(.databaseSave, duration: .nan)
+        service.record(.search, duration: .infinity)
+        service.updatePageMetrics(pageCount: -10, totalWords: -500)
+        service.updateGraphMetrics(nodes: -3, edges: -7)
+
+        XCTAssertEqual(service.metrics.loadDuration, 0.0)
+        XCTAssertEqual(service.metrics.saveDuration, 0.0)
+        XCTAssertEqual(service.metrics.searchDuration, 0.0)
+        XCTAssertEqual(service.metrics.pageCount, 0)
+        XCTAssertEqual(service.metrics.totalWords, 0)
+        XCTAssertEqual(service.metrics.graphNodeCount, 0)
+        XCTAssertEqual(service.metrics.graphEdgeCount, 0)
+    }
 }

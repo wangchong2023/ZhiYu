@@ -90,13 +90,14 @@ func generateMermaidHTML(
     <body>
         <div id="mermaid-root"></div>
         <script>
-            mermaid.initialize({ startOnLoad: false, theme: '\(theme)', securityLevel: 'strict', mindmap: { useMaxWidth: true } });
             (async () => {
                 const root = document.getElementById('mermaid-root');
                 try {
+                    mermaid.initialize({ startOnLoad: false, theme: '\(theme)', securityLevel: 'strict', mindmap: { useMaxWidth: true } });
                     const { svg } = await mermaid.render('mindmap-svg', `\(escapedCode)`);
                     root.innerHTML = svg;
                 } catch (e) {
+                    document.getElementById('dmindmap-svg')?.remove();
                     \(fallbackJS)
                 }
             })();

@@ -208,7 +208,9 @@ final class UndoServiceEdgeTests: XCTestCase {
 
     /// 验证：高并发 pushSnapshot/undo/redo 与后台线程发送 .vaultWillSwitch 并发交错时无数据竞争崩溃
     func testConcurrentOperationsAndBackgroundVaultSwitchAreThreadSafe() async throws {
-        let service = try XCTUnwrap(undoService)
+        // 使用独立 NotificationCenter 隔离后台并发通知，避免向测试宿主中的全局 @MainActor 观察者误广播
+        let isolatedCenter = NotificationCenter()
+        let service = UndoService(notificationCenter: isolatedCenter)
         let samplePages = makePages(count: 2)
 
         await withTaskGroup(of: Void.self) { group in
@@ -223,7 +225,7 @@ final class UndoServiceEdgeTests: XCTestCase {
                             _ = service.redo(currentPages: samplePages)
                         }
                         if worker == 0 && step % 10 == 0 {
-                            NotificationCenter.default.post(name: .vaultWillSwitch, object: nil)
+                            isolatedCenter.post(name: .vaultWillSwitch, object: nil)
                         }
                     }
                 }

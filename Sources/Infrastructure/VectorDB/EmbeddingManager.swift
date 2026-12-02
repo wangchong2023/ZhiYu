@@ -108,24 +108,34 @@ public actor EmbeddingManager: EmbeddingProvider {
         }
     }
 
-    /// 同步所有待更新的页面向量 (@RR-01)
+    /// 同步所有待更新的页面向量（带代次守卫与取消校验，防止切库期间旧库向量写入新库）
     public func syncEmbeddings(pages: [KnowledgePage]) async {
+        let capturedGeneration = cacheGeneration
         for page in pages where vectorCache[page.id] == nil {
-                await updateEmbedding(for: page)
+            guard !Task.isCancelled, cacheGeneration == capturedGeneration else { break }
+            await updateEmbedding(for: page, expectedGeneration: capturedGeneration)
         }
     }
 
     /// 当单个页面更新时触发向量重算
     public func updateEmbedding(for page: KnowledgePage) async {
+        await updateEmbedding(for: page, expectedGeneration: cacheGeneration)
+    }
+
+    private func updateEmbedding(for page: KnowledgePage, expectedGeneration: UInt64) async {
+        guard !Task.isCancelled, cacheGeneration == expectedGeneration else { return }
         let vector = getVector(for: page.title + "\n" + page.content)
+        guard !Task.isCancelled, cacheGeneration == expectedGeneration else { return }
         vectorCache[page.id] = vector
-        
+
         // 物理入库
         try? await repository.saveEmbedding(id: page.id, vector: vector, modelName: modelName)
     }
 
-    /// 批量索引页面分块（先清理同页旧分块缓存防止幽灵命中，再异步向量化与持久化）
+    /// 批量索引页面分块（先清理同页旧分块缓存防止幽灵命中，空分块同步清库，挂起恢复校验代次防跨库污染）
     public func indexChunks(pageID: UUID, chunks: [PageChunk]) async {
+        let capturedGeneration = cacheGeneration
+
         // 清理该页面在内存中的历史旧分块，避免缩减分块数量后残留幽灵分块
         let staleChunkIDs = chunkMetadata.compactMap { entry in
             entry.value.pageID == pageID ? entry.key : nil
@@ -135,12 +145,17 @@ public actor EmbeddingManager: EmbeddingProvider {
             chunkMetadata.removeValue(forKey: staleID)
         }
 
-        guard !chunks.isEmpty else { return }
-        
+        guard !chunks.isEmpty else {
+            guard !Task.isCancelled, cacheGeneration == capturedGeneration else { return }
+            try? await repository.saveChunks([], for: pageID)
+            return
+        }
+
         // 1. 生成向量
         let contents = chunks.map { $0.content }
         let vectors = await vectorizeChunks(chunks: contents)
-        
+        guard !Task.isCancelled, cacheGeneration == capturedGeneration else { return }
+
         // 2. 物理入库：将向量转换为 Data 并赋值给分块实体，之后进行持久化保存
         var updatedChunks = chunks
         for index in 0..<updatedChunks.count {
@@ -148,12 +163,12 @@ public actor EmbeddingManager: EmbeddingProvider {
             // 将 [Float] 向量序列化为二进制 Data 存入 embedding
             let data = vector.withUnsafeBufferPointer { Data(buffer: $0) }
             updatedChunks[index].embedding = data
-            
+
             let chunkID = updatedChunks[index].id
             chunkVectorCache[chunkID] = vector
             chunkMetadata[chunkID] = updatedChunks[index]
         }
-        
+
         try? await repository.saveChunks(updatedChunks, for: pageID)
     }
 

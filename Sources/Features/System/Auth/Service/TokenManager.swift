@@ -30,8 +30,9 @@ extension AuthService {
     /// 自动静默登录验证，利用 Keychain 本地缓存的 token 进行登录态恢复
     /// - Returns: 是否登录恢复成功
     public func tryAutoLogin() async -> Bool {
-        // 1. 尝试从安全区 Keychain 提取现存的 Token
-        guard (try? KeychainService.shared.retrieve(key: AppConstants.Network.jwtTokenKey)) != nil else {
+        // 1. 尝试从安全区 Keychain 提取现存的非空白 Token，防止空串/空白凭据误触发鉴权请求
+        guard let token = try? KeychainService.shared.retrieve(key: AppConstants.Network.jwtTokenKey),
+              !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return false
         }
 
@@ -46,7 +47,7 @@ extension AuthService {
 
     // MARK: - 登录成功处理
 
-    /// 登录成功后统一处理：存储 Token → 拉取用户资料 → 更新本地状态
+    /// 登录成功后统一处理：校验并存储非空白 Token → 拉取用户资料 → 更新本地状态
     /// - Parameters:
     ///   - response: 后端返回的登录响应（含 JWT）
     ///   - identity: 用户标识
@@ -55,10 +56,16 @@ extension AuthService {
     internal func handleSuccessfulLogin(response: LoginResponse, identity: String) async -> Bool {
         // identity 参数保留供后续扩展（如多账号绑定日志），当前登录流程暂不直接使用
         _ = identity
+        let trimmedAccessToken = response.accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedAccessToken.isEmpty else {
+            Logger.shared.error("[AuthService] Rejected blank accessToken in handleSuccessfulLogin")
+            return false
+        }
         do {
             // 写入本地安全区
-            try KeychainService.shared.store(key: AppConstants.Network.jwtTokenKey, value: response.accessToken)
-            if let refresh = response.refreshToken {
+            try KeychainService.shared.store(key: AppConstants.Network.jwtTokenKey, value: trimmedAccessToken)
+            if let refresh = response.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !refresh.isEmpty {
                 try KeychainService.shared.store(key: AppConstants.Network.refreshTokenKey, value: refresh)
             }
         } catch {
@@ -162,6 +169,8 @@ extension AuthService {
     }
 
     private func applyProfile(_ profile: RefreshProfileResponse, snapshot: SubscriptionSnapshot, to user: User) {
+        let trimmedNick = profile.nick.trimmingCharacters(in: .whitespacesAndNewlines)
+        let refreshedName = trimmedNick.isEmpty ? user.name : trimmedNick
         let refreshedEmail = profile.email.flatMap { $0.isEmpty ? nil : $0 } ?? user.email
         let refreshedPhone = profile.mobile.flatMap { $0.isEmpty ? nil : $0 } ?? user.phone
         let refreshedAvatarURL = profile.avatar.flatMap { $0.isEmpty ? nil : URL(string: $0) } ?? user.avatarURL
@@ -172,7 +181,7 @@ extension AuthService {
             FeatureGateManager.shared.updateActiveQuotas(quotasToUse)
             AuthSession.shared.update(user: User(
                 id: user.id,
-                name: profile.nick,
+                name: refreshedName,
                 email: refreshedEmail,
                 phone: refreshedPhone,
                 avatarURL: refreshedAvatarURL,
@@ -188,7 +197,7 @@ extension AuthService {
             // 订阅失败：仅刷新基础资料，保留既有套餐/配额/能力，避免瞬时故障导致 Pro 降级
             AuthSession.shared.update(user: User(
                 id: user.id,
-                name: profile.nick,
+                name: refreshedName,
                 email: refreshedEmail,
                 phone: refreshedPhone,
                 avatarURL: refreshedAvatarURL,

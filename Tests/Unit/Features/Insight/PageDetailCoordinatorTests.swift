@@ -60,6 +60,16 @@ final class PageDetailCoordinatorTests: XCTestCase {
         XCTAssertFalse(coordinator.hasScannedForLinks)
     }
 
+    func testMergeAIResultUpdatesCurrentPageAndStoredContent() async throws {
+        let result = "新增的智能总结"
+        try await coordinator.mergeAIResult(result)
+
+        XCTAssertTrue(coordinator.page.content.contains("内容"))
+        XCTAssertTrue(coordinator.page.content.contains(result))
+        XCTAssertFalse(coordinator.page.content.contains(L10n.Common.appendToBody))
+        XCTAssertTrue(store.pages.first(where: { $0.id == coordinator.page.id })?.content.contains(result) == true)
+    }
+
     // MARK: - backlinks 计算
 
     /// 验证 backlinks 包含引用当前页的页面
