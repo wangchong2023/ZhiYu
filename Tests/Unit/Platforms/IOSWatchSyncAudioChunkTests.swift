@@ -136,14 +136,23 @@ final class IOSWatchSyncAudioChunkTests: XCTestCase {
 
     /// 合并后为空字节的音频载荷不得触发通知广播或更新 lastReceivedText
     func testHandleReceivedAudioChunk_emptyMergedPayload_rejectedWithoutBroadcast() {
+        final class NotificationFlag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _received = false
+            var received: Bool {
+                get { lock.withLock { _received } }
+                set { lock.withLock { _received = newValue } }
+            }
+        }
+
         let service = iOSWatchSyncService()
-        var receivedNotification = false
+        let flag = NotificationFlag()
         let token = NotificationCenter.default.addObserver(
             forName: .didReceiveWatchAudio,
             object: nil,
             queue: .main
         ) { _ in
-            receivedNotification = true
+            flag.received = true
         }
         defer { NotificationCenter.default.removeObserver(token) }
 
@@ -156,7 +165,7 @@ final class IOSWatchSyncAudioChunkTests: XCTestCase {
         )
 
         XCTAssertEqual(service.lastReceivedText, "", "空音频载荷不得更新 lastReceivedText")
-        XCTAssertFalse(receivedNotification, "空音频载荷不得广播 didReceiveWatchAudio 通知")
+        XCTAssertFalse(flag.received, "空音频载荷不得广播 didReceiveWatchAudio 通知")
     }
 }
 #endif

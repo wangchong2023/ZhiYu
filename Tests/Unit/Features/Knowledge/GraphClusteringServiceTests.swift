@@ -85,7 +85,7 @@ final class GraphClusteringServiceTests: XCTestCase {
             KnowledgePage(id: UUID(), title: "P\(i)", pageType: .concept, content: "c\(i)")
         }
         let orphanID = UUID()
-        var embeddings: [UUID: [Float]] = [
+        let embeddings: [UUID: [Float]] = [
             orphanID: [10.0, 10.0],
             pages[0].id: [1.0, 0.0],
             pages[1].id: [1.1, 0.1],
