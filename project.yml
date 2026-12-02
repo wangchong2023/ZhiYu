@@ -234,6 +234,8 @@ targets:
       - path: Sources/Localization
       # L0 基础设施：DI 容器、协议、常量、Stubs、工具
       # ServiceContainer 由 UFPCore SPM 包提供（方案 A：消除重复源码）
+      - path: Sources/Core/Base/ApplicationStorageLocation.swift
+      - path: Sources/Core/Base/ApplicationStorageLocation+Data.swift
       - path: Sources/Core/Base/Utils/Localized.swift
       - path: Sources/Core/Utils/UFPCoreReexports.swift
       - path: Sources/Core/Base/Utils/DIResolver.swift
