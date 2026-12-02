@@ -15,15 +15,21 @@ import UFPStorage
 final class DatabaseSchemaMigratorEdgeTests: XCTestCase {
 
     var dbQueue: DatabaseQueue!
+    var globalDbQueue: DatabaseQueue!
 
     override func setUp() async throws {
         try await super.setUp()
+        // 使用独立内存库直接执行 migrator，避免触发 DatabaseManager.shared.setupInMemory
+        // 广播 .databaseDidSwitch 导致前序测试遗留的全局 Store 观察者跨用例串扰崩溃
         dbQueue = try DatabaseQueue()
-        try DatabaseManager.shared.setupInMemory(with: dbQueue)
+        try DatabaseManager.shared.migrator.migrate(dbQueue)
+        globalDbQueue = try DatabaseQueue()
+        try DatabaseManager.shared.globalMigrator.migrate(globalDbQueue)
     }
 
     override func tearDown() async throws {
         dbQueue = nil
+        globalDbQueue = nil
         try await super.tearDown()
     }
 
@@ -87,7 +93,7 @@ final class DatabaseSchemaMigratorEdgeTests: XCTestCase {
 
     /// 验证：globalMigrator 创建所有预期表。
     func testGlobalMigratorCreatesAllExpectedTables() async throws {
-        let writer = DatabaseManager.shared.globalWriter
+        let writer = globalDbQueue
         guard let unwrappedWriter = writer else {
             XCTFail("globalWriter 不应为 nil")
             return
@@ -113,7 +119,7 @@ final class DatabaseSchemaMigratorEdgeTests: XCTestCase {
 
     /// 验证：globalMigrator 已创建 plugin_records 表（缺陷 #9 已修复）。
     func testGlobalMigratorCreatesPluginRecordsTable_Bug9() async throws {
-        let writer = DatabaseManager.shared.globalWriter
+        let writer = globalDbQueue
         guard let unwrappedWriter = writer else {
             XCTFail("globalWriter 不应为 nil")
             return
@@ -137,7 +143,7 @@ final class DatabaseSchemaMigratorEdgeTests: XCTestCase {
 
     /// 验证：重复运行 globalMigrator 不崩溃（幂等性）。
     func testGlobalMigratorIsIdempotent() async throws {
-        let writer = DatabaseManager.shared.globalWriter
+        let writer = globalDbQueue
         guard let unwrappedWriter = writer else {
             XCTFail("globalWriter 不应为 nil")
             return
