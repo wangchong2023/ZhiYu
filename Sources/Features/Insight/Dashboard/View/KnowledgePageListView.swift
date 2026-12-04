@@ -59,7 +59,7 @@ struct KnowledgePageListContent: View {
     @State private var showInsights = false
     @State private var searchText = ""
     @State private var selectedPageID: UUID?
-    @State private var isFocusMode = false
+    @State var isFocusMode = false
     @State private var selectedInlineFilter: PageType?
     
     // 全局混合搜索与语义检索核心状态
@@ -439,7 +439,7 @@ struct KnowledgePageListContent: View {
         return base.filter { $0.pageType == activeType }
     }
 
-    private var activeSelectedPage: KnowledgePage? {
+    var activeSelectedPage: KnowledgePage? {
         guard let selectedPageID else { return wideCanvasPages.first }
         return wideCanvasPages.first(where: { $0.id == selectedPageID }) ?? wideCanvasPages.first
     }
@@ -542,87 +542,5 @@ struct KnowledgePageListContent: View {
             )
             return .handled
         }
-    }
-
-    @ViewBuilder
-    private var wideDetailCanvas: some View {
-        VStack(spacing: .zero) {
-            HStack {
-                Button {
-                    withAnimation(.appStandard) {
-                        isFocusMode.toggle()
-                    }
-                } label: {
-                    Label(
-                        isFocusMode ? L10n.Common.Workspace.exitFocusMode : L10n.Common.Workspace.focusMode,
-                        systemImage: isFocusMode ? DesignTokens.Icons.fullscreenExit : DesignTokens.Icons.fullscreenEnter
-                    )
-                    .font(.caption.weight(.medium))
-                }
-                .buttonStyle(.bordered)
-                Spacer()
-            }
-            .padding(.horizontal, DesignTokens.Spacing.standardPadding)
-            .padding(.vertical, DesignTokens.Spacing.tiny)
-
-            if let page = activeSelectedPage {
-                PageDetailView(page: page, isEmbeddedInSplitPane: true)
-                    .id(page.id)
-            } else {
-                AppEmptyState.simple(
-                    icon: DesignTokens.Icons.docRichtext,
-                    title: L10n.Common.Workspace.selectPageHint,
-                    description: L10n.Search.noResultsHint
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-    }
-}
-
-// MARK: - Knowledge Stat Item
-struct KnowledgeStatItem: View {
-    let label: String
-    let value: String
-    let color: Color
-
-    var body: some View {
-        VStack(spacing: DesignTokens.Spacing.tiny) {
-            Text(label)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.appSecondary)
-                .textCase(.uppercase)
-            
-            Text(value)
-                .font(.title3.weight(.bold))
-                .foregroundStyle(color)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, DesignTokens.Spacing.medium)
-        .background(Color.appCard.opacity(DesignTokens.Opacity.prominent))
-        .overlay(
-            RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius)
-                .stroke(.white.opacity(DesignTokens.SystemOpacity.disabled), lineWidth: DesignTokens.SystemStroke.hairline)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius))
-        .shadow(color: .primary.opacity(DesignTokens.Spacing.shadowOpacity), radius: DesignTokens.Spacing.small, x: 0, y: DesignTokens.Spacing.tiny)
-        .overlay(
-            RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius)
-                .stroke(color.opacity(DesignTokens.Colors.Opacity.dimmedOpacity), lineWidth: DesignTokens.Spacing.borderWidth)
-        )
-        .shadow(color: .primary.opacity(DesignTokens.SystemOpacity.ghost), radius: DesignTokens.Spacing.medium, x: 0, y: DesignTokens.Spacing.tiny)
-    }
-}
-
-// MARK: - App Press Button Style
-struct AppPressButtonStyle: ButtonStyle {
-
-    /// 创建Body
-    /// - Parameter configuration: configuration
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? DesignSystem.Action.pressScale : 1.0)
-            .opacity(configuration.isPressed ? DesignTokens.Colors.Opacity.pressedOpacity : 1.0)
-            .animation(.spring(response: DesignTokens.Animation.springResponse, dampingFraction: DesignTokens.Animation.springDamping), value: configuration.isPressed)
     }
 }

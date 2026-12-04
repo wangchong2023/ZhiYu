@@ -22,7 +22,7 @@ private enum SynthesisGridConstants {
 }
 
 struct SynthesisView: View {
-    @Dependency(\.toastService) private var toastManager
+    @Dependency(\.toastService) var toastManager
     @Binding var selection: SidebarSelection?
     @Binding var selectedTab: AppTab
     @Environment(AppStore.self) var store
@@ -30,16 +30,16 @@ struct SynthesisView: View {
     @Environment(SynthesisStore.self) var synthesisStore
     @EnvironmentObject var llmService: LLMService
     @Dependency(\.taskCenter) var taskCenter
-    @State private var showOutput = false
+    @State var showOutput = false
     @State private var outputType: SynthesisStore.SynthesisType = .mindmap
-    @State private var selectedDoc: SynthesisStore.SynthesisDocument?
+    @State var selectedDoc: SynthesisStore.SynthesisDocument?
     @Environment(ThemeManager.self) var themeManager
     @Environment(\.interfaceIdiom) private var idiom
     @Environment(\.openWindow) private var openWindow
-    @State private var pdfURL: IdentifiableURL?
+    @State var pdfURL: IdentifiableURL?
 
-    @State private var exportError: String?
-    @State private var showExportError = false
+    @State var exportError: String?
+    @State var showExportError = false
     @State private var docToRename: SynthesisStore.SynthesisDocument?
     @State private var newDocName = ""
     @State private var docToDelete: SynthesisStore.SynthesisDocument?
@@ -48,14 +48,14 @@ struct SynthesisView: View {
     
     @State private var editMode: SynthesisDocRow.EditMode = .inactive
     @State private var selectedDocIDs = Set<UUID>()
-    @State private var showLimitAlert = false
-    @State private var showNoPagesAlert = false
+    @State var showLimitAlert = false
+    @State var showNoPagesAlert = false
     @State private var expandedSynthesisSections: Set<SynthesisStore.SynthesisType> = Set(SynthesisStore.SynthesisType.allCases)
     @State private var showClearAllConfirm = false
     @State private var showBatchDeleteConfirm = false
-    @State private var showLLMAlert = false
-    @State private var selectedFilterType: SynthesisStore.SynthesisType?
-    @State private var showPromptWorkshop = false
+    @State var showLLMAlert = false
+    @State var selectedFilterType: SynthesisStore.SynthesisType?
+    @State var showPromptWorkshop = false
 
     var body: some View {
         @Bindable var synthesisStore = synthesisStore
@@ -480,130 +480,4 @@ struct SynthesisView: View {
         editMode = .inactive
         HapticFeedback.shared.trigger(.success)
     }
-    
-    @ViewBuilder
-    private var outputSheet: some View {
-        AppSheetContainer(title: selectedDoc?.name ?? L10n.AI.Synthesis.title, mode: .inspector()) {
-            Group {
-                if let doc = selectedDoc {
-                    SynthesisOutputContent(doc: doc)
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                if let doc = selectedDoc, !doc.sourcePageIDs.isEmpty {
-                    SynthesisSourcePagesBar(
-                        sourcePageIDs: doc.sourcePageIDs,
-                        store: store,
-                        onNavigate: { pageID in
-                            showOutput = false
-                            if store.pages.contains(where: { $0.id == pageID }) {
-                                router.selectedTab = .knowledge
-                                Task { @MainActor in
-                                    try? await Task.sleep(nanoseconds: AppConstants.Keys.ImportLimits.navigationTransitionDelayNS)
-                                    router.navigateToPage(id: pageID)
-                                }
-                            } else {
-                                toastManager.show(type: .info, message: L10n.AI.Synthesis.Error.pageNotFound)
-                            }
-                        }
-                    )
-                }
-            }
-        } headerActions: {
-            HStack(spacing: DesignTokens.Spacing.small) {
-                Button {
-                    if let doc = selectedDoc {
-                        AppPasteboard.string = doc.content
-                        HapticFeedback.shared.trigger(.success)
-                    }
-                } label: {
-                    Image(systemName: DesignTokens.Icons.copy)
-                }
-                .buttonStyle(.plain)
-                Button { exportAction() } label: {
-                    Image(systemName: DesignTokens.Icons.export)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private func exportAction() {
-        guard let doc = selectedDoc else { return }
-        Task {
-            do {
-                let url = try await synthesisStore.exportSynthesisDocument(doc)
-                await MainActor.run { 
-                    self.pdfURL = IdentifiableURL(url: url)
-                    HapticFeedback.shared.trigger(.success) 
-                }
-            } catch {
-                await MainActor.run { 
-                    self.exportError = error.localizedDescription
-                    self.showExportError = true 
-                }
-            }
-        }
-    }
-
-    private func synthesisEntryView(columns: Int) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
-            AppSectionHeader(
-                title: L10n.AI.Synthesis.actions,
-                icon: DesignTokens.Icons.wand,
-                trailing: AnyView(
-                    Button(action: {
-                        HapticFeedback.shared.trigger(.selection)
-                        showPromptWorkshop = true
-                    }) {
-                        HStack(spacing: DesignTokens.Spacing.tiny) {
-                            Image(systemName: DesignTokens.Icons.promptWorkshop)
-                            Text(L10n.AI.Prompt.Factory.title)
-                                .font(.caption.bold())
-                        }
-                        .foregroundStyle(Color.appAccent)
-                    }
-                    .buttonStyle(.plain)
-                )
-            )
-            .padding(.horizontal, DesignTokens.Spacing.tiny)
-            
-            AppAdaptiveGrid(
-                desktopColumns: columns,
-                spacing: DesignTokens.Spacing.medium
-            ) {
-                ForEach(SynthesisStore.SynthesisType.allCases) { type in
-                    SynthesisActionButton(type: type, 
-                                         store: store, 
-                                         showNoPagesAlert: $showNoPagesAlert, 
-                                         showLimitAlert: $showLimitAlert,
-                                         showLLMAlert: $showLLMAlert,
-                                         selectedFilterType: $selectedFilterType,
-                                         selectedDoc: $selectedDoc,
-                                         showOutput: $showOutput)
-                }
-            }
-            .appContainer(padding: true)
-        }
-        .appAdaptiveSheet(isPresented: $showPromptWorkshop, preset: .standard) {
-            AppSheetContainer(title: L10n.AI.Prompt.Factory.title, mode: .inspector()) {
-                PromptWorkshopView()
-            }
-        }
-    }
-}
-
-// MARK: - 列表行内边距辅助
-private extension View {
-    /// 标准列表行内边距（消除 SynthesisView 内重复的 listRowInsets + listRowBackground 链）
-    func standardListRowInsets() -> some View {
-        self.listRowInsets(EdgeInsets(top: 0, leading: DesignTokens.Spacing.standardPadding, bottom: DesignTokens.Spacing.loosePadding, trailing: DesignTokens.Spacing.standardPadding))
-            .listRowBackground(Color.clear)
-    }
-
-    /// 紧凑列表行内边距（bottom=0，用于空状态与条目行）
-    func compactListRowInsets() -> some View {
-        self.listRowInsets(EdgeInsets(top: 0, leading: DesignTokens.Spacing.standardPadding, bottom: 0, trailing: DesignTokens.Spacing.standardPadding))
-    }
-
 }

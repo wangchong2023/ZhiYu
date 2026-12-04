@@ -15,11 +15,11 @@ import UniformTypeIdentifiers
 import Dependencies
 import UFPDesignSystem
 
-// 导入面板最小高度（组件特定值）
-private let ingestPanelMinHeight: CGFloat = 246
-
 // MARK: - 视图核心
 struct IngestView: View {
+    // 导入面板最小高度（组件特定值）
+    static let ingestPanelMinHeight: CGFloat = 246
+
     @Environment(KnowledgeStore.self) var store
     @Environment(IngestStore.self) var ingestStore
     @Environment(Router.self) var router
@@ -27,21 +27,21 @@ struct IngestView: View {
     @Dependency(\.taskCenter) private var taskCenter
     @Environment(ThemeManager.self) var themeManager
     @Environment(\.interfaceIdiom) private var idiom
-    @Environment(\.isWideCanvas) private var isWideCanvas
+    @Environment(\.isWideCanvas) var isWideCanvas
     @Environment(\.openWindow) private var openWindow
     @Binding var selectedTab: AppTab
 
-    private enum ManualEditorMode: Hashable {
+    enum ManualEditorMode: Hashable {
         case edit
         case preview
         case split
     }
 
     // 使用专门的协调器管理状态与流程
-    @State private var coordinator = IngestCoordinator()
+    @State var coordinator = IngestCoordinator()
     /// macOS 双栏工作台右侧即时预览载荷
     @State private var inlinePreview: InlineImportPreview?
-    @State private var manualEditorMode: ManualEditorMode = .edit
+    @State var manualEditorMode: ManualEditorMode = .edit
     @State private var isDropTargeted = false
 
     var body: some View {
@@ -505,54 +505,6 @@ struct IngestView: View {
         } else {
             coordinator.newContent += "\n\n" + template
         }
-    }
-
-    @ViewBuilder
-    private var manualContentEditorArea: some View {
-        let effectiveMode: ManualEditorMode = (manualEditorMode == .split && !isWideCanvas) ? .edit : manualEditorMode
-        switch effectiveMode {
-        case .edit:
-            rawTextEditorBox
-        case .preview:
-            liveMarkdownPreviewBox
-        case .split:
-            HStack(alignment: .top, spacing: DesignTokens.Spacing.medium) {
-                rawTextEditorBox
-                liveMarkdownPreviewBox
-            }
-        }
-    }
-
-    private var rawTextEditorBox: some View {
-        ZStack(alignment: .topLeading) {
-            @Dependency(\.appEnvironment) var appEnv: any AppEnvironmentProtocol
-            if appEnv.interactionStyle == InteractionStyle.crown {
-                TextField("", text: $coordinator.newContent, axis: .vertical)
-            } else {
-                TextEditor(text: $coordinator.newContent)
-                    .scrollContentBackground(.hidden)
-                if coordinator.newContent.isEmpty {
-                    Text(L10n.Editor.placeholder)
-                        .foregroundStyle(.appSecondary)
-                        .padding(DesignTokens.Spacing.small)
-                        .allowsHitTesting(false)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: ingestPanelMinHeight)
-        .background(Color.appCard)
-        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
-    }
-
-    private var liveMarkdownPreviewBox: some View {
-        ScrollView {
-            FormattedMarkdownText(text: WikiLinkTextSanitizer.convertToQuoted(coordinator.newContent))
-                .padding(DesignTokens.Spacing.medium)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity, minHeight: ingestPanelMinHeight)
-        .background(Color.appCard)
-        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
     }
 
     private func isRunning(status: TaskStatus) -> Bool { if case .running = status { return true }; return false }
