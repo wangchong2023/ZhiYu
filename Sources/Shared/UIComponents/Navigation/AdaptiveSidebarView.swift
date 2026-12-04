@@ -9,6 +9,50 @@
 //  核心职责：构建 AdaptiveSidebar 界面的 UI 视图层组件。
 //
 import SwiftUI
+import UFPDesignSystem
+
+/// 左侧栏快捷访问聚合器（置顶页面 / 最近访问 / 高频标签），纯函数便于单元测试
+enum SidebarQuickAccessBuilder {
+    static func pinnedPages(from pages: [KnowledgePage], limit: Int) -> [KnowledgePage] {
+        guard limit > 0 else { return [] }
+        return pages
+            .filter(\.isPinned)
+            .sorted { $0.updatedAt > $1.updatedAt }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    static func recentPages(
+        from pages: [KnowledgePage],
+        excluding pinnedIDs: Set<UUID>,
+        limit: Int
+    ) -> [KnowledgePage] {
+        guard limit > 0 else { return [] }
+        return pages
+            .filter { !pinnedIDs.contains($0.id) }
+            .sorted { $0.updatedAt > $1.updatedAt }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    static func topTags(from pages: [KnowledgePage], limit: Int) -> [(tag: String, count: Int)] {
+        guard limit > 0 else { return [] }
+        var counts: [String: Int] = [:]
+        for page in pages {
+            for tag in page.tags where !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                counts[tag, default: 0] += 1
+            }
+        }
+        return counts
+            .map { (tag: $0.key, count: $0.value) }
+            .sorted { lhs, rhs in
+                if lhs.count != rhs.count { return lhs.count > rhs.count }
+                return lhs.tag < rhs.tag
+            }
+            .prefix(limit)
+            .map { $0 }
+    }
+}
 
 /// 响应式侧边栏 (iPad/Mac 专属)
 /// 将传统的底部 Tab 转换为更符合大屏习惯的垂直侧边栏。
@@ -25,11 +69,32 @@ struct AdaptiveSidebarView: View {
         // 在 iOS/Mac Catalyst 平台上，SwiftUI List 的单选绑定（selection）仅支持可选值类型（Optional）。
         // 因此通过自定义 Binding 将 Binding<AppTab> 桥接转换为 Binding<AppTab?>，以通过编译并保持行为一致。
         List(selection: Binding<AppTab?>(
-            get: { selectedTab },
-            set: { if let val = $0 { selectedTab = val } }
+            get: {
+                if idiom == .mac && selectedTab == .knowledge,
+                   let sel = router.sidebarSelection,
+                   sel != .tool(.pageList) {
+                    return nil
+                }
+                return selectedTab
+            },
+            set: {
+                if let val = $0 {
+                    if val == .knowledge {
+                        router.sidebarSelection = .tool(.pageList)
+                    }
+                    selectedTab = val
+                }
+            }
         )) {
             Section(L10n.Common.Sidebar.knowledge) {
                 sidebarRow(for: .knowledge)
+                if idiom == .mac {
+                    knowledgeToolRow(.dashboard, title: L10n.Common.Sidebar.dashboard, icon: DesignTokens.Icons.dashboard, tint: Color.theme.blue)
+                    knowledgeToolRow(.weeklyReport, title: L10n.Common.Sidebar.weeklyInsight, icon: DesignTokens.Icons.weeklyInsight, tint: Color.theme.purple)
+                    knowledgeToolRow(.lint, title: L10n.Common.Sidebar.healthCheck, icon: DesignTokens.Icons.healthCheck, tint: Color.theme.green)
+                    knowledgeToolRow(.tagCloud, title: L10n.Common.Sidebar.tagManager, icon: DesignTokens.Icons.tagFill, tint: Color.theme.orange)
+                    knowledgeToolRow(.collab, title: L10n.Common.Sidebar.collaboration, icon: DesignTokens.Icons.collaborationPeers, tint: Color.theme.teal)
+                }
             }
             
             Section(L10n.Common.Sidebar.tools) {
@@ -48,6 +113,64 @@ struct AdaptiveSidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("SidebarTab_taskCenter")
+            }
+
+            let pinned = SidebarQuickAccessBuilder.pinnedPages(
+                from: store.pages,
+                limit: FeatureConstants.WorkspaceV2.sidebarPinnedLimit
+            )
+            if !pinned.isEmpty {
+                Section(L10n.Common.Sidebar.pinnedPages) {
+                    ForEach(pinned) { page in
+                        quickAccessPageRow(page, icon: DesignTokens.Icons.pinFill, tint: Color.theme.orange)
+                    }
+                }
+            }
+
+            let recents = SidebarQuickAccessBuilder.recentPages(
+                from: store.pages,
+                excluding: Set(pinned.map(\.id)),
+                limit: FeatureConstants.WorkspaceV2.sidebarRecentLimit
+            )
+            if !recents.isEmpty {
+                Section(L10n.Common.Sidebar.recentPages) {
+                    ForEach(recents) { page in
+                        quickAccessPageRow(page, icon: DesignTokens.Icons.clock, tint: .secondary)
+                    }
+                }
+            }
+
+            let tags = SidebarQuickAccessBuilder.topTags(
+                from: store.pages,
+                limit: FeatureConstants.WorkspaceV2.sidebarTopTagsLimit
+            )
+            if !tags.isEmpty {
+                Section(L10n.Common.Sidebar.topTags) {
+                    ForEach(tags, id: \.tag) { entry in
+                        let isActive = selectedTab == .knowledge && router.sidebarSelection == .tag(entry.tag)
+                        Button {
+                            openTagFromSidebar(entry.tag)
+                        } label: {
+                            HStack(spacing: DesignTokens.Spacing.small) {
+                                Image(systemName: DesignTokens.Icons.tagFill)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.appAccent)
+                                Text(entry.tag)
+                                    .font(.subheadline)
+                                    .fontWeight(isActive ? .semibold : .regular)
+                                    .foregroundStyle(isActive ? Color.appAccent : .primary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("\(entry.count)")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(isActive ? Color.appAccent : .secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
         }
         .listStyle(.sidebar)
@@ -77,17 +200,72 @@ struct AdaptiveSidebarView: View {
         router.navigateToTool(.taskCenter)
     }
 
+    private func selectKnowledgeTool(_ tool: ToolItem) {
+        selectedTab = .knowledge
+        router.navigateToTool(tool)
+    }
+
+    private func knowledgeToolRow(_ tool: ToolItem, title: String, icon: String, tint: Color) -> some View {
+        let isActive = selectedTab == .knowledge && router.sidebarSelection == .tool(tool)
+        return Button {
+            selectKnowledgeTool(tool)
+        } label: {
+            Label(title, systemImage: icon)
+                .foregroundStyle(isActive ? Color.appAccent : tint)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func openPageFromSidebar(_ page: KnowledgePage) {
+        // 统一通过 sidebarSelection 切换页面，自动清栈、触发 onFileOpen 事件并避免 NavigationStack 复用旧详情协调器
+        router.sidebarSelection = .page(page.id)
+        selectedTab = .knowledge
+    }
+
+    private func openTagFromSidebar(_ tag: String) {
+        // 统一通过 sidebarSelection.tag 跳转并选中目标标签，自动同步至知识库并刷新双栏标签列表
+        router.sidebarSelection = .tag(tag)
+        selectedTab = .knowledge
+    }
+
+    private func quickAccessPageRow(_ page: KnowledgePage, icon: String, tint: Color) -> some View {
+        let isActive = selectedTab == .knowledge && router.sidebarSelection == .page(page.id)
+        return Button {
+            openPageFromSidebar(page)
+        } label: {
+            HStack(spacing: DesignTokens.Spacing.small) {
+                Image(systemName: icon)
+                    .font(.caption)
+                    .foregroundStyle(isActive ? Color.appAccent : tint)
+                Text(page.title)
+                    .font(.subheadline)
+                    .fontWeight(isActive ? .semibold : .regular)
+                    .foregroundStyle(isActive ? Color.appAccent : .primary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     /// 渲染侧边栏中的单个导航行
     /// - Parameter tab: 要渲染的 AppTab 类型项
     /// - Returns: 返回挂载了唯一定位测试标识符 "SidebarTab_\(tab.rawValue)" 的视图行
     private func sidebarRow(for tab: AppTab) -> some View {
         Label(tab.displayTitle, systemImage: tab.icon)
             .foregroundStyle(selectedTab == tab ? Color.appAccent : .primary)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             // 在 iOS (iPadOS) 下，List 中的非 NavigationLink 普通行在点击时
             // 不会自动触发 selection 绑定值修改。因此我们通过 onTapGesture
             // 手动执行选中切换，保证大分类 Tab 能够随之被完美切换刷新。
             .onTapGesture {
+                if tab == .knowledge {
+                    router.sidebarSelection = .tool(.pageList)
+                }
                 selectedTab = tab
             }
             .accessibilityIdentifier("SidebarTab_\(tab.rawValue)")

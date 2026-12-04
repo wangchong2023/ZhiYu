@@ -59,9 +59,8 @@ struct PDFReaderView: View {
                         }
                     }
                 }
-                .sheet(isPresented: $showIngestSheet) {
+                .appAdaptiveSheet(isPresented: $showIngestSheet, preset: .standard) {
                     PDFIngestSheet(documentInfo: documentInfo, ingestStore: ingestStore, pdfDocument: pdfDocument)
-                        .appDesktopSheetSize(.standard)
                 }
             }
             .onAppear {

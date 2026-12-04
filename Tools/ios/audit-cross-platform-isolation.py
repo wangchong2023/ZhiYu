@@ -150,6 +150,24 @@ def check_no_misplaced_platform_files() -> list[str]:
     return errors
 
 
+def check_sheet_button_consistency() -> list[str]:
+    """校验桌面弹窗按钮规范：禁止在 AppSheetContainer 混用 PanelCloseButton，禁止 .cancellationAction 放确认动词。"""
+    errors: list[str] = []
+    cancellation_confirm_re = re.compile(
+        r"\bToolbarItem\s*\(\s*placement:\s*\.cancellationAction\s*\)\s*\{\s*Button\s*\(\s*L10n\.(?:Common\.(?:done|save|ok)|ModelManager\.Parameters\.save)\b"
+    )
+    for swift_file in sorted(FEATURES_DIR.rglob("*.swift")):
+        source = swift_file.read_text(encoding="utf-8", errors="ignore")
+        code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
+        rel = swift_file.relative_to(PROJECT_DIR)
+        if "AppSheetContainer(" in code and "PanelCloseButton(" in code:
+            errors.append(f"{rel} 禁止在 AppSheetContainer 内混用 PanelCloseButton，请改用 AppSheetMode")
+        for match in cancellation_confirm_re.finditer(code):
+            line_no = code.count("\n", 0, match.start()) + 1
+            errors.append(f"{rel}:{line_no} .cancellationAction 槽位禁止放置完成/保存按钮，请使用 AppSheetContainer(mode:)")
+    return errors
+
+
 def main() -> int:
     """主入口：执行三平台隔离与桌面弹窗门禁审计。"""
     os.chdir(PROJECT_DIR)
@@ -165,6 +183,7 @@ def main() -> int:
     errors.extend(check_automatic_close_items())
     errors.extend(check_infrastructure_zero_platform_macros())
     errors.extend(check_no_misplaced_platform_files())
+    errors.extend(check_sheet_button_consistency())
 
     if errors:
         print("❌ [Cross-Platform Isolation Audit] 发现以下跨平台隔离/弹窗规范违规：")

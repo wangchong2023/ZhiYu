@@ -36,6 +36,7 @@ struct LintViewContent: View {
     @Environment(Router.self) var router
     @Environment(ThemeManager.self) var themeManager
     @Environment(\.dismiss) var dismiss
+    @Environment(\.isWideCanvas) private var isWideCanvas
     @State private var isRunning = false
     @State private var selectedTab = 0 // 0: 健康检查, 1: AI 建议
 
@@ -59,61 +60,107 @@ struct LintViewContent: View {
             PageBackgroundView(accentColor: themeManager.accentColor)
                 .ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                // 选项卡切换
-                Picker("", selection: $selectedTab) {
-                    Text(L10n.Lint.title).tag(0)
-                    Text(L10n.Lint.aiSuggestions).tag(1)
-                }
-                .labelsHidden()
-                .segmentedPickerStyleIfAvailable()
-                .padding(.horizontal, DesignTokens.Spacing.huge)
-                .padding(.vertical, DesignTokens.Spacing.tiny)
-                .background(.ultraThinMaterial.opacity(DesignTokens.Opacity.shadow))
-                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
-                .padding(.horizontal, DesignTokens.Spacing.standardPadding)
-
-                // 内容区
-                Group {
-                    if selectedTab == 0 {
-                        LintHealthCheckSection(
+            if isWideCanvas {
+                ScrollView {
+                    VStack(spacing: DesignTokens.Spacing.standardPadding) {
+                        LintWideHeroOverviewCard(
                             aiStore: aiStore,
                             healthColor: healthColor,
-                            onRun: runLint
+                            isRunning: isRunning,
+                            onRunLint: runLint,
+                            onRunAIScan: runAIScan
                         )
-                    } else {
-                        LintAISuggestionsPanel(aiStore: aiStore)
+
+                        HStack(alignment: .top, spacing: DesignTokens.Spacing.standardPadding) {
+                            LintIssuesBentoCard(
+                                aiStore: aiStore,
+                                healthColor: healthColor
+                            )
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+
+                            LintAISuggestionsBentoCard(
+                                aiStore: aiStore,
+                                onRunAIScan: runAIScan
+                            )
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                        }
                     }
+                    .padding(DesignTokens.Spacing.standardPadding)
                 }
-                .frame(maxHeight: .infinity)
+            } else {
+                VStack(spacing: 0) {
+                    // 选项卡切换
+                    Picker("", selection: $selectedTab) {
+                        Text(L10n.Lint.title).tag(0)
+                        Text(L10n.Lint.aiSuggestions).tag(1)
+                    }
+                    .labelsHidden()
+                    .segmentedPickerStyleIfAvailable()
+                    .padding(.horizontal, DesignTokens.Spacing.huge)
+                    .padding(.vertical, DesignTokens.Spacing.tiny)
+                    .background(.ultraThinMaterial.opacity(DesignTokens.Opacity.shadow))
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
+                    .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+
+                    // 内容区
+                    Group {
+                        if selectedTab == 0 {
+                            LintHealthCheckSection(
+                                aiStore: aiStore,
+                                healthColor: healthColor,
+                                onRun: runLint
+                            )
+                        } else {
+                            LintAISuggestionsPanel(aiStore: aiStore)
+                        }
+                    }
+                    .frame(maxHeight: .infinity)
+                }
             }
         }
         .appToolbarBackgroundHidden()
-        .appSubPageToolbar(title: selectedTab == 0 ? L10n.Lint.title : L10n.Lint.aiSuggestions) {
-            Button(action: {
-                HapticFeedback.shared.trigger(.selection)
-                if selectedTab == 0 { runLint() } else { runAIScan() }
-            }) {
-                HStack(spacing: DesignTokens.Spacing.tightPadding) {
-                    ZStack {
-                        ProgressView()
-                            .controlSize(.small)
-                            .opacity(isRunning || aiStore.isScanningAI ? 1 : 0)
-
-                        Image(systemName: selectedTab == 0 ? DesignTokens.Icons.healthCheck : DesignTokens.Icons.sparkles)
-                            .font(.system(size: DesignTokens.Typography.subheadlineFontSize))
-                            .opacity(isRunning || aiStore.isScanningAI ? 0 : 1)
+        .appSubPageToolbar(title: isWideCanvas ? L10n.Lint.title : (selectedTab == 0 ? L10n.Lint.title : L10n.Lint.aiSuggestions)) {
+            if !isWideCanvas {
+                toolbarActionButton(
+                    title: isRunning || aiStore.isScanningAI ? L10n.Lint.scanning : (selectedTab == 0 ? L10n.Lint.runCheck : L10n.Lint.runAIScan),
+                    icon: selectedTab == 0 ? DesignTokens.Icons.healthCheck : DesignTokens.Icons.sparkles,
+                    tint: buttonGradient,
+                    isLoading: isRunning || aiStore.isScanningAI,
+                    action: {
+                        if selectedTab == 0 { runLint() } else { runAIScan() }
                     }
-
-                    Text(isRunning || aiStore.isScanningAI ? L10n.Lint.scanning : (selectedTab == 0 ? L10n.Lint.runCheck : L10n.Lint.runAIScan))
-                }
-                .font(.footnote.bold())
-                .foregroundStyle(buttonGradient)
-                .padding(.horizontal, DesignTokens.Spacing.small)
+                )
             }
-            .buttonStyle(.plain)
-            .disabled(isRunning || aiStore.isScanningAI)
         }
+    }
+
+    private func toolbarActionButton(
+        title: String,
+        icon: String,
+        tint: Color,
+        isLoading: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            HapticFeedback.shared.trigger(.selection)
+            action()
+        } label: {
+            HStack(spacing: DesignTokens.Spacing.tightPadding) {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: DesignTokens.Typography.subheadlineFontSize))
+                }
+                Text(title)
+            }
+            .font(.footnote.bold())
+            .foregroundStyle(tint)
+            .padding(.horizontal, DesignTokens.Spacing.small)
+        }
+        .buttonStyle(.plain)
+        .disabled(isLoading)
     }
 
     private func runLint() {

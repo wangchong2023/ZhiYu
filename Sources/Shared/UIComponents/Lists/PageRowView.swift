@@ -18,6 +18,7 @@ struct PageRowView: View {
     
     let page: KnowledgePage
     var compact: Bool = false
+    @State private var isHovered = false
     
     // MARK: - Initialization
     
@@ -82,7 +83,22 @@ struct PageRowView: View {
         }
         .padding(.horizontal, DesignTokens.Spacing.small)
         .padding(.vertical, DesignTokens.Spacing.small)
-        .appCardClip(cornerRadius: DesignTokens.Spacing.smallRadius, backgroundOpacity: DesignTokens.Opacity.prominent)
+        .appCardClip(
+            cornerRadius: DesignTokens.Spacing.smallRadius,
+            backgroundOpacity: isHovered ? DesignTokens.Opacity.solid : DesignTokens.Opacity.prominent
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius)
+                .stroke(
+                    isHovered ? Color.appAccent.opacity(DesignTokens.Opacity.medium) : Color.clear,
+                    lineWidth: DesignTokens.SystemStroke.hairline
+                )
+        )
         .contentShape(Rectangle()) // 确保整行可点击
+        .onHoverIfAvailable { hovering in
+            withAnimation(.easeInOut(duration: DesignTokens.Animation.fastDuration)) {
+                isHovered = hovering
+            }
+        }
     }
 }

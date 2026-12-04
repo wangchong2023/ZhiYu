@@ -27,30 +27,30 @@ struct IngestView: View {
     @Dependency(\.taskCenter) private var taskCenter
     @Environment(ThemeManager.self) var themeManager
     @Environment(\.interfaceIdiom) private var idiom
+    @Environment(\.isWideCanvas) private var isWideCanvas
     @Environment(\.openWindow) private var openWindow
     @Binding var selectedTab: AppTab
-    
+
+    private enum ManualEditorMode: Hashable {
+        case edit
+        case preview
+        case split
+    }
+
     // 使用专门的协调器管理状态与流程
     @State private var coordinator = IngestCoordinator()
+    /// macOS 双栏工作台右侧即时预览载荷
+    @State private var inlinePreview: InlineImportPreview?
+    @State private var manualEditorMode: ManualEditorMode = .edit
+    @State private var isDropTargeted = false
 
     var body: some View {
         ZStack {
             themeManager.pageBackground().ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: DesignTokens.ComponentSpacing.sectionLarge) {
-                    ingestProgressPanel
-                    actionsSection
-                    ImportRecordSection(
-                        onAITag: { record in coordinator.triggerAITagging(for: record) },
-                        onManualEdit: { record in coordinator.openManualForm(with: record) }
-                    )
-                    if !taskCenter.tasks.filter({ $0.type == .ingest }).isEmpty { taskCenterLinkSection }
-                    recentActivitiesSection
-                }
-                .padding(.horizontal)
-                .padding(.top, DesignTokens.Spacing.standardPadding)
-                .padding(.bottom, DesignTokens.Spacing.huge)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if isWideCanvas {
+                macWorkbenchBody
+            } else {
+                mobileScrollBody
             }
         }
         .appTabToolbar(title: L10n.Ingest.title)
@@ -65,7 +65,7 @@ struct IngestView: View {
             allowedContentTypes: [.pdf, .text, .plainText, UTType("net.daringfireball.markdown")].compactMap({$0}),
             allowsMultipleSelection: true
         ) { coordinator.handleFileImport($0) }
-        .sheet(isPresented: $coordinator.showVoiceNote, onDismiss: {
+        .appAdaptiveSheet(isPresented: $coordinator.showVoiceNote, preset: .standard, onDismiss: {
             // Bug #66 修复：用 hasNewContent 标志替代 newTitle.isEmpty 判断，
             // 避免上次导入残留的 newTitle 导致取消 VoiceNote 时误触发手动表单。
             if coordinator.hasNewContent {
@@ -81,9 +81,8 @@ struct IngestView: View {
                 coordinator.pendingVoiceFileURL = audioURL
                 coordinator.hasNewContent = true
             })
-            .appDesktopSheetSize(.standard)
         }
-        .sheet(isPresented: $coordinator.showOCRScan, onDismiss: {
+        .appAdaptiveSheet(isPresented: $coordinator.showOCRScan, preset: .large, onDismiss: {
             // Bug #66 修复：同上，用 hasNewContent 标志判断。
             if coordinator.hasNewContent {
                 coordinator.showManualForm = true
@@ -100,19 +99,207 @@ struct IngestView: View {
                 }
                 coordinator.hasNewContent = true
             })
-            .appDesktopSheetSize(.large)
         }
-        .sheet(isPresented: $coordinator.showURLImport) {
+        .appAdaptiveSheet(isPresented: $coordinator.showURLImport, preset: .compact) {
             URLImportSheet(urlText: $coordinator.newURL, onImport: { urls in coordinator.handleBatchURLImport(urls) })
-                .appDesktopSheetSize(.compact)
         }
-        .sheet(isPresented: $coordinator.showManualForm) {
+        .appAdaptiveSheet(isPresented: $coordinator.showManualForm, preset: .standard) {
             manualFormSheet
-                .appDesktopSheetSize(.standard)
         }
         .onReceive(NotificationCenter.default.publisher(for: .importFromClipboard)) { _ in coordinator.performClipboardImport() }
         .appToolbarBackgroundHidden()
         .background(PageBackgroundView(accentColor: .appSource))
+        .dropDestination(for: URL.self) { items, _ in
+            guard !items.isEmpty else { return false }
+            coordinator.handleFileImport(.success(items))
+            return true
+        } isTargeted: { targeted in
+            withAnimation(.appStandard) {
+                isDropTargeted = targeted
+            }
+        }
+        .overlay {
+            if isDropTargeted {
+                ZStack {
+                    Color.appBackground.opacity(DesignTokens.Opacity.prominent)
+                    VStack(spacing: DesignTokens.Spacing.medium) {
+                        Image(systemName: DesignTokens.Icons.trayArrowDownFill)
+                            .font(.largeTitle)
+                            .foregroundStyle(Color.appAccent)
+                        Text(L10n.Common.Workspace.dropFilesHint)
+                            .font(.headline)
+                            .foregroundStyle(.appText)
+                    }
+                    .padding(DesignTokens.Spacing.loosePadding)
+                    .background(Color.appCard)
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius)
+                            .stroke(
+                                Color.appAccent,
+                                style: StrokeStyle(
+                                    lineWidth: FeatureConstants.WorkspaceV2.dragOverlayLineWidth,
+                                    dash: FeatureConstants.DashedBorder.pattern
+                                )
+                            )
+                    )
+                }
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
+    // MARK: - 跨平台主骨架（macOS 双栏工作台 / 移动端单列滚动）
+
+    private var macWorkbenchBody: some View {
+        VStack(spacing: DesignTokens.Spacing.medium) {
+            VStack(spacing: DesignTokens.Spacing.medium) {
+                ingestProgressPanel
+                actionsSection
+            }
+            .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+            .padding(.top, DesignTokens.Spacing.standardPadding)
+
+            Divider()
+
+            AdaptiveSplitPane(
+                persistenceKey: FeatureConstants.WorkspaceV2.SplitPersistenceKey.ingest,
+                minLeadingWidth: FeatureConstants.WorkspaceV2.splitMinWidth,
+                defaultLeadingWidth: FeatureConstants.WorkspaceV2.splitDefaultWidth,
+                maxLeadingWidth: FeatureConstants.WorkspaceV2.splitMaxWidth
+            ) {
+                ScrollView {
+                    VStack(spacing: DesignTokens.ComponentSpacing.sectionLarge) {
+                        ImportRecordSection(
+                            onAITag: { record in coordinator.triggerAITagging(for: record) },
+                            onManualEdit: { record in coordinator.openManualForm(with: record) },
+                            onSelectInlinePreview: { preview in inlinePreview = preview },
+                            resolvePageContent: { id in store.pages.first(where: { $0.id == id })?.content }
+                        )
+                        if !taskCenter.tasks.filter({ $0.type == .ingest }).isEmpty { taskCenterLinkSection }
+                        recentActivitiesSection
+                    }
+                    .padding(DesignTokens.Spacing.standardPadding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } trailing: {
+                macInlinePreviewPane
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var macInlinePreviewPane: some View {
+        if let preview = inlinePreview {
+            VStack(spacing: .zero) {
+                HStack(spacing: DesignTokens.Spacing.small) {
+                    Image(systemName: DesignTokens.Icons.docRichtext)
+                        .foregroundStyle(.appAccent)
+                    Text(preview.record.title)
+                        .font(.headline)
+                        .foregroundStyle(.appText)
+                        .lineLimit(1)
+                    Spacer()
+                    if let size = preview.record.fileSize {
+                        Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+                            .font(.caption)
+                            .foregroundStyle(.appSecondary)
+                    }
+                    if preview.record.category == ImportCategory.manual.rawValue {
+                        Button {
+                            coordinator.openManualForm(with: preview.record)
+                        } label: {
+                            Label(L10n.Common.edit, systemImage: DesignTokens.Icons.squareAndPencil)
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+                .padding(.vertical, DesignTokens.Spacing.medium)
+
+                Divider()
+
+                macInlinePreviewContent(preview)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else {
+            VStack(spacing: DesignTokens.Spacing.medium) {
+                Image(systemName: DesignTokens.Icons.docRichtext)
+                    .font(.largeTitle)
+                    .foregroundStyle(.appSecondary.opacity(DesignTokens.Colors.Opacity.dimmedOpacity))
+                Text(L10n.Ingest.rawContentTitle)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.appSecondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func macInlinePreviewContent(_ preview: InlineImportPreview) -> some View {
+        #if canImport(PDFKit)
+        if let pdfURL = preview.pdfURL {
+            PDFPreviewWrapper(url: pdfURL)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            macInlineTextOrAudioPreview(preview)
+        }
+        #else
+        macInlineTextOrAudioPreview(preview)
+        #endif
+    }
+
+    @ViewBuilder
+    private func macInlineTextOrAudioPreview(_ preview: InlineImportPreview) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+                if preview.record.category == FeatureConstants.SourceType.voice {
+                    VoiceAudioPlayerView(
+                        title: preview.record.title,
+                        audioPath: preview.filePath,
+                        transcribedText: preview.text ?? ""
+                    )
+                } else {
+                    if let path = preview.filePath, let appImage = AppImage(contentsOfFile: path) {
+                        Image(appImage: appImage)
+                            .resizable()
+                            .scaledToFit()
+                            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.standardRadius))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: DesignTokens.Spacing.standardRadius)
+                                    .stroke(Color.appBorder, lineWidth: DesignTokens.SystemStroke.hairline)
+                            )
+                    }
+                    if let text = preview.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        FormattedMarkdownText(text: WikiLinkTextSanitizer.convertToQuoted(text))
+                    } else if let path = preview.filePath, AppImage(contentsOfFile: path) == nil {
+                        FileTextPreviewView(filePath: path)
+                    }
+                }
+            }
+            .padding(DesignTokens.Spacing.standardPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var mobileScrollBody: some View {
+        ScrollView {
+            VStack(spacing: DesignTokens.ComponentSpacing.sectionLarge) {
+                ingestProgressPanel
+                actionsSection
+                ImportRecordSection(
+                    onAITag: { record in coordinator.triggerAITagging(for: record) },
+                    onManualEdit: { record in coordinator.openManualForm(with: record) }
+                )
+                if !taskCenter.tasks.filter({ $0.type == .ingest }).isEmpty { taskCenterLinkSection }
+                recentActivitiesSection
+            }
+            .padding(.horizontal)
+            .padding(.top, DesignTokens.Spacing.standardPadding)
+            .padding(.bottom, DesignTokens.Spacing.huge)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     /// 动态渲染的玻璃态 Ingest 细粒度子状态反馈面板
@@ -224,8 +411,17 @@ struct IngestView: View {
     }
 
     private var manualFormSheet: some View {
-        AppSheetContainer(title: coordinator.manualFormTitle) {
-        NavigationStack {
+        AppSheetContainer(
+            title: coordinator.manualFormTitle,
+            mode: .form(
+                primaryTitle: L10n.Common.Misc.import,
+                isPrimaryDisabled: coordinator.newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || coordinator.newContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || coordinator.isIngesting,
+                onCancel: { coordinator.showManualForm = false },
+                onPrimary: { coordinator.performIngest() }
+            )
+        ) {
             ScrollView {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.standardPadding) {
                     Text(L10n.Creation.basicInfo).font(.headline).foregroundStyle(.appText)
@@ -267,46 +463,96 @@ struct IngestView: View {
                         }
                         if coordinator.useSmartIngest { Text(L10n.Ingest.smartIngestDesc).font(.system(size: DesignTokens.Typography.captionFontSize)).foregroundStyle(.appSecondary).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
                     }.padding(.vertical, DesignTokens.Spacing.tiny)
-                    Text(L10n.Creation.content).font(.headline).foregroundStyle(.appText)
-                    ZStack(alignment: .topLeading) {
-                        // 这里使用全局环境注入的 appEnv 来判断交互样式
-                        @Dependency(\.appEnvironment) var appEnv: any AppEnvironmentProtocol
-                        if appEnv.interactionStyle == InteractionStyle.crown {
-                            TextField("", text: $coordinator.newContent, axis: .vertical)
-                        } else {
-                            TextEditor(text: $coordinator.newContent)
-                                .scrollContentBackground(.hidden)
-                            if coordinator.newContent.isEmpty {
-                                Text(L10n.Editor.placeholder)
-                                    .foregroundStyle(.appSecondary)
-                                    .padding(DesignTokens.Spacing.small)
-                                    .allowsHitTesting(false)
+                    HStack(spacing: DesignTokens.Spacing.small) {
+                        Text(L10n.Creation.content).font(.headline).foregroundStyle(.appText)
+                        Spacer()
+                        Menu {
+                            Button(L10n.Common.Workspace.mermaidFlowchart) {
+                                appendMermaidTemplate(FeatureConstants.WorkspaceV2.MermaidTemplate.flowchart)
+                            }
+                            Button(L10n.Common.Workspace.mermaidMindmap) {
+                                appendMermaidTemplate(FeatureConstants.WorkspaceV2.MermaidTemplate.mindmap)
+                            }
+                            Button(L10n.Common.Workspace.mermaidSequence) {
+                                appendMermaidTemplate(FeatureConstants.WorkspaceV2.MermaidTemplate.sequence)
+                            }
+                        } label: {
+                            Label(L10n.Common.Workspace.insertMermaid, systemImage: DesignTokens.Icons.sparkles)
+                                .font(.caption.weight(.medium))
+                        }
+                        .menuStyle(.borderlessButton)
+
+                        Picker("", selection: $manualEditorMode) {
+                            Text(L10n.Common.edit).tag(ManualEditorMode.edit)
+                            Text(L10n.Common.preview).tag(ManualEditorMode.preview)
+                            if isWideCanvas {
+                                Text(L10n.Common.Workspace.splitMode).tag(ManualEditorMode.split)
                             }
                         }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: DesignTokens.Spacing.Sidebar.popoverDefaultWidth)
                     }
-                    .frame(maxWidth: .infinity, minHeight: ingestPanelMinHeight)
-                    .background(Color.appCard)
-                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
+                    manualContentEditorArea
                 }
                 .padding(DesignTokens.Spacing.standardPadding)
             }
-            .background(themeManager.pageBackground())
         }
-        } headerActions: {
-            PanelCloseButton()
-                .accessibilityLabel(L10n.Common.close)
-                .keyboardShortcut(.cancelAction)
-        } footer: {
-            HStack(spacing: DesignTokens.Spacing.small) {
-                Spacer()
-                Button(L10n.Common.cancel) { coordinator.showManualForm = false }
-                Button(L10n.Common.Misc.import) { coordinator.performIngest() }
-                    .disabled(coordinator.newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || coordinator.newContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || coordinator.isIngesting)
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
+    }
+
+    private func appendMermaidTemplate(_ template: String) {
+        if coordinator.newContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            coordinator.newContent = template
+        } else {
+            coordinator.newContent += "\n\n" + template
+        }
+    }
+
+    @ViewBuilder
+    private var manualContentEditorArea: some View {
+        let effectiveMode: ManualEditorMode = (manualEditorMode == .split && !isWideCanvas) ? .edit : manualEditorMode
+        switch effectiveMode {
+        case .edit:
+            rawTextEditorBox
+        case .preview:
+            liveMarkdownPreviewBox
+        case .split:
+            HStack(alignment: .top, spacing: DesignTokens.Spacing.medium) {
+                rawTextEditorBox
+                liveMarkdownPreviewBox
             }
-            .padding(DesignTokens.Spacing.standardPadding)
         }
+    }
+
+    private var rawTextEditorBox: some View {
+        ZStack(alignment: .topLeading) {
+            @Dependency(\.appEnvironment) var appEnv: any AppEnvironmentProtocol
+            if appEnv.interactionStyle == InteractionStyle.crown {
+                TextField("", text: $coordinator.newContent, axis: .vertical)
+            } else {
+                TextEditor(text: $coordinator.newContent)
+                    .scrollContentBackground(.hidden)
+                if coordinator.newContent.isEmpty {
+                    Text(L10n.Editor.placeholder)
+                        .foregroundStyle(.appSecondary)
+                        .padding(DesignTokens.Spacing.small)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: ingestPanelMinHeight)
+        .background(Color.appCard)
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
+    }
+
+    private var liveMarkdownPreviewBox: some View {
+        ScrollView {
+            FormattedMarkdownText(text: WikiLinkTextSanitizer.convertToQuoted(coordinator.newContent))
+                .padding(DesignTokens.Spacing.medium)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, minHeight: ingestPanelMinHeight)
+        .background(Color.appCard)
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
     }
 
     private func isRunning(status: TaskStatus) -> Bool { if case .running = status { return true }; return false }

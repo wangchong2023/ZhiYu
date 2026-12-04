@@ -18,61 +18,52 @@ struct VaultInsightsPanel: View {
     @Environment(\.dismiss) var dismiss
     
     var body: some View {
-        ScrollView {
-            VStack(spacing: DesignTokens.Spacing.huge) {
-                // 1. 头部标题
-                HStack {
-                    Label(
-                        vaultService.currentVault?.name ?? L10n.Vault.noSelection,
-                        systemImage: vaultService.currentVault == nil ? DesignTokens.Icons.stackFill : DesignTokens.Icons.chartBar
-                    )
-                    .font(.headline)
-                    Spacer()
-                    PanelCloseButton()
-                }
-                .padding(.bottom, DesignTokens.Spacing.medium)
-                
-                // 2. 核心统计指标
-                HStack(spacing: DesignTokens.Spacing.standardPadding) {
-                    InsightMetricCard(title: L10n.Dashboard.stats.short.pages, value: "\(store.totalPages)", icon: DesignTokens.Icons.documentFill, color: .appAccent, layout: .vault)
-                    InsightMetricCard(title: L10n.Dashboard.stats.short.new, value: FeatureConstants.StatDisplayValue.newPagesDelta, icon: DesignTokens.Icons.plus, color: Color.theme.green, layout: .vault)
-                    InsightMetricCard(title: L10n.Dashboard.stats.short.ref, value: FeatureConstants.StatDisplayValue.refPercent, icon: DesignTokens.Icons.link, color: Color.theme.orange, layout: .vault)
-                }
-                
-                // 3. 模拟图表：分类分布
-                VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
-                    Text(L10n.Dashboard.stats.categoryDistribution)
-                        .font(.system(size: DesignTokens.Typography.subheadlineFontSize, weight: .bold))
-                    
-                    HStack(alignment: .bottom, spacing: DesignTokens.Spacing.medium) {
-                        // Bug #104 修复：硬编码 0.6/0.8/0.4/0.2/0.05 改用 FeatureConstants.VaultInsightsBarRatio
-                        BarItem(label: L10n.Dashboard.stats.short.entity, value: FeatureConstants.VaultInsightsBarRatio.entity, color: .appEntity)
-                        BarItem(label: L10n.Dashboard.stats.short.concept, value: FeatureConstants.VaultInsightsBarRatio.concept, color: .appConcept)
-                        BarItem(label: L10n.Dashboard.stats.short.source, value: FeatureConstants.VaultInsightsBarRatio.source, color: .appSource)
-                        BarItem(label: L10n.Dashboard.stats.short.comparison, value: FeatureConstants.VaultInsightsBarRatio.comparison, color: .appComparison)
-                        BarItem(label: L10n.Dashboard.stats.short.raw, value: FeatureConstants.VaultInsightsBarRatio.raw, color: Color.theme.gray)
+        AppSheetContainer(
+            title: vaultService.currentVault?.name ?? L10n.Vault.noSelection,
+            mode: .inspector()
+        ) {
+            ScrollView {
+                VStack(spacing: DesignTokens.Spacing.huge) {
+                    // 1. 核心统计指标
+                    HStack(spacing: DesignTokens.Spacing.standardPadding) {
+                        InsightMetricCard(title: L10n.Dashboard.stats.short.pages, value: "\(store.totalPages)", icon: DesignTokens.Icons.documentFill, color: .appAccent, layout: .vault)
+                        InsightMetricCard(title: L10n.Dashboard.stats.short.new, value: FeatureConstants.StatDisplayValue.newPagesDelta, icon: DesignTokens.Icons.plus, color: Color.theme.green, layout: .vault)
+                        InsightMetricCard(title: L10n.Dashboard.stats.short.ref, value: FeatureConstants.StatDisplayValue.refPercent, icon: DesignTokens.Icons.link, color: Color.theme.orange, layout: .vault)
                     }
-                    .frame(height: DesignTokens.Metrics.chartHeight)
-                }
-                .appContainer(background: Color.appCard.opacity(DesignTokens.Colors.Opacity.surfaceOpacity), padding: true)
-                
-                // 4. 模拟图表：增长曲线 (极简)
-                VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
-                    Text(L10n.Dashboard.stats.knowledgeGrowth)
-                        .font(.system(size: DesignTokens.Typography.subheadlineFontSize, weight: .bold))
                     
-                    ChartLinePlaceholder()
+                    // 2. 模拟图表：分类分布
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+                        Text(L10n.Dashboard.stats.categoryDistribution)
+                            .font(.system(size: DesignTokens.Typography.subheadlineFontSize, weight: .bold))
+                        
+                        HStack(alignment: .bottom, spacing: DesignTokens.Spacing.medium) {
+                            // Bug #104 修复：硬编码 0.6/0.8/0.4/0.2/0.05 改用 FeatureConstants.VaultInsightsBarRatio
+                            BarItem(label: L10n.Dashboard.stats.short.entity, value: FeatureConstants.VaultInsightsBarRatio.entity, color: .appEntity)
+                            BarItem(label: L10n.Dashboard.stats.short.concept, value: FeatureConstants.VaultInsightsBarRatio.concept, color: .appConcept)
+                            BarItem(label: L10n.Dashboard.stats.short.source, value: FeatureConstants.VaultInsightsBarRatio.source, color: .appSource)
+                            BarItem(label: L10n.Dashboard.stats.short.comparison, value: FeatureConstants.VaultInsightsBarRatio.comparison, color: .appComparison)
+                            BarItem(label: L10n.Dashboard.stats.short.raw, value: FeatureConstants.VaultInsightsBarRatio.raw, color: Color.theme.gray)
+                        }
                         .frame(height: DesignTokens.Metrics.chartHeight)
-                        .foregroundStyle(.appAccent.gradient)
+                    }
+                    .appContainer(background: Color.appCard.opacity(DesignTokens.Colors.Opacity.surfaceOpacity), padding: true)
+                    
+                    // 3. 模拟图表：增长曲线 (极简)
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+                        Text(L10n.Dashboard.stats.knowledgeGrowth)
+                            .font(.system(size: DesignTokens.Typography.subheadlineFontSize, weight: .bold))
+                        
+                        ChartLinePlaceholder()
+                            .frame(height: DesignTokens.Metrics.chartHeight)
+                            .foregroundStyle(.appAccent.gradient)
+                    }
+                    .appContainer(background: Color.appCard.opacity(DesignTokens.Colors.Opacity.surfaceOpacity), padding: true)
+                    
+                    Spacer(minLength: DesignTokens.Spacing.huge)
                 }
-                .appContainer(background: Color.appCard.opacity(DesignTokens.Colors.Opacity.surfaceOpacity), padding: true)
-                
-                Spacer(minLength: DesignTokens.Spacing.huge)
+                .padding(DesignTokens.Spacing.huge)
             }
-            .padding(DesignTokens.Spacing.huge)
         }
-        .presentationDetents([.large])
-        .presentationBackground(.ultraThinMaterial)
     }
 }
 

@@ -16,6 +16,8 @@ import UFPDesignSystem
 /// Returns an optional String (SF Symbol name) via binding. nil = use default type icon.
 struct IconPickerView: View {
     @Binding var selectedIcon: String?
+    /// 是否作为独立弹窗展示（弹窗态启用 AppSheetContainer 顶底栏，NavigationLink 推入态保持纯内容）
+    var isPresentedAsSheet: Bool = false
     @Environment(\.dismiss) private var dismiss
 
     // MARK: - Icon Categories
@@ -52,6 +54,25 @@ struct IconPickerView: View {
 
     // MARK: - Body
     var body: some View {
+        if isPresentedAsSheet {
+            AppSheetContainer(title: L10n.Editor.iconPicker.selectIcon, mode: .inspector()) {
+                pickerScrollContent
+            }
+        } else {
+            pickerScrollContent
+                .background(PageBackgroundView(accentColor: .appAccent))
+                .navigationTitle(L10n.Editor.iconPicker.selectIcon)
+                .appNavigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L10n.Common.done) { dismiss() }
+                            .fontWeight(.medium)
+                    }
+                }
+        }
+    }
+
+    private var pickerScrollContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.wide) {
                 // Current selection preview
@@ -63,15 +84,6 @@ struct IconPickerView: View {
                 }
             }
             .padding()
-        }
-        .background(PageBackgroundView(accentColor: .appAccent))
-        .navigationTitle(L10n.Editor.iconPicker.selectIcon)
-.appNavigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(L10n.Common.ok) { dismiss() }
-                    .fontWeight(.medium)
-            }
         }
     }
 

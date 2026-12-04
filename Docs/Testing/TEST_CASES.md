@@ -199,3 +199,18 @@
 | TC-LEGACY-02 | `MermaidCrossPlatformRenderingTests` (Tests/Unit/Shared/UIComponents/MermaidCrossPlatformRenderingTests.swift) | `testGenerateMermaidHTML_ForIOS_IncludesViewportAndNeutralTheme`, `testGenerateMermaidHTML_ForMacOS_IncludesDarkThemeAndExtraStyle`, `testGenerateMermaidHTML_EscapesSpecialCharactersSafely` |
 
 > 提示：本映射表覆盖的用例已与系统 XCTest 自动化测试防线（Tests/）对齐；标注"无对应自动化测试"的用例为纯需求/UI 场景，尚未建立对应 XCTest。
+
+## 宽屏工作台 V2（macOS / iPadOS / iOS）测试用例矩阵
+
+- **单元测试**（[WorkspaceV2LayoutTests.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Tests/Unit/Platforms/WorkspaceV2LayoutTests.swift)）：
+  - `UT-MAC-01` / `UT-MAC-02`：知识库三栏默认选中、切选、删除当前页自动回退与空库安全处理。
+  - `UT-MAC-03`：左侧栏快捷访问（置顶上限截断、最近访问去重倒序、高频标签频次排序）。
+  - `UT-MAC-04` / `UT-MAC-05`：搜索双栏键盘游标边界钳制与空结果安全处理。
+  - `UT-MAC-06`：任务中心 4-KPI 状态计数与筛选后选中回退。
+  - `UT-MAC-08`：`SplitPaneWidthStore` 过窄/过宽极值持久化钳制与缺失 Key 默认值。
+  - `UT-MAC-09`：`MermaidSegmentParser` 多块提取与未闭合围栏优雅降级。
+  - `UT-MAC-10`：`isWideCanvasLayout` 在 macOS / Mac Catalyst / iPadOS（Regular vs Compact）/ iPhone / watchOS 下的全形态分发断言。
+- **macOS UI 自动化测试**（[MacNativeUITests.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Tests/UI_Mac/MacNativeUITests.swift)）：
+  - `UI-MAC-01` ~ `UI-MAC-06`：全局底部状态栏可见性、`⌘1`~`⌘6` / `⌘⇧F` / `⌥⌘I` 快捷导航与宽画布三栏/双栏无弹窗切换验收。
+  - `UT-MAC-11` ~ `UT-MAC-15`：V3 新增双栏持久化 Key 唯一性校验（`lint` / `tagCloud` / `pluginCenter` 等 8 个工作台分栏无冲突）。
+  - `UT-MAC-16`：`IngestGridColumnResolver` 三端响应断点（宽画布 6 列 / Regular 竖屏 5 列 / iPhone Compact 3 列）。

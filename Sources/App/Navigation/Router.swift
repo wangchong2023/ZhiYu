@@ -207,6 +207,8 @@ final class Router: TestStateResettable {
             selectedTab = .knowledge
         case .page:
             selectedTab = .knowledge
+        case .tag:
+            selectedTab = .knowledge
         }
     }
     
@@ -214,6 +216,7 @@ final class Router: TestStateResettable {
     /// didSet 使用 resolveOptional：DI 容器未就绪时静默跳过持久化，避免启动崩溃。
     var selectedTab: AppTab = .knowledge {
         didSet {
+            guard selectedTab != oldValue else { return }
             if let ks = keyStore {
                 ks.set(selectedTab.rawValue, forKey: AppConstants.Keys.Storage.selectedTab)
             }

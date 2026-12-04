@@ -94,12 +94,7 @@ struct ImportRecordCard: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Spacing.medium) {
-            Image(systemName: categoryIcon)
-                .font(.title3)
-                .foregroundStyle(categoryColor)
-                .frame(width: DesignTokens.Metrics.iconBoxSize, height: DesignTokens.Metrics.iconBoxSize)
-                .background(categoryColor.opacity(DesignTokens.Opacity.subtle))
-                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
+            leadingCategoryBadge
 
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
                 Text(record.title)
@@ -141,11 +136,36 @@ struct ImportRecordCard: View {
         .contentShape(Rectangle())
         .onTapGesture { onTap?() }
         .contextMenu {
+            if categoryValue == .manual, let onEdit {
+                Button(action: onEdit) {
+                    Label(L10n.Common.edit, systemImage: DesignTokens.Icons.squareAndPencil)
+                }
+            }
             if canOpenFile {
                 Button(action: { onOpenWith?() }) {
                     Label(L10n.Ingest.openWith, systemImage: DesignTokens.Icons.export)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var leadingCategoryBadge: some View {
+        let iconView = Image(systemName: categoryIcon)
+            .font(.title3)
+            .foregroundStyle(categoryColor)
+            .frame(width: DesignTokens.Metrics.iconBoxSize, height: DesignTokens.Metrics.iconBoxSize)
+            .background(categoryColor.opacity(DesignTokens.Opacity.subtle))
+            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
+
+        if categoryValue == .manual, let onEdit {
+            Button(action: onEdit) {
+                iconView
+            }
+            .buttonStyle(.plain)
+            .help(L10n.Common.edit)
+        } else {
+            iconView
         }
     }
 

@@ -19,6 +19,9 @@ struct MacMainWindow: View {
     }
 
     var body: some View {
-        ContentView()   // 复用：登录分派 + 三栏 + 浮层 + 锁定 + toast + 依赖注入
+        VStack(spacing: .zero) {
+            ContentView()   // 复用：登录分派 + 三栏 + 浮层 + 锁定 + toast + 依赖注入
+            MacGlobalStatusBar()
+        }
     }
 }

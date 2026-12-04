@@ -21,7 +21,7 @@ struct KnowledgeViewProvider: ViewProvider {
         case .notebookHub:
             return AnyView(NotebookHubView())
         case .pageList(let type):
-            return AnyView(KnowledgePageListView(filterType: type))
+            return AnyView(KnowledgePageListView(filterType: type).id("pageList-\(type?.rawValue ?? "all")"))
         case .pageDetail(let id):
             return AnyView(PageDetailWrapper(id: id))
         case .tagCloud:
@@ -31,7 +31,7 @@ struct KnowledgeViewProvider: ViewProvider {
         case .graph:
             return AnyView(GraphWrapper())
         case .search(let query, let type):
-            return AnyView(SearchView(initialQuery: query, initialFilterType: type))
+            return AnyView(SearchView(initialQuery: query, initialFilterType: type).id("search-\(query ?? "")-\(type?.rawValue ?? "all")"))
         case .sources:
             return AnyView(SourceView())
         default:

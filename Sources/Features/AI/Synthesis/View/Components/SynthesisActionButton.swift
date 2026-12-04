@@ -105,11 +105,10 @@ struct SynthesisActionButton: View {
             }
             .animation(Self.standardSpring, value: state)
             .animation(Self.standardSpring, value: isLimitReached)
-            .sheet(isPresented: $showControlSheet) {
+            .appAdaptiveSheet(isPresented: $showControlSheet, preset: .standard) {
                 SynthesisControlSheet(type: type) { options in
                     performSynthesis(options: options)
                 }
-                .appDesktopSheetSize(.standard)
             }
             
             if isLimitReached {

@@ -19,7 +19,7 @@ echo "🔍 扫描 @flaky 标记的测试..." >&2
 FLAKY_TESTS=()
 while IFS= read -r file; do
     # 从文件路径推断 test target
-    if echo "$file" | grep -q "Tests/UI/"; then
+    if [[ "$file" == *"Tests/UI/"* ]]; then
         target="ZhiYuUITests"
     else
         target="ZhiYuTests"

@@ -16,6 +16,8 @@ import UFPDesignSystem
 /// 负责实时展示内存占用、页面规模、图谱密度及核心算法耗时，帮助开发者诊断系统性能瓶颈
 struct PerformanceDashboardView: View {
     @ObservedObject var service: PerformanceService
+    /// 是否作为独立弹窗展示（弹窗态启用统一 AppSheetContainer 顶底栏，嵌入设置页时保持纯内容）
+    var isPresentedAsSheet: Bool = false
     @Environment(AppStore.self) var store
     @Environment(\.dismiss) private var dismiss
     @State private var timer: Timer?
@@ -27,6 +29,49 @@ struct PerformanceDashboardView: View {
     }
     
     var body: some View {
+        Group {
+            if isPresentedAsSheet {
+                AppSheetContainer(title: L10n.Common.Perf.title, mode: .inspector()) {
+                    metricsScrollContent
+                } headerActions: {
+                    refreshButton
+                }
+            } else {
+                metricsScrollContent
+                    .background(PageBackgroundView(accentColor: .appAccent))
+                    .navigationTitle(L10n.Common.Perf.title)
+                    .appNavigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) {
+                            refreshButton
+                        }
+                    }
+            }
+        }
+        .onAppear {
+            updateMetricsData()
+            timer?.invalidate()
+            timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { _ in
+                Task { @MainActor in
+                    updateMetricsData()
+                }
+            }
+        }
+        .onDisappear {
+            timer?.invalidate()
+            timer = nil
+        }
+    }
+
+    private var refreshButton: some View {
+        Button {
+            updateMetricsData()
+        } label: {
+            Image(systemName: DesignTokens.Icons.refresh)
+        }
+    }
+
+    private var metricsScrollContent: some View {
         ScrollView {
                 VStack(spacing: DesignTokens.Spacing.wide) {
                     // Memory
@@ -99,31 +144,6 @@ struct PerformanceDashboardView: View {
                         .foregroundStyle(.appSecondary)
                 }
                 .commonContentPadding(horizontal: DesignTokens.Spacing.standardPadding, vertical: DesignTokens.Spacing.standardPadding)
-            }
-            .background(PageBackgroundView(accentColor: .appAccent))
-            .navigationTitle(L10n.Common.Perf.title)
-            .appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        updateMetricsData()
-                    } label: {
-                        Image(systemName: DesignTokens.Icons.refresh)
-                    }
-                }
-            }
-            .onAppear {
-                updateMetricsData()
-                timer?.invalidate()
-                timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { _ in
-                    Task { @MainActor in
-                        updateMetricsData()
-                    }
-                }
-            }
-            .onDisappear {
-                timer?.invalidate()
-                timer = nil
             }
     }
 }

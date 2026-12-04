@@ -30,7 +30,14 @@ struct CreatePageView: View {
     @State private var compareItemB = ""
 
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(
+            title: L10n.Creation.title,
+            mode: .form(
+                primaryTitle: L10n.Common.done,
+                isPrimaryDisabled: title.isEmpty,
+                onPrimary: { createPage() }
+            )
+        ) {
             Form {
                 basicInfoSection
                 templateSection
@@ -38,16 +45,6 @@ struct CreatePageView: View {
             }
             .appGroupedFormStyle()
             .scrollContentBackground(.hidden)
-            .background(PageBackgroundView(accentColor: .appAccent))
-            .navigationTitle(L10n.Creation.title)
-            .appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.Common.done) { createPage() }
-                        .disabled(title.isEmpty)
-                        .fontWeight(.semibold)
-                }
-            }
         }
     }
 

@@ -462,3 +462,9 @@ macOS 分支进一步由 `MacSceneBuilder`（`Sources/Platforms/macOS/Scenes/Mac
 - [`HIGH_LEVEL_DESIGN.md`](./HIGH_LEVEL_DESIGN.md) — 概要设计 v2.1
 - [`implementation-patterns.md`](../Guides/implementation-patterns.md) — 实现模式参考
 - [审计报告](../../Tools/Audit/ZhiYu_Codebase_Audit_2026-06-22.md) — 全量代码审计（P0/P1 清零）
+
+## 宽画布响应式 Trait（`isWideCanvas`）与分栏桥接约定
+
+- **运行时 Trait**：[PlatformTraits.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Sources/Shared/Platforms/Adaptor/PlatformTraits.swift) 暴露 `@Environment(\.isWideCanvas)`（底层纯函数 `isWideCanvasLayout(idiom:isCompactWidth:)`），替代业务层硬编码 `idiom == .mac` 或 `#if os(macOS)`。
+- **拖拽分栏降级**：[AdaptiveSplitPane.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Sources/Shared/UIComponents/Layout/AdaptiveSplitPane.swift) 在 macOS 启用可拖拽分隔条并按强类型 Key 持久化栏宽；在 iPadOS 宽画布下自动退化为固定比例 `HStack + Divider`。
+- **拖拽导入兼容**：`IngestView` 使用跨平台 `.dropDestination(for: URL.self)`，同时支持 macOS Finder 与 iPadOS 文件 App 分屏拖入。

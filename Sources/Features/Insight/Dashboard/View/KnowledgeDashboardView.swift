@@ -19,6 +19,7 @@ struct KnowledgeDashboardView: View {
     @Environment(ThemeManager.self) var themeManager
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @Environment(\.interfaceIdiom) private var idiom
+    @Environment(\.isWideCanvas) private var isWideCanvas
     
     // 使用协调器管理状态与交互
     @State private var coordinator = DashboardCoordinator()
@@ -27,32 +28,34 @@ struct KnowledgeDashboardView: View {
     var body: some View {
         @Bindable var coordinator = coordinator
         ZStack(alignment: .top) {
-            // 1. 方案 D 沉浸式高级背景同步
-            ZStack {
-                Color.theme.black.overlay(themeManager.pageBackground().opacity(DesignTokens.Opacity.disabled))
-                MeshGradientView()
-                    .blur(radius: 80)
-            }
-            .ignoresSafeArea()
+            // 1. 统一单层主题背景（与其他页面完全对齐，消除切页色差与额外模糊开销）
+            themeManager.pageBackground()
+                .ignoresSafeArea()
             
             ScrollView {
-                VStack(alignment: .leading, spacing: DesignTokens.Spacing.huge) {
-                    AIProcessingStatusBanner()
-                        .padding(.bottom, -DesignTokens.Spacing.standardPadding)
-                        
-                    metricSection
-                    NavigationLink {
-                        MedalWallView()
-                    } label: {
-                        MedalWallEntryCard()
+                if isWideCanvas {
+                    wideBentoDashboard
+                        .padding(DesignTokens.Spacing.wide)
+                        .padding(.bottom, DesignTokens.Spacing.huge)
+                } else {
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.huge) {
+                        AIProcessingStatusBanner()
+                            .padding(.bottom, -DesignTokens.Spacing.standardPadding)
+                            
+                        metricSection
+                        NavigationLink {
+                            MedalWallView()
+                        } label: {
+                            MedalWallEntryCard()
+                        }
+                        .buttonStyle(.plain)
+                        densityChartSection
+                        dailyInsightsSection
+                        hotTopicsSection
                     }
-                    .buttonStyle(.plain)
-                    densityChartSection
-                    dailyInsightsSection
-                    hotTopicsSection
+                    .padding()
+                    .padding(.bottom, DesignTokens.ComponentSpacing.chartHalfHeight)
                 }
-                .padding()
-                .padding(.bottom, DesignTokens.ComponentSpacing.chartHalfHeight)
             }
             .scrollIndicators(.hidden)
             
@@ -65,6 +68,38 @@ struct KnowledgeDashboardView: View {
     }
     
     // MARK: - Sub-Sections
+
+    /// 宽画布 2 列 Bento 仪表盘（macOS / iPadOS 横屏）
+    private var wideBentoDashboard: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.loosePadding) {
+            AIProcessingStatusBanner()
+
+            HStack(alignment: .top, spacing: DesignTokens.Spacing.standardPadding) {
+                metricSection
+                    .frame(maxWidth: .infinity)
+                NavigationLink {
+                    MedalWallView()
+                } label: {
+                    MedalWallEntryCard()
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+            }
+
+            HStack(alignment: .top, spacing: DesignTokens.Spacing.loosePadding) {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.loosePadding) {
+                    densityChartSection
+                    dailyInsightsSection
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.loosePadding) {
+                    hotTopicsSection
+                }
+                .frame(maxWidth: FeatureConstants.WorkspaceV2.knowledgeListMaxWidth, alignment: .topLeading)
+            }
+        }
+    }
     
     private var metricSection: some View {
         // 1. 核心指标概览

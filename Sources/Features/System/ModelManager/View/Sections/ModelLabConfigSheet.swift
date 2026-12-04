@@ -64,9 +64,14 @@ public enum ContextWindowOption: Int, CaseIterable, Identifiable, Sendable {
 
 extension ModelLabView {
 
-    /// 参数配置底部弹出 Sheet
+    /// 参数配置弹出 Sheet（统一采用 AppSheetContainer 语义骨架）
     var configurationSheet: some View {
-        NavigationStack {
+        AppSheetContainer(
+            title: L10n.ModelManager.Lab.configurations,
+            mode: .inspector(dismissTitle: L10n.Common.done) {
+                showConfigSheet = false
+            }
+        ) {
             ScrollView {
                 VStack(spacing: DesignTokens.Spacing.medium) {
                     // Model Configs / System Prompt 分段
@@ -86,19 +91,7 @@ extension ModelLabView {
                     }
                 }
             }
-            .navigationTitle(L10n.ModelManager.Lab.configurations)
-            .appNavigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.ModelManager.Parameters.save) {
-                        showConfigSheet = false
-                    }
-                    .foregroundStyle(Color.theme.cyan)
-                }
-            }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 
     // MARK: - Model Configs 分段内容

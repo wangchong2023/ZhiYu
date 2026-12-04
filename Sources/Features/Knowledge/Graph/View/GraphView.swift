@@ -184,10 +184,33 @@ struct GraphContainerView: View {
             }
             layoutGraph()
         }
-        .sheet(isPresented: $viewModel.showInsights) {
+        .appAdaptiveSheet(isPresented: Binding(
+            get: { idiom != .mac && viewModel.showInsights },
+            set: { viewModel.showInsights = $0 }
+        ), preset: .large) {
             insightsPanel
-                .presentationDetents([.large])
-                .appDesktopSheetSize(.large)
+        }
+        .inspector(isPresented: Binding(
+            get: { idiom == .mac && viewModel.showInsights },
+            set: { viewModel.showInsights = $0 }
+        )) {
+            GraphInsightsPanel(
+                surprising: viewModel.insightSurprising,
+                orphans: viewModel.insightOrphans,
+                sparse: viewModel.insightSparse,
+                bridges: viewModel.insightBridges,
+                nodes: viewModel.nodes,
+                onSelectNode: { nodeID in
+                    if let node = viewModel.nodes.first(where: { $0.id == nodeID }) {
+                        handleNodeTap(node)
+                    }
+                }
+            )
+            .inspectorColumnWidth(
+                min: DesignTokens.Metrics.snapshotSidebarWidth,
+                ideal: DesignTokens.Spacing.Sidebar.popoverDefaultWidth,
+                max: DesignTokens.Spacing.Decorator.desktopSheetMinWidth
+            )
         }
         .appFullScreenCover(isPresented: Binding(
             get: { idiom != .mac && viewModel.show3D },
@@ -399,7 +422,7 @@ struct GraphContainerView: View {
      * @return {View}
      */
     private var insightsPanel: some View {
-        AppSheetContainer(title: L10n.Graph.insights) {
+        AppSheetContainer(title: L10n.Graph.insights, mode: .inspector()) {
             GraphInsightsPanel(
                 surprising: viewModel.insightSurprising,
                 orphans: viewModel.insightOrphans,
@@ -413,10 +436,6 @@ struct GraphContainerView: View {
                     viewModel.showInsights = false
                 }
             )
-        } headerActions: {
-            PanelCloseButton()
-        } footer: {
-            EmptyView()
         }
     }
 }

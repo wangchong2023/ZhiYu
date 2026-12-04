@@ -27,6 +27,53 @@ struct PlanFeature {
     let value: String
 }
 
+/// 套餐展示价格模型：优先使用 StoreKit 2 `Product.displayPrice` 动态定价，未获取到时自动回退本地 L10n 兜底
+struct SubscriptionPricingDisplay: Equatable {
+    private enum Constants {
+        static let monthsPerYear: Decimal = 12
+    }
+
+    let monthlyPriceText: String
+    let yearlyPriceText: String
+    let yearlyMonthlyEquivalentText: String
+    let upgradeMonthlyButtonText: String
+    let upgradeYearlyButtonText: String
+
+    static var fallback: SubscriptionPricingDisplay {
+        SubscriptionPricingDisplay(
+            monthlyPriceText: L10n.Auth.priceMonthlyPro,
+            yearlyPriceText: L10n.Auth.priceYearlyPro,
+            yearlyMonthlyEquivalentText: L10n.Auth.priceMonthlyProEquivalent,
+            upgradeMonthlyButtonText: L10n.Auth.upgradeToProMonthly,
+            upgradeYearlyButtonText: L10n.Auth.upgradeToProYearly
+        )
+    }
+
+    static func from(products: [Product]) -> SubscriptionPricingDisplay {
+        guard !products.isEmpty else { return .fallback }
+        let monthly = products.first { $0.id == AppConstants.Subscription.monthlyProductId }
+        let yearly = products.first { $0.id == AppConstants.Subscription.yearlyProductId }
+
+        let monthlyText = monthly.map { "\($0.displayPrice) / \(L10n.Auth.monthly)" } ?? L10n.Auth.priceMonthlyPro
+        let yearlyText = yearly.map { "\($0.displayPrice) / \(L10n.Auth.yearly)" } ?? L10n.Auth.priceYearlyPro
+        let equivalentText: String = {
+            guard let yearly else { return L10n.Auth.priceMonthlyProEquivalent }
+            let perMonth = yearly.price / Constants.monthsPerYear
+            return "\(perMonth.formatted(yearly.priceFormatStyle)) / \(L10n.Auth.monthly)"
+        }()
+        let upgradeMonthly = monthly.map { "\(L10n.Auth.upgradeToPro) - \($0.displayPrice)" } ?? L10n.Auth.upgradeToProMonthly
+        let upgradeYearly = yearly.map { "\(L10n.Auth.upgradeToPro) - \($0.displayPrice)" } ?? L10n.Auth.upgradeToProYearly
+
+        return SubscriptionPricingDisplay(
+            monthlyPriceText: monthlyText,
+            yearlyPriceText: yearlyText,
+            yearlyMonthlyEquivalentText: equivalentText,
+            upgradeMonthlyButtonText: upgradeMonthly,
+            upgradeYearlyButtonText: upgradeYearly
+        )
+    }
+}
+
 @MainActor
 public struct SubscriptionPlanView: View {
     @Environment(\.dismiss) private var dismiss
@@ -48,6 +95,8 @@ public struct SubscriptionPlanView: View {
     @State private var selectedCycle: BillingCycle = .yearly
     @State private var errorMessage: String?
     @State private var isQuotaExpanded = false
+    @State private var pricing: SubscriptionPricingDisplay = .fallback
+    @State private var loadedProducts: [Product] = []
 
     // MARK: - 权益对比数据
 
@@ -92,6 +141,7 @@ public struct SubscriptionPlanView: View {
                         // 套餐卡片对比（含周期切换器）
                         SubscriptionPlanCard(
                             selectedCycle: selectedCycle,
+                            pricing: pricing,
                             onCycleChange: { selectedCycle = $0 }
                         )
 
@@ -114,7 +164,9 @@ public struct SubscriptionPlanView: View {
                             isPurchasing: $isPurchasing,
                             isUpgradeSuccess: $isUpgradeSuccess,
                             errorMessage: $errorMessage,
-                            selectedCycle: selectedCycle
+                            selectedCycle: selectedCycle,
+                            pricing: pricing,
+                            loadedProducts: loadedProducts
                         )
                     } else {
                         successView
@@ -127,6 +179,12 @@ public struct SubscriptionPlanView: View {
             // 全屏购买 Loading 覆盖
             if isPurchasing {
                 AppLoadingOverlay(isLoading: isPurchasing, message: L10n.Auth.purchasing)
+            }
+        }
+        .task {
+            if let products = try? await Product.products(for: AppConstants.Subscription.allProductIds), !products.isEmpty {
+                loadedProducts = products
+                pricing = SubscriptionPricingDisplay.from(products: products)
             }
         }
         .navigationTitle(L10n.Auth.subscription)

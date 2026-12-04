@@ -113,16 +113,14 @@ extension ContentView {
         @Bindable var router = router
         
         Color.clear
-            .sheet(isPresented: $store.showCreateSheet) {
+            .appAdaptiveSheet(isPresented: $store.showCreateSheet, preset: .standard) {
                 CreatePageView()
                     .applySettingsPresentationSizing(screenClass: appEnv.screenClass)
-                    .appDesktopSheetSize(.standard)
             }
             
             // 统一挂载性能监控 Sheet，避免分散在互斥视图分支导致状态丢失
-            .sheet(isPresented: $store.showPerfDashboard) {
-                PerformanceDashboardView(service: store.performanceService)
-                    .appDesktopSheetSize(.large)
+            .appAdaptiveSheet(isPresented: $store.showPerfDashboard, preset: .large) {
+                PerformanceDashboardView(service: store.performanceService, isPresentedAsSheet: true)
             }
             .background {
                 ZStack {

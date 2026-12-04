@@ -36,6 +36,9 @@ struct ConceptDetailBodyView: View {
     private static let centralNodeShadowRadius: CGFloat = 6.0
     private static let neighborNodeBorderWidth: CGFloat = 1.0
     private static let neighborNodeAngleScale: Double = 0.35
+    private static let neighborNodeHorizontalScale: CGFloat = 0.34
+    private static let neighborNodeMaxHorizontalRadius: CGFloat = 220
+    private static let neighborNodeMaxLabelWidth: CGFloat = 160
     
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.standardPadding) {
@@ -82,16 +85,25 @@ struct ConceptDetailBodyView: View {
                         .font(.caption)
                         .foregroundStyle(.appSecondary)
                 } else {
-                    // 精巧自适应 SwiftUI 交互式圆形拓扑脑图
+                    // 精巧自适应 SwiftUI 交互式椭圆拓扑脑图（按画布宽高分离水平/垂直半径，避免横向胶囊与中心节点重叠）
                     GeometryReader { geo in
                         let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
-                        // 动态根据几何视图宽高计算周边节点推离半径，防止碰撞挤压
-                        let radius = min(geo.size.width, geo.size.height) * Self.neighborNodeAngleScale
+                        let radiusY = geo.size.height * Self.neighborNodeAngleScale
+                        let radiusX = max(
+                            radiusY,
+                            min(geo.size.width * Self.neighborNodeHorizontalScale, Self.neighborNodeMaxHorizontalRadius)
+                        )
                         
                         // 1. 绘制连接线
                         Path { path in
                             for index in 0..<outgoing.count {
-                                let point = neighborNodePoint(index: index, total: outgoing.count, center: center, radius: radius)
+                                let point = neighborNodePoint(
+                                    index: index,
+                                    total: outgoing.count,
+                                    center: center,
+                                    radiusX: radiusX,
+                                    radiusY: radiusY
+                                )
                                 path.move(to: center)
                                 path.addLine(to: point)
                             }
@@ -105,9 +117,15 @@ struct ConceptDetailBodyView: View {
                             lineWidth: Self.connectionLineWidth
                         )
                         
-                        // 2. 绘制周边关联词条节点 (按极坐标角度分布)
+                        // 2. 绘制周边关联词条节点 (按椭圆极坐标角度分布)
                         ForEach(Array(outgoing.enumerated()), id: \.offset) { index, link in
-                            let nodePoint = neighborNodePoint(index: index, total: outgoing.count, center: center, radius: radius)
+                            let nodePoint = neighborNodePoint(
+                                index: index,
+                                total: outgoing.count,
+                                center: center,
+                                radiusX: radiusX,
+                                radiusY: radiusY
+                            )
 
                             Button(action: {
                                 onLinkTap(link)
@@ -119,6 +137,7 @@ struct ConceptDetailBodyView: View {
                                         .font(.caption2.weight(.medium))
                                         .lineLimit(1)
                                 }
+                                .frame(maxWidth: Self.neighborNodeMaxLabelWidth)
                                 .foregroundStyle(.appText)
                                 .padding(.horizontal, DesignTokens.Spacing.medium)
                                 .padding(.vertical, DesignTokens.Spacing.tightPadding)
@@ -294,11 +313,17 @@ struct ConceptDetailBodyView: View {
         return list
     }
 
-    /// 计算周边节点的极坐标位置
-    private func neighborNodePoint(index: Int, total: Int, center: CGPoint, radius: CGFloat) -> CGPoint {
+    /// 计算周边节点的椭圆极坐标位置（水平/垂直独立半径，避免横向胶囊重叠）
+    private func neighborNodePoint(
+        index: Int,
+        total: Int,
+        center: CGPoint,
+        radiusX: CGFloat,
+        radiusY: CGFloat
+    ) -> CGPoint {
         let angle = Double(index) * (2 * Double.pi / Double(total)) - (Double.pi / 2)
-        let x = center.x + CGFloat(cos(angle)) * radius
-        let y = center.y + CGFloat(sin(angle)) * radius
+        let x = center.x + CGFloat(cos(angle)) * radiusX
+        let y = center.y + CGFloat(sin(angle)) * radiusY
         return CGPoint(x: x, y: y)
     }
 }

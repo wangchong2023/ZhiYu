@@ -39,36 +39,33 @@ struct VoiceNoteView: View {
     var body: some View {
         // swiftlint:disable:next redundant_discardable_let
         let _ = (noteTitle, showSaveSheet)
-        ScrollView {
-            VStack(spacing: DesignTokens.Spacing.standardPadding) {
-                headerSection
-                languagePicker
-                recordingSection
-                
-                if speechService.isRecording {
-                    waveformSection
+        AppSheetContainer(title: L10n.Voice.Speech.title, mode: .inspector()) {
+            ScrollView {
+                VStack(spacing: DesignTokens.Spacing.standardPadding) {
+                    headerSection
+                    languagePicker
+                    recordingSection
+                    
+                    if speechService.isRecording {
+                        waveformSection
+                    }
+                    
+                    if !speechService.transcribedText.isEmpty {
+                        transcriptionSection
+                    }
+                    
+                    if !speechService.recordings.isEmpty {
+                        recordingsSection
+                    }
                 }
-                
-                if !speechService.transcribedText.isEmpty {
-                    transcriptionSection
-                }
-                
-                if !speechService.recordings.isEmpty {
-                    recordingsSection
-                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+                .padding(.top, DesignTokens.Spacing.medium)
+                .padding(.bottom, DesignTokens.Spacing.giant)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, DesignTokens.Spacing.standardPadding)
-            .padding(.top, DesignTokens.Spacing.medium)
-            .padding(.bottom, DesignTokens.Spacing.giant)
         }
-        .background(PageBackgroundView(accentColor: .appAccent))
-        .navigationTitle(L10n.Voice.Speech.title)
-        .inlineNavigationBarTitleIfAvailable()
-        .hideNavigationBarIfIOS(true)
-        .sheet(isPresented: $showSaveSheet) {
+        .appAdaptiveSheet(isPresented: $showSaveSheet, preset: .compact) {
             SaveVoiceNoteSheet(speechService: speechService, title: $noteTitle)
-                .appDesktopSheetSize(.compact)
         }
         .onReceive(timer) { _ in
             guard speechService.isRecording, let start = recordingStartTime else { return }

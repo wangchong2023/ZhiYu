@@ -11,7 +11,27 @@
 import SwiftUI
 import UFPDesignSystem
 
+/// 搜索双栏工作台游标与选中辅助器（纯函数，支持单元测试）
+enum SearchWorkbenchCursor {
+    static func clampIndex(current: Int, delta: Int, count: Int) -> Int? {
+        guard count > 0 else { return nil }
+        return min(max(current + delta, 0), count - 1)
+    }
+
+    static func resolveSelectedPage(currentID: UUID?, in pages: [KnowledgePage]) -> KnowledgePage? {
+        if let currentID, let matched = pages.first(where: { $0.id == currentID }) {
+            return matched
+        }
+        return pages.first
+    }
+}
+
 struct SearchView: View {
+    private enum RightPaneTab: Hashable {
+        case preview
+        case diagnostics
+    }
+
     @Environment(KnowledgeStore.self) var store
     @Environment(SearchStore.self) var searchStore
     @Environment(Router.self) var router
@@ -25,10 +45,13 @@ struct SearchView: View {
     @State private var sortBy: SortOption = .updated
     @Environment(ThemeManager.self) var themeManager
     @State private var previewPage: KnowledgePage?
+    @State private var selectedPreviewPageID: UUID?
+    @State private var rightPaneTab: RightPaneTab = .preview
     @State private var advancedResults: [KnowledgePage] = []
     @State private var useAdvancedSearch = false
     @State private var showDiagnostics = false
     @Environment(\.interfaceIdiom) private var idiom
+    @Environment(\.isWideCanvas) private var isWideCanvas
     
     init(initialQuery: String? = nil, initialFilterType: PageType? = nil) {
         self.initialQuery = initialQuery
@@ -133,7 +156,8 @@ struct SearchView: View {
                     .strokeBorder(.appAccent.opacity(DesignTokens.Opacity.medium), lineWidth: 1)
             )
             .padding(.horizontal, DesignTokens.Spacing.standardPadding)
-            .padding(.vertical, DesignTokens.Spacing.medium)
+            .padding(.top, DesignTokens.Spacing.small)
+            .padding(.bottom, DesignTokens.Spacing.tiny)
                 
                 // Filters
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -223,6 +247,8 @@ struct SearchView: View {
                         }
                         Spacer()
                     }
+                } else if isWideCanvas {
+                    wideSearchSplitView
                 } else {
                     List {
                         ForEach(filteredPages) { page in
@@ -255,6 +281,7 @@ struct SearchView: View {
                     .scrollContentBackground(.hidden)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(.default, value: searchStore.isSearching)
             .animation(.default, value: filteredPages.isEmpty)
             
@@ -277,25 +304,208 @@ struct SearchView: View {
                         Spacer()
                     }
                 }
-                .padding(.horizontal)
-                .padding(.vertical, DesignTokens.SystemSpacing.elementLarge) // 10
-                .background(themeManager.pageBackground())
+                .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+                .padding(.vertical, DesignTokens.Spacing.small)
+                .background(Color.appBackground.opacity(DesignTokens.Opacity.prominent))
             }
         }
         .appTabToolbar(title: L10n.Search.title)
         .background(themeManager.pageBackground())
-        .sheet(item: $previewPage) { page in
+        .appAdaptiveSheet(item: $previewPage, preset: .large) { page in
             PagePreviewSheet(page: page)
-                .appDesktopSheetSize(.large)
         }
-        .sheet(isPresented: $showDiagnostics) {
-            Group {
-                if let diag = searchStore.lastSearchDiagnostic {
-                    SearchDiagnosticSheet(info: diag)
+        .appAdaptiveSheet(isPresented: $showDiagnostics, preset: .large) {
+            if let diag = searchStore.lastSearchDiagnostic {
+                SearchDiagnosticSheet(info: diag)
+            }
+        }
+    }
+
+    // MARK: - 宽画布双栏即时预览与 RAG 召回诊断工作台（macOS / iPadOS 横屏）
+
+    private var activeWidePreviewPage: KnowledgePage? {
+        SearchWorkbenchCursor.resolveSelectedPage(currentID: selectedPreviewPageID, in: filteredPages)
+    }
+
+    private var wideSearchSplitView: some View {
+        AdaptiveSplitPane(
+            persistenceKey: FeatureConstants.WorkspaceV2.SplitPersistenceKey.search,
+            minLeadingWidth: FeatureConstants.WorkspaceV2.splitMinWidth,
+            defaultLeadingWidth: FeatureConstants.WorkspaceV2.splitDefaultWidth,
+            maxLeadingWidth: FeatureConstants.WorkspaceV2.splitMaxWidth
+        ) {
+            ScrollView {
+                LazyVStack(spacing: DesignTokens.Spacing.small) {
+                    ForEach(filteredPages) { page in
+                        let isSelected = activeWidePreviewPage?.id == page.id
+                        Button {
+                            selectedPreviewPageID = page.id
+                        } label: {
+                            PageRowView(page: page)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius)
+                                        .stroke(
+                                            isSelected ? Color.appAccent : Color.clear,
+                                            lineWidth: DesignTokens.Spacing.borderWidth
+                                        )
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(DesignTokens.Spacing.medium)
+            }
+            .onKeyPress(.upArrow) { moveWideSelection(delta: -1) }
+            .onKeyPress(.downArrow) { moveWideSelection(delta: 1) }
+            .onKeyPress(.return) {
+                if let page = activeWidePreviewPage {
+                    router.navigate(to: .pageDetail(id: page.id))
+                    return .handled
+                }
+                return .ignored
+            }
+        } trailing: {
+            widePreviewAndDiagnosticsPane
+        }
+    }
+
+    private func moveWideSelection(delta: Int) -> KeyPress.Result {
+        let pages = filteredPages
+        let currentIndex = pages.firstIndex(where: { $0.id == activeWidePreviewPage?.id }) ?? 0
+        guard let next = SearchWorkbenchCursor.clampIndex(current: currentIndex, delta: delta, count: pages.count) else {
+            return .ignored
+        }
+        selectedPreviewPageID = pages[next].id
+        return .handled
+    }
+
+    private var widePreviewAndDiagnosticsPane: some View {
+        VStack(spacing: .zero) {
+            HStack(spacing: DesignTokens.Spacing.medium) {
+                Picker("", selection: $rightPaneTab) {
+                    Text(L10n.Common.Workspace.contentPreview).tag(RightPaneTab.preview)
+                    Text(L10n.Common.Workspace.ragDiagnostics).tag(RightPaneTab.diagnostics)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: DesignTokens.Spacing.Sidebar.popoverDefaultWidth)
+
+                Spacer()
+
+                if let page = activeWidePreviewPage {
+                    Button {
+                        router.navigate(to: .pageDetail(id: page.id))
+                    } label: {
+                        Label(L10n.Common.Workspace.openFullPage, systemImage: DesignTokens.Icons.forward)
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
             }
-            .appDesktopSheetSize(.large)
+            .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+            .padding(.top, DesignTokens.Spacing.small)
+            .padding(.bottom, DesignTokens.Spacing.tiny)
+
+            Divider()
+
+            if rightPaneTab == .diagnostics {
+                inlineDiagnosticsPane
+            } else if let page = activeWidePreviewPage {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+                        Text(page.title)
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(.appText)
+                        HStack(spacing: DesignTokens.Spacing.small) {
+                            Label(page.pageType.displayName, systemImage: page.pageType.icon)
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, DesignTokens.Spacing.small)
+                                .padding(.vertical, DesignTokens.Spacing.atomic)
+                                .background(Color.fromModelColorName(page.pageType.colorName).opacity(DesignTokens.Opacity.subtle))
+                                .foregroundStyle(Color.fromModelColorName(page.pageType.colorName))
+                                .clipShape(Capsule())
+                            Text(page.updatedAt.formatted(date: .numeric, time: .shortened))
+                                .font(.caption)
+                                .foregroundStyle(.appSecondary)
+                        }
+                        Divider()
+                        MarkdownRendererView(
+                            content: page.content,
+                            isPrivate: page.isPrivate,
+                            onLinkTap: { title in
+                                if let target = store.pages.first(where: { $0.title == title }) {
+                                    selectedPreviewPageID = target.id
+                                }
+                            }
+                        )
+                    }
+                    .padding(DesignTokens.Spacing.standardPadding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                AppEmptyState.simple(
+                    icon: DesignTokens.Icons.search,
+                    title: L10n.Common.Workspace.selectPageHint,
+                    description: L10n.Search.noResultsHint
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
+    }
+
+    @ViewBuilder
+    private var inlineDiagnosticsPane: some View {
+        if let diag = searchStore.lastSearchDiagnostic {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+                    Text(L10n.Search.Diag.title)
+                        .font(.headline)
+                        .foregroundStyle(.appText)
+                    HStack(spacing: DesignTokens.Spacing.medium) {
+                        diagnosticMetricCard(title: L10n.Search.Diag.ftsEngine, value: "\(diag.ftsCount)", color: Color.theme.blue)
+                        diagnosticMetricCard(title: L10n.Search.Diag.vectorEngine, value: "\(diag.vectorCount)", color: Color.theme.purple)
+                        diagnosticMetricCard(title: L10n.Search.Diag.originalQuery, value: diag.query, color: Color.appAccent)
+                    }
+                    if !diag.rewrittenQuery.isEmpty && diag.rewrittenQuery != diag.query {
+                        VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
+                            Text(L10n.Search.Diag.rewrittenQuery)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.theme.purple)
+                            Text(diag.rewrittenQuery)
+                                .font(.subheadline)
+                                .foregroundStyle(.appText)
+                        }
+                        .padding(DesignTokens.Spacing.medium)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.appCard)
+                        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius))
+                    }
+                }
+                .padding(DesignTokens.Spacing.standardPadding)
+            }
+        } else {
+            AppEmptyState.simple(
+                icon: DesignTokens.Icons.info,
+                title: L10n.Search.Diagnostics,
+                description: L10n.Search.noResultsHint
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func diagnosticMetricCard(title: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.appSecondary)
+            Text(value)
+                .font(.headline.weight(.bold))
+                .foregroundStyle(color)
+                .lineLimit(1)
+        }
+        .padding(DesignTokens.Spacing.medium)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.appCard)
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius))
     }
     
     private func runAdvancedSearch() {

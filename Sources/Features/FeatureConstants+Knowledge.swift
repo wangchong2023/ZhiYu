@@ -171,7 +171,9 @@ extension FeatureConstants {
     // MARK: - 摄入网格 (Ingest Grid)
     /// IngestEntryCardsSection 响应式网格列数与尺寸倍数
     enum IngestGrid {
+        static let compactColumns: Int = 3
         static let regularColumns: Int = 5
+        static let macColumns: Int = 6
         static let flexibleMinMultiplier: CGFloat = 3
         static let flexibleMaxMultiplier: CGFloat = 7
     }
@@ -240,5 +242,50 @@ extension FeatureConstants {
         static let dashLength: CGFloat = 4
         static let gapLength: CGFloat = 4
         static let pattern: [CGFloat] = [dashLength, gapLength]
+    }
+
+    // MARK: - 桌面与宽屏工作台 V2 布局常量 (Workspace V2)
+    /// 跨端宽画布工作台（知识库三栏 / 侧栏快捷区 / 搜索与任务双栏 / Mermaid 模板 / 分栏持久化）强类型常量
+    enum WorkspaceV2 {
+        static let sidebarPinnedLimit: Int = 5
+        static let sidebarRecentLimit: Int = 4
+        static let sidebarTopTagsLimit: Int = 6
+        static let knowledgeListMinWidth: CGFloat = 220
+        static let knowledgeListDefaultWidth: CGFloat = 260
+        static let knowledgeListMaxWidth: CGFloat = 380
+        static let splitMinWidth: CGFloat = 260
+        static let splitDefaultWidth: CGFloat = 380
+        static let splitMaxWidth: CGFloat = 640
+        static let lintSplitMinWidth: CGFloat = 380
+        static let lintSplitDefaultWidth: CGFloat = 460
+        static let lintSplitMaxWidth: CGFloat = 680
+        static let lintMetricGridColumns: Int = 2
+        static let tagPagesGridColumns: Int = 2
+        static let chatPromptThreeColumns: Int = 3
+        static let tagCardPreviewTagsLimit: Int = 3
+        static let tagCardSummaryLineLimit: Int = 2
+        static let splitHandleWidth: CGFloat = 8
+        static let statusBarHeight: CGFloat = 28
+        static let statusBarDotSize: CGFloat = 7
+        static let kpiGridColumns: Int = 4
+        static let dragOverlayLineWidth: CGFloat = 2
+        static let notebookSubmitAccessibilityID = "notebook_submit_button"
+
+        enum SplitPersistenceKey {
+            static let knowledge = "zhiyu.split.width.knowledge"
+            static let search = "zhiyu.split.width.search"
+            static let taskCenter = "zhiyu.split.width.taskCenter"
+            static let ingest = "zhiyu.split.width.ingest"
+            static let synthesis = "zhiyu.split.width.synthesis"
+            static let lint = "zhiyu.split.width.lint"
+            static let tagCloud = "zhiyu.split.width.tagCloud"
+            static let pluginCenter = "zhiyu.split.width.pluginCenter"
+        }
+
+        enum MermaidTemplate {
+            static let flowchart = "```mermaid\nflowchart TD\n    A[Start] --> B[Process]\n    B --> C[Result]\n```"
+            static let mindmap = "```mermaid\nmindmap\n  root((Topic))\n    Branch A\n    Branch B\n```"
+            static let sequence = "```mermaid\nsequenceDiagram\n    User->>System: Request\n    System-->>User: Response\n```"
+        }
     }
 }

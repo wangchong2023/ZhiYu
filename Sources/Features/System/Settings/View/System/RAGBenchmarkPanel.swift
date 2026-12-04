@@ -232,6 +232,8 @@ struct RAGRetrievalPanel: View {
             Text(tip)
                 .font(.caption2)
                 .foregroundStyle(.appSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: DesignTokens.Spacing.Sidebar.popoverDefaultWidth, alignment: .leading)
                 .padding(.horizontal, DesignTokens.Spacing.medium)
                 .padding(.vertical, DesignTokens.Spacing.small)
                 .presentationCompactAdaptation(.popover)

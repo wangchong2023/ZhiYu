@@ -22,9 +22,11 @@ struct AppWatchApp: App {
     var body: some Scene {
         WindowGroup {
             TabView {
-                WatchKnowledgeStatsView()
+                // 抬腕 3 秒高频动作优先：一键速记 → 每日闪念 → 语音简报 → 知识统计
                 WatchDictationView()
+                WatchFlashView()
                 WatchBriefingView()
+                WatchKnowledgeStatsView()
             }
             .tabViewStyle(.verticalPage)
         }

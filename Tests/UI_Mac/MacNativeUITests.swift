@@ -160,4 +160,23 @@ final class MacNativeUITests: MacBaseUITestCase {
             }
         }
     }
+
+    // MARK: - 5. 宽屏工作台 V2（全局底栏 + 快捷键 ⌘1~⌘6 / ⌘⇧F / ⌥⌘I）
+
+    /// UI-MAC-05: 校验 macOS 底部 28pt 全局状态栏可见，且 ⌘1~⌘6 / ⌘⇧F 快捷键切换主工作台不崩溃
+    func testWorkspaceV2StatusBarAndShortcutNavigation() {
+        guard waitForMainWindow() else {
+            XCTFail("前置：主界面应出现")
+            return
+        }
+        let statusBar = app.descendants(matching: .any)["MacGlobalStatusBar"]
+        XCTAssertTrue(statusBar.waitForExistence(timeout: 5), "macOS 主窗口底部应渲染 MacGlobalStatusBar")
+
+        for key in ["1", "2", "3", "4", "5", "6"] {
+            app.typeKey(key, modifierFlags: .command)
+            XCTAssertTrue(app.windows.firstMatch.exists, "⌘\(key) 切换工作台后主窗口应保持响应")
+        }
+        app.typeKey("f", modifierFlags: [.command, .shift])
+        XCTAssertTrue(app.windows.firstMatch.exists, "⌘⇧F 聚焦搜索后主窗口应保持响应")
+    }
 }

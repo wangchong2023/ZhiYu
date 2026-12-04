@@ -20,12 +20,15 @@ struct PageDetailView: View {
     let page: KnowledgePage
     @State private var coordinator: PageDetailCoordinator?
     var heroNamespace: Namespace.ID?
+    /// 是否嵌入三栏工作台右侧（嵌入时默认折叠 Inspector 避免五栏挤压，并隐藏重复顶栏头像）
+    let isEmbeddedInSplitPane: Bool
     @Environment(AppStore.self) var store
     @Environment(AIWorkflowStore.self) var aiStore
     @Environment(Router.self) var router
     @Environment(\.interfaceIdiom) private var idiom
     @State private var recommendations: [KnowledgePage] = []
     @State private var copiedUrl: String?
+    @State private var showMacInspector: Bool
 
     @Dependency(\.pasteboard) var pasteboard: any PasteboardProtocol
     @Dependency(\.urlOpener) var urlOpener: any URLOpenerProtocol
@@ -33,9 +36,15 @@ struct PageDetailView: View {
     /// 全局注入的平台设备环境，用于大屏适配判定
     @Dependency(\.appEnvironment) private var appEnv: any AppEnvironmentProtocol
 
-    init(page: KnowledgePage, heroNamespace: Namespace.ID? = nil) {
+    init(
+        page: KnowledgePage,
+        heroNamespace: Namespace.ID? = nil,
+        isEmbeddedInSplitPane: Bool = false
+    ) {
         self.page = page
         self.heroNamespace = heroNamespace
+        self.isEmbeddedInSplitPane = isEmbeddedInSplitPane
+        self._showMacInspector = State(initialValue: !isEmbeddedInSplitPane)
     }
     
     private func pinButton(coordinator: PageDetailCoordinator) -> some View {
@@ -47,7 +56,13 @@ struct PageDetailView: View {
     }
     
     private func backlinksButton(coordinator: PageDetailCoordinator) -> some View {
-        Button(action: { coordinator.showBacklinks.toggle() }) {
+        Button(action: {
+            if idiom == .mac {
+                withAnimation(.appStandard) { showMacInspector.toggle() }
+            } else {
+                coordinator.showBacklinks.toggle()
+            }
+        }) {
             HStack(spacing: DesignTokens.Spacing.tiny) {
                 Image(systemName: DesignTokens.Icons.link)
                 Text("\(coordinator.backlinks.count)")
@@ -152,40 +167,100 @@ struct PageDetailView: View {
     }
     
     var body: some View {
-        if let coordinator = coordinator {
-            mainDetailView(coordinator: coordinator)
-        } else {
-            Color.clear
-                .onAppear {
-                    self.coordinator = PageDetailCoordinator(page: page)
-                }
+        Group {
+            if let coordinator = coordinator {
+                mainDetailView(coordinator: coordinator)
+            } else {
+                Color.clear
+                    .onAppear {
+                        self.coordinator = PageDetailCoordinator(page: page)
+                    }
+            }
+        }
+        .onChange(of: page.id) { _, _ in
+            // 兜底防复用：当父容器未附加 .id(page.id) 而直接替换 page 时，确保重建详情协调器
+            self.recommendations = []
+            self.coordinator = PageDetailCoordinator(page: page)
         }
     }
     
     @ViewBuilder
     private func mainDetailView(coordinator: PageDetailCoordinator) -> some View {
-        let content = ScrollViewReader { _ in
+        let baseContent = ScrollViewReader { _ in
             detailScrollView(coordinator: coordinator)
         }
         .frame(maxWidth: idiom == .mac ? .infinity : DesignSystem.Layout.maxReadWidth, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PageBackgroundView(accentColor: Color.fromModelColorName(coordinator.page.pageType.colorName)))
-        .appSubPageToolbar(title: coordinator.page.title) {
-            HStack(spacing: DesignTokens.Spacing.small) {
-                pinButton(coordinator: coordinator)
-                backlinksButton(coordinator: coordinator)
-                editButton(coordinator: coordinator)
-                aiMenuButton(coordinator: coordinator)
+        .safeAreaInset(edge: .top) {
+            VStack(spacing: .zero) {
+                if isEmbeddedInSplitPane {
+                    embeddedActionBar(coordinator: coordinator)
+                    Divider()
+                }
+                safeAreaHeader(coordinator: coordinator)
             }
         }
-        .safeAreaInset(edge: .top) {
-            safeAreaHeader(coordinator: coordinator)
+
+        let content: AnyView = if isEmbeddedInSplitPane {
+            AnyView(baseContent)
+        } else {
+            AnyView(
+                baseContent.appSubPageToolbar(title: coordinator.page.title) {
+                    HStack(spacing: DesignTokens.Spacing.small) {
+                        pinButton(coordinator: coordinator)
+                        backlinksButton(coordinator: coordinator)
+                        editButton(coordinator: coordinator)
+                        aiMenuButton(coordinator: coordinator)
+                    }
+                }
+            )
         }
 
         applyLifecycle(
             applySheetsAndModifiers(content, coordinator: coordinator),
             coordinator: coordinator
         )
+        .inspector(isPresented: Binding(
+            get: { idiom == .mac && showMacInspector },
+            set: { showMacInspector = $0 }
+        )) {
+            ScrollView {
+                PageDetailMetadataSection(
+                    page: coordinator.page,
+                    backlinks: coordinator.backlinks,
+                    recommendations: recommendations
+                )
+                .padding(DesignTokens.Spacing.standardPadding)
+            }
+            .inspectorColumnWidth(
+                min: DesignTokens.Metrics.macSidebarWidth,
+                ideal: DesignTokens.Metrics.snapshotSidebarWidth,
+                max: DesignTokens.Spacing.Sidebar.popoverDefaultWidth
+            )
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .toggleInspector)) { _ in
+            if idiom == .mac {
+                withAnimation(.appStandard) { showMacInspector.toggle() }
+            }
+        }
+    }
+
+    private func embeddedActionBar(coordinator: PageDetailCoordinator) -> some View {
+        HStack(spacing: DesignTokens.Spacing.medium) {
+            Text(coordinator.page.title)
+                .font(.headline)
+                .foregroundStyle(.appText)
+                .lineLimit(1)
+            Spacer()
+            pinButton(coordinator: coordinator)
+            backlinksButton(coordinator: coordinator)
+            editButton(coordinator: coordinator)
+            aiMenuButton(coordinator: coordinator)
+        }
+        .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+        .padding(.vertical, DesignTokens.Spacing.small)
+        .background(Color.appBackground.opacity(DesignTokens.Opacity.prominent))
     }
 
     private func detailScrollView(coordinator: PageDetailCoordinator) -> some View {
@@ -215,9 +290,10 @@ struct PageDetailView: View {
 
                         potentialLinksSection(coordinator: coordinator)
 
-                        Divider().background(Color.appBorder)
-                        
-                        PageDetailMetadataSection(page: coordinator.page, backlinks: coordinator.backlinks, recommendations: recommendations)
+                        if idiom != .mac {
+                            Divider().background(Color.appBorder)
+                            PageDetailMetadataSection(page: coordinator.page, backlinks: coordinator.backlinks, recommendations: recommendations)
+                        }
                     }
                     .padding(.horizontal)
                 }
@@ -269,13 +345,12 @@ struct PageDetailView: View {
             } message: {
                 Text(L10n.Knowledge.Page.deleteMessage)
             }
-            .sheet(isPresented: Binding(get: { coordinator.showBacklinks }, set: { coordinator.showBacklinks = $0 })) {
+            .appAdaptiveSheet(isPresented: Binding(get: { coordinator.showBacklinks }, set: { coordinator.showBacklinks = $0 }), preset: .standard) {
                 BacklinksView(page: coordinator.page)
-                    .appDesktopSheetSize(.standard)
             }
-            .sheet(isPresented: Binding(get: { coordinator.showIconPicker }, set: { coordinator.showIconPicker = $0 })) {
-                NavigationStack {
-                    IconPickerView(selectedIcon: Binding(
+            .appAdaptiveSheet(isPresented: Binding(get: { coordinator.showIconPicker }, set: { coordinator.showIconPicker = $0 }), preset: .standard) {
+                IconPickerView(
+                    selectedIcon: Binding(
                         get: { coordinator.page.customIcon },
                         set: { newIcon in
                             var updated = coordinator.page
@@ -283,13 +358,12 @@ struct PageDetailView: View {
                             Task { await store.updatePage(updated, forceDeepScan: false) }
                             coordinator.page = updated
                         }
-                    ))
-                }
-                .appDesktopSheetSize(.standard)
+                    ),
+                    isPresentedAsSheet: true
+                )
             }
-            .sheet(isPresented: Binding(get: { coordinator.showSnapshotHistory }, set: { coordinator.showSnapshotHistory = $0 })) {
+            .appAdaptiveSheet(isPresented: Binding(get: { coordinator.showSnapshotHistory }, set: { coordinator.showSnapshotHistory = $0 }), preset: .large) {
                 PageHistoryView(page: coordinator.page)
-                    .appDesktopSheetSize(.large)
             }
     }
 
