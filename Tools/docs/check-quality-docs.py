@@ -70,9 +70,10 @@ ROOT_DIRTY_PY_SCRIPTS = [
     "add_l10n_rag.py"
 ]
 
-# 链接提取正则
+# 链接提取正则与行内代码剥离正则
 LINK_REGEX = re.compile(r'!?\[.*?\]\((.*?)\)')
 REF_LINK_REGEX = re.compile(r'^\[.*?\]:\s*([^\s#]+)')
+INLINE_CODE_REGEX = re.compile(r'`[^`]+`')
 
 # 顶层校验限制常量，消除魔鬼数字
 MAX_HEADER_LIMIT = 15
@@ -156,20 +157,30 @@ def parse_markdown_links(file_path):
     """
     links = []
     cleanup_issues = []
-    
+    in_fenced_code_block = False
+
     with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
         for idx, line in enumerate(f, 1):
+            stripped = line.strip()
+            if stripped.startswith("```") or stripped.startswith("~~~"):
+                in_fenced_code_block = not in_fenced_code_block
+                continue
+
             for keyword in CLEANUP_KEYWORDS:
                 if keyword in line:
                     cleanup_issues.append((idx, keyword))
 
-            for match in LINK_REGEX.findall(line):
+            if in_fenced_code_block:
+                continue
+
+            line_without_inline_code = INLINE_CODE_REGEX.sub("", line)
+            for match in LINK_REGEX.findall(line_without_inline_code):
                 links.append((idx, match))
-                
-            ref_match = REF_LINK_REGEX.match(line.strip())
+
+            ref_match = REF_LINK_REGEX.match(stripped)
             if ref_match:
                 links.append((idx, ref_match.group(1)))
-                
+
     return links, cleanup_issues
 
 def find_all_markdown_files(workspace):
