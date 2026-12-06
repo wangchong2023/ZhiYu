@@ -43,6 +43,9 @@ final class CollaborationService: NSObject, ObservableObject {
     @Published var isSimulator: Bool = false
     @Published var connectionError: String?
     @Published var isConnecting: Bool = false
+    @Published var lanHost: String?
+    @Published var lanPort: UInt16?
+    @Published var activeInvitePayload: CollaborationInvitePayload?
 
     /// 注入的协作提供商实现
     @Dependency(\.collaborationProvider) private var provider: any CollaborationProviderProtocol
@@ -122,6 +125,27 @@ final class CollaborationService: NSObject, ObservableObject {
         isJoined = true
         // host 启动后自身已"连接"到房间，不需要等待 peer 连入
         isConnecting = false
+        rotateInviteCredentials(keepSessionKey: false)
+    }
+
+    /// 轮换配对码并立即下发底层传输层吊销旧码（已连接成员不受影响，新成员必须使用新配对码）
+    func rotateInviteCredentials(keepSessionKey: Bool = true) {
+        guard isHosting else { return }
+        let currentKey = keepSessionKey ? activeInvitePayload?.sessionKeyMaterial : nil
+        let payload = CollaborationInvitePayload(
+            roomName: roomName.isEmpty ? L10n.Collaboration.defaultRoom : roomName,
+            hostName: userName,
+            transport: .lanQRCode,
+            hostIP: lanHost,
+            port: lanPort,
+            sessionKeyMaterial: currentKey
+        )
+        activeInvitePayload = payload
+        provider.updateInviteSecurity(
+            code: payload.inviteCode,
+            keyMaterial: payload.sessionKeyMaterial,
+            expiresAt: payload.expiresAt
+        )
     }
 
     /// 启动Browsing
@@ -144,6 +168,38 @@ final class CollaborationService: NSObject, ObservableObject {
         provider.joinRoom(room)
     }
 
+    /// 通过跨系统邀请链接（zhiyu://collab/join?...）直接发起局域网加密 WebSocket 连接
+    @discardableResult
+    func joinByInviteURI(_ uri: String) -> Bool {
+        let trimmed = uri.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let payload = CollaborationInvitePayload.parse(uri: trimmed),
+              let hostIP = payload.hostIP,
+              let port = payload.port,
+              !payload.sessionKeyMaterial.isEmpty else {
+            connectionError = L10n.Collaboration.qr.invalidInviteLink
+            return false
+        }
+        guard !payload.isExpired() else {
+            connectionError = L10n.Collaboration.qr.inviteExpired
+            return false
+        }
+        sessionGeneration &+= SyncConstants.generationStep
+        pendingRemoteSyncTask?.cancel()
+        pendingRemoteSyncTask = nil
+        roomName = payload.roomName
+        role = .editor
+        connectionError = nil
+        isConnecting = true
+        provider.connectToLAN(
+            host: hostIP,
+            port: port,
+            userName: userName,
+            inviteCode: payload.inviteCode,
+            keyMaterial: payload.sessionKeyMaterial
+        )
+        return true
+    }
+
     /// 停止
     func stop() {
         sessionGeneration &+= SyncConstants.generationStep
@@ -153,6 +209,9 @@ final class CollaborationService: NSObject, ObservableObject {
         isHosting = false
         isJoined = false
         isConnecting = false
+        lanHost = nil
+        lanPort = nil
+        activeInvitePayload = nil
         connectedPeers.removeAll()
         discoveredRooms.removeAll()
         recentEdits.removeAll()
@@ -248,6 +307,30 @@ extension CollaborationService: CollaborationProviderDelegate {
     func providerDidEncounterError(_ error: String) {
         self.connectionError = error
         self.isConnecting = false
+    }
+
+    /// 更新跨系统局域网 WebSocket 接入点
+    func providerDidUpdateLANEndpoint(host: String?, port: UInt16?) {
+        self.lanHost = host
+        self.lanPort = port
+        if isHosting, let current = activeInvitePayload {
+            let updated = CollaborationInvitePayload(
+                roomName: current.roomName,
+                hostName: current.hostName,
+                inviteCode: current.inviteCode,
+                transport: current.transport,
+                hostIP: host,
+                port: port,
+                sessionKeyMaterial: current.sessionKeyMaterial,
+                expiresAt: current.expiresAt
+            )
+            activeInvitePayload = updated
+        }
+    }
+
+    /// 连续鉴权失败触发熔断：立即轮换新配对码并吊销旧码
+    func providerDidRequestInviteRotation() {
+        rotateInviteCredentials(keepSessionKey: true)
     }
 }
 

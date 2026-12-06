@@ -92,3 +92,25 @@
 
 ---
 *本文档状态标注基于 2026-09-25 全量代码扫描，随版本迭代持续更新。*
+
+## 宽屏与桌面工作台 V2 特性清单（macOS + iPadOS + iOS）
+
+| 功能项 | 适用端 | 实现状态 | 核心代码路径 |
+| :--- | :--- | :---: | :--- |
+| `isWideCanvas` 跨端宽画布响应式分发 | macOS / iPadOS / iOS | ✅ 已完成 | `Sources/Shared/Platforms/Adaptor/PlatformTraits.swift` |
+| 知识库真三栏 Master-Detail + 聚焦模式 + `↑↓` 导航 | macOS / iPadOS 横屏 | ✅ 已完成 | `Sources/Features/Insight/Dashboard/View/KnowledgePageListView.swift` |
+| 左侧栏快捷访问（置顶 / 最近访问 / 高频标签） | macOS / iPadOS | ✅ 已完成 | `Sources/Shared/UIComponents/Navigation/AdaptiveSidebarView.swift` |
+| 混合搜索双栏即时预览 + 内联 RAG 召回诊断 | macOS / iPadOS 横屏 | ✅ 已完成 | `Sources/Features/Knowledge/Search/View/SearchView.swift` |
+| 任务中心 4-KPI 紧凑条 + 双栏管线时间轴与日志台 | macOS / iPadOS 横屏 | ✅ 已完成 | `Sources/Features/AI/TaskCenter/View/TaskCenterView.swift` |
+| 桌面底部 28pt 全局状态栏 | macOS 专属 | ✅ 已完成 | `Sources/Platforms/macOS/Scenes/MacGlobalStatusBar.swift` |
+| 全链路 Mermaid 渲染 + 来源编辑实时预览与模板插入 | macOS / iPadOS / iOS | ✅ 已完成 | `Sources/Features/Knowledge/Ingest/View/Components/FormattedMarkdownText.swift`, `Sources/Features/Knowledge/Ingest/View/IngestView.swift` |
+| 可拖拽分栏持久化 + Finder/文件拖拽入库 + 快捷键（`⌘1~6`/`⌘⇧F`/`⌥⌘I`） | macOS / iPadOS | ✅ 已完成 | `Sources/Shared/UIComponents/Layout/AdaptiveSplitPane.swift`, `Sources/Platforms/macOS/Scenes/MacMenuCommands.swift` |
+| 知识库单侧栏合并（默认折叠二级侧栏释放 220pt 画布） | macOS | ✅ 已完成 | `Sources/App/Scenes/ContentView.swift`, `Sources/Shared/UIComponents/Navigation/AdaptiveSidebarView.swift` |
+| 知识仪表盘 Bento 2 列网格 | macOS / iPadOS 横屏 | ✅ 已完成 | `Sources/Features/Insight/Dashboard/View/KnowledgeDashboardView.swift` |
+| 健康检查 / 标签管理 / 插件中心双栏工作台 | macOS / iPadOS 横屏 | ✅ 已完成 | `Sources/Features/Insight/Lint/View/LintView.swift`, `Sources/Features/Insight/Dashboard/View/TagCloudView.swift`, `Sources/Features/System/Settings/View/Plugins/PluginCenterView.swift` |
+| AI 对话 `isWideCanvas` 检查器 + `⌥⌘I` 联动 | macOS / iPadOS 横屏 | ✅ 已完成 | `Sources/Features/AI/Chat/View/ChatView.swift` |
+| 协作共享居中/双栏 + RAG 评估同屏对照 + 日志阅读行宽 | macOS / iPadOS 横屏 | ✅ 已完成 | `Sources/Features/System/Collaboration/View/CollaborationView.swift`, `Sources/Features/System/Settings/View/System/RAGEvaluationView.swift`, `Sources/Features/Insight/Log/View/LogView.swift` |
+| macOS 分栏指针反馈与列表悬停高亮 + AI 对话轮次索引抽屉 | macOS / iPadOS | ✅ 已完成 | `Sources/Shared/UIComponents/Lists/PageRowView.swift`, `Sources/Features/AI/Chat/View/ChatView.swift` |
+| iPhone 知识库直达胶囊、新建 FAB 与来源 3×2 紧凑入口 | iOS / iPadOS | ✅ 已完成 | `Sources/Features/Insight/Dashboard/View/KnowledgePageListView.swift`, `Sources/Features/Knowledge/Ingest/View/Components/IngestEntryCardsSection.swift` |
+| 知识列表右键快捷菜单（置顶 / 复制双链 / 删除） | macOS / iPadOS / iOS | ✅ 已完成 | `Sources/Features/Insight/Dashboard/View/KnowledgePageListView.swift` |
+| watchOS 抬腕速记首屏优先级、闪念轮播接入与语音简报 bottomBar | watchOS | ✅ 已完成 | `Sources/Platforms/watchOS/Resources/ZhiYuWatchApp.swift`, `Sources/Platforms/watchOS/Views/WatchDictationView.swift`, `Sources/Platforms/watchOS/Views/WatchBriefingView.swift` |

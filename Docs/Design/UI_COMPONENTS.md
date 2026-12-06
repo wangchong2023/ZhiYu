@@ -47,6 +47,18 @@ macOS 原生 App (ZhiYuMac) 在 `Sources/Platforms/macOS/Scenes/` 提供平台�
 - 环境注入统一收敛于 `SceneEnvironmentInjection` ViewModifier，iOS/macOS 共用，避免平台层重复。
 - macOS 不再使用全屏 sheet 弹窗（`ContentView` 中以 `#if !os(macOS)` 关闭），设置走原生 `Settings` 场景、资料/订阅/插件走辅助 `Window` 场景。
 
+### 3.6 跨平台弹窗（Sheet / Popover）统一规范
+
+所有业务弹窗必须通过 `appAdaptiveSheet(isPresented:preset:)` / `appAdaptiveSheet(item:preset:)` 弹出，内部使用语义化的 `AppSheetContainer(title:mode:)`，禁止裸写无关闭按钮的弹窗或在视图内部重复叠加背景：
+
+| 模式 (`AppSheetMode`) | 适用场景 | macOS 布局与快捷键 | iOS/iPadOS 自动映射 |
+| :--- | :--- | :--- | :--- |
+| `.form(...)` | 表单创建、配置提交、导入保存 | 顶栏标题 + `Divider` + 内容区 + `Divider` + 底栏右对齐 `[取消(Esc)] [主操作(Return, .borderedProminent)]`，禁止重复放右上角 `×` 与 `AppFilledActionButton` | `NavigationStack` 左「取消」+ 右「主操作」 |
+| `.inspector(...)` | 只读预览、反向链接、版本历史、性能诊断、洞察指南 | 同上三段式骨架，顶栏右侧仅放辅助动作（如刷新/复制/导出），底栏右对齐单按钮 `[完成(Esc)]`（统一 `L10n.Common.done`） | `NavigationStack` 右「完成」+ 辅助动作 |
+
+- **单层主题背景**：macOS Sheet 统一由外层 `DesktopSheetSizeModifier` 的 `.presentationBackground { theme.pageBackground() }` 单层渲染，内部视图严禁再叠 `PageBackgroundView` 或私自覆盖 `.ultraThinMaterial`。
+- **iOS 修饰符隔离**：macOS Sheet 禁止使用 `.presentationDetents` / `.presentationDragIndicator` 等 iOS 半屏抽屉修饰符。
+
 ---
 
 为实现卓越工程，确保所有的需求（SRS）、架构设计（Architecture）、源代码（Code）和测试用例（Tests）均能精准对齐。
@@ -106,3 +118,21 @@ macOS 原生 App (ZhiYuMac) 在 `Sources/Platforms/macOS/Scenes/` 提供平台�
 
 - **强类型向 L10n 收口**：严禁直接调用底层的 `Localized.tr()` 隐式动态加载（以防拼写错误在编译期无法被捕获）。必须通过 `L10n.<Domain>.<Key>` 强类型访问。
 - **严禁硬编码中文字面量**：任何直接写在 UI View 中的中文字串都会被 `check-code-localization.py` 静态审查拦截并导致构建中断。
+
+## 宽屏与桌面工作台 V2 组件规范（macOS + iPadOS）
+
+### 1. `AdaptiveSplitPane`（[AdaptiveSplitPane.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Sources/Shared/UIComponents/Layout/AdaptiveSplitPane.swift)）
+- **职责**：跨端宽画布双栏容器，统一承载知识库三栏、搜索双栏、任务中心双栏、来源双栏与合成双栏。
+- **平台差异**：macOS 支持 8pt 拖拽热区自由调宽，并通过 `SplitPaneWidthStore` 按 `FeatureConstants.WorkspaceV2.SplitPersistenceKey` 持久化且强制钳制于 `[minWidth, maxWidth]`；iPadOS 横屏宽窗降级为触控友好的固定比例 `HStack + Divider`。
+
+### 2. `MacGlobalStatusBar`（[MacGlobalStatusBar.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Sources/Platforms/macOS/Scenes/MacGlobalStatusBar.swift)）
+- **职责**：macOS 专属 28pt 极简底部状态栏（iOS / iPadOS 不渲染，避让 Home Indicator），展示当前知识库、页面总数、总字数、后台任务运行态脉冲及快捷搜索入口。
+
+### 3. 全链路 Mermaid 渲染与实时分屏编辑
+- [FormattedMarkdownText.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Sources/Features/Knowledge/Ingest/View/Components/FormattedMarkdownText.swift) 内置 `MermaidSegmentParser`，将 ` ```mermaid ` 围栏块委托给 [MermaidWebView.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Sources/Shared/UIComponents/Editors/MermaidWebView.swift) 渲染，未闭合围栏优雅降级为纯文本。
+- [IngestView.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Sources/Features/Knowledge/Ingest/View/IngestView.swift) 手动编辑表单在 `isWideCanvas` 下支持「编辑 | 预览 | 分屏」+ 常用 Mermaid 模板插入，iPhone / iPad 竖屏自动切换「编辑 | 预览」。
+
+### 4. 四端易用性与指针微交互（V4 抛光）
+- **`AdaptiveSplitPane` 拖拽光标与高亮**：macOS 分隔条悬停切换 `NSCursor.resizeLeftRight`（[PlatformModifiers.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Sources/Shared/UIComponents/Modifiers/PlatformModifiers.swift) `appHorizontalResizeCursor`）并高亮提示可拖拽区域。
+- **`PageRowView` 悬停高亮**：通过 `onHoverIfAvailable` 为桌面与 iPadOS 触控板提供柔和边框与背景提亮反馈。
+- **watchOS 10+ 沉浸渐变**：`WatchDictationView`、`WatchFlashView` 与 `WatchBriefingView` 统一采用 `.containerBackground(..., for: .tabView)` 渐变背景与 `.bottomBar` 悬浮播放控制。

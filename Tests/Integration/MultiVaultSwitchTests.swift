@@ -57,13 +57,19 @@ final class MultiVaultSwitchTests: XCTestCase {
         ServiceContainer.shared.reset()
         resetPersistentTestState()
         setupFullMockEnvironment()
-        
+        await MainActor.run {
+            VaultService.shared.selectedVaultID = nil
+        }
+
         cancellables.removeAll()
     }
     
     override func tearDown() async throws {
         // 核心步骤 4：物理注销 dbWriter 并清空临时沙盒目录下的物理残留文件，释放物理锁
         DatabaseManager.shared.dbWriter = nil
+        await MainActor.run {
+            VaultService.shared.selectedVaultID = nil
+        }
         if FileManager.default.fileExists(atPath: tempDirectory.path) {
             try? FileManager.default.removeItem(at: tempDirectory)
         }

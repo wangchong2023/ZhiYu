@@ -260,19 +260,17 @@ final class IngestCoordinator {
         self.manualFormTitle = L10n.Ingest.manualEntry
         self.newTitle = record.title
 
-        if let raw = record.rawText {
-            let lines = raw.components(separatedBy: .newlines)
-            if let firstLine = lines.first, firstLine.hasPrefix(">") {
-                self.newContent = lines.dropFirst(AppConstants.Keys.ImportLimits.manualFormHeaderSkipLines).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-            } else {
-                self.newContent = raw
+        let linkedPage: KnowledgePage? = {
+            if let pageID = record.pageID, let uuid = UUID(uuidString: pageID),
+               let matched = store.pages.first(where: { $0.id == uuid }) {
+                return matched
             }
-        } else {
-            self.newContent = ""
-        }
+            return store.pages.first(where: { $0.title == record.title })
+        }()
 
-        if let pageID = record.pageID, let uuid = UUID(uuidString: pageID),
-           let page = store.pages.first(where: { $0.id == uuid }) {
+        self.newContent = resolveManualEditContent(for: record, linkedPage: linkedPage)
+
+        if let page = linkedPage {
             self.newType = page.pageType
             self.newCustomIcon = page.customIcon
         } else {
@@ -281,6 +279,36 @@ final class IngestCoordinator {
         }
 
         self.showManualForm = true
+    }
+
+    /// 依次从 rawText、本地磁盘文件、关联 KnowledgePage 正文回退解析手工记录的可编辑内容
+    private func resolveManualEditContent(for record: ImportRecord, linkedPage: KnowledgePage?) -> String {
+        if let raw = record.rawText, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let lines = raw.components(separatedBy: .newlines)
+            if let firstLine = lines.first,
+               firstLine.hasPrefix(">"),
+               lines.count > AppConstants.Keys.ImportLimits.manualFormHeaderSkipLines {
+                let stripped = lines
+                    .dropFirst(AppConstants.Keys.ImportLimits.manualFormHeaderSkipLines)
+                    .joined(separator: "\n")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !stripped.isEmpty { return stripped }
+            }
+            return raw
+        }
+
+        if let path = record.filePath,
+           let diskText = try? String(contentsOfFile: path, encoding: .utf8),
+           !diskText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return diskText
+        }
+
+        if let pageContent = linkedPage?.content,
+           !pageContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return pageContent
+        }
+
+        return ""
     }
 
     /// 标记导入记录为完成状态并关联页面 ID，消除多处重复的 updateStatus + updatePageID 调用

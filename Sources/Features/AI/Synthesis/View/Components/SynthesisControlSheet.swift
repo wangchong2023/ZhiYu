@@ -20,7 +20,16 @@ struct SynthesisControlSheet: View {
     @State private var options = SynthesisControlOptions()
 
     var body: some View {
-        AppSheetContainer(title: L10n.AI.Synthesis.Control.title) {
+        AppSheetContainer(
+            title: L10n.AI.Synthesis.Control.title,
+            mode: .form(
+                primaryTitle: L10n.AI.Synthesis.Control.startSynthesis,
+                onPrimary: {
+                    onConfirm(options)
+                    dismiss()
+                }
+            )
+        ) {
             Form {
                 Section(header: Text(L10n.AI.Synthesis.Control.describeSynthesisType(type.title))) {
                     TextField(type.customPromptPlaceholder, text: $options.customPrompt, axis: .vertical)
@@ -55,24 +64,6 @@ struct SynthesisControlSheet: View {
             .tint(Color.appAccent)
             .appGroupedFormStyle()
             .scrollContentBackground(.hidden)
-        } headerActions: {
-            PanelCloseButton()
-                .accessibilityLabel(L10n.Common.close)
-                .keyboardShortcut(.cancelAction)
-        } footer: {
-            HStack(spacing: DesignTokens.Spacing.small) {
-                Spacer()
-                Button(L10n.Common.cancel) {
-                    dismiss()
-                }
-                Button(L10n.AI.Synthesis.Control.startSynthesis) {
-                    onConfirm(options)
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-            }
-            .padding(DesignTokens.Spacing.standardPadding)
         }
     }
 

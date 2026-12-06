@@ -33,12 +33,22 @@ struct MacMenuCommands: Commands {
             .keyboardShortcut("p", modifiers: .command)
         }
 
-        // 查看：切换侧边栏 (⌃⌘S) 与主工作区快捷切换 (⌘1–⌘5)
+        // 查看：切换侧边栏 (⌃⌘S)、切换检查器 (⌥⌘I)、全局搜索 (⌘⇧F) 与主工作区快捷切换 (⌘1–⌘6)
         CommandGroup(after: .toolbar) {
             Button(L10n.Common.Sidebar.toggle) {
                 NotificationCenter.default.post(name: .toggleSidebar, object: nil)
             }
             .keyboardShortcut("s", modifiers: [.command, .control])
+
+            Button(L10n.Common.Workspace.toggleInspector) {
+                NotificationCenter.default.post(name: .toggleInspector, object: nil)
+            }
+            .keyboardShortcut("i", modifiers: [.command, .option])
+
+            Button(L10n.Common.Workspace.quickSearch) { @MainActor in
+                router.navigateToTool(.search)
+            }
+            .keyboardShortcut("f", modifiers: [.command, .shift])
 
             Divider()
 
@@ -66,6 +76,11 @@ struct MacMenuCommands: Commands {
                 router.selectedTab = .graph
             }
             .keyboardShortcut("5", modifiers: .command)
+
+            Button(L10n.AI.Task.centerTitle) { @MainActor in
+                router.navigateToTool(.taskCenter)
+            }
+            .keyboardShortcut("6", modifiers: .command)
         }
 
         // 窗口：打开笔记本中心（匹配 MacSceneBuilder.windows() 的 notebook-hub 场景）

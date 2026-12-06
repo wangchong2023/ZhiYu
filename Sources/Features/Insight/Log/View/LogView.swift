@@ -26,6 +26,7 @@ struct LogView: View {
 struct LogViewContent: View {
     @Environment(AppStore.self) var store
     @Environment(ThemeManager.self) var themeManager
+    @Environment(\.isWideCanvas) private var isWideCanvas
     @State private var expandedEntryIDs: Set<UUID> = []
     @State private var showConfirmation = false
 
@@ -44,6 +45,8 @@ struct LogViewContent: View {
             }
         }
         .adaptiveListStyle()
+        .frame(maxWidth: isWideCanvas ? DesignTokens.Metrics.macReadableContentWidth : .infinity)
+        .frame(maxWidth: .infinity, alignment: .center)
         .scrollContentBackground(.hidden)
         .background(themeManager.pageBackground())
         .navigationTitle(L10n.Settings.operationLog)

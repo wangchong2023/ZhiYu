@@ -21,13 +21,12 @@ struct PolicySheetModifier: ViewModifier {
     let content: String
 
     func body(content: Content) -> some View {
-        content.sheet(isPresented: isPresented) {
+        content.appAdaptiveSheet(isPresented: isPresented, preset: .standard) {
             PolicySheetContent(
                 title: title,
                 content: self.content,
                 isPresented: isPresented
             )
-            .appDesktopSheetSize(.standard)
         }
     }
 }

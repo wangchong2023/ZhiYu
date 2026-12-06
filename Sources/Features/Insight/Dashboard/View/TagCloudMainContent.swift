@@ -28,7 +28,9 @@ extension TagCloudViewContent {
             }
 
             // 2. 悬浮毛玻璃控制舱 (Unified Toolbar Cabinet)
-            unifiedToolbar(isExp: isExp)
+            if !isWideCanvas {
+                unifiedToolbar(isExp: isExp)
+            }
 
             // 3. 标签云展示区（带标准边框的卡片）
             if coordinator.tags.isEmpty {
@@ -37,8 +39,10 @@ extension TagCloudViewContent {
                 tagCloudSection
             }
 
-            // 4. 关联页面列表区
-            relatedPagesSection
+            // 4. 关联页面列表区（宽画布双栏模式下已由右栏承载，不再在左栏重复展示）
+            if !isWideCanvas {
+                relatedPagesSection
+            }
 
             // 添加弹性间距，确保内容不满一屏时背景色依然能覆盖全屏
             Spacer(minLength: 0)
@@ -51,7 +55,7 @@ extension TagCloudViewContent {
         InsightSearchBar(
             placeholder: L10n.Search.filterTags,
             text: $coordinator.searchText,
-            horizontalPadding: DesignTokens.Spacing.huge,
+            horizontalPadding: isWideCanvas ? DesignTokens.Spacing.standardPadding : DesignTokens.Spacing.huge,
             bottomPadding: DesignTokens.Spacing.tiny
         )
         .padding(.top, DesignTokens.Spacing.medium)
@@ -129,17 +133,21 @@ extension TagCloudViewContent {
 
     private var tagCloudSection: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
-            HStack {
+            HStack(spacing: DesignTokens.Spacing.small) {
                 AppSectionHeader(
                     title: L10n.Tag.allTags,
                     icon: DesignTokens.Icons.tag,
                     iconColor: .appAccent
                 )
-                Spacer()
                 Text(L10n.Tag.tagCount(coordinator.filteredTags.count))
-                    .font(.caption2).foregroundStyle(.appSecondary)
+                    .font(.caption2)
+                    .foregroundStyle(.appSecondary)
+                Spacer()
+                if isWideCanvas {
+                    wideHeaderActionButtons
+                }
             }
-            .padding(.horizontal, DesignTokens.Spacing.tiny) // 4
+            .padding(.horizontal, DesignTokens.Spacing.tiny)
 
             VStack(spacing: 0) {
                 tagScrollView
@@ -151,8 +159,40 @@ extension TagCloudViewContent {
                 }
             }
         }
-        .padding(.horizontal, DesignTokens.Spacing.huge)
-        .padding(.bottom, DesignSystem.Layout.columnSpacing)
+        .padding(.horizontal, isWideCanvas ? DesignTokens.Spacing.standardPadding : DesignTokens.Spacing.huge)
+        .padding(.top, isWideCanvas ? DesignTokens.Spacing.medium : 0)
+        .padding(.bottom, isWideCanvas ? DesignTokens.Spacing.standardPadding : DesignSystem.Layout.columnSpacing)
+    }
+
+    /// 宽画布左栏紧凑头部操作组：与“全部标签”同行右对齐，消除单独一行悬空留白
+    private var wideHeaderActionButtons: some View {
+        HStack(spacing: DesignTokens.Spacing.small) {
+            if !coordinator.isEditMode {
+                toolbarCapsuleButton(
+                    icon: DesignTokens.Icons.plus,
+                    title: L10n.Tag.Management.addNew,
+                    foregroundColor: Color.theme.white,
+                    backgroundColor: Color.appAccent,
+                    borderColor: Color.appAccent,
+                    action: { coordinator.showAddTagDialog = true }
+                )
+            }
+            toolbarCapsuleButton(
+                icon: coordinator.isEditMode ? DesignTokens.Icons.check : DesignTokens.Icons.listBulletIndent,
+                title: coordinator.isEditMode ? L10n.Common.ok : L10n.Tag.Management.manageTitle,
+                foregroundColor: coordinator.isEditMode ? Color.theme.green : .appText,
+                backgroundColor: coordinator.isEditMode
+                    ? Color.theme.green.opacity(DesignTokens.Opacity.glass)
+                    : Color.appCard.opacity(DesignTokens.Opacity.prominent),
+                borderColor: coordinator.isEditMode
+                    ? Color.theme.green.opacity(DesignTokens.Opacity.soft)
+                    : Color.appBorder.opacity(DesignTokens.Opacity.soft),
+                action: {
+                    coordinator.isEditMode.toggle()
+                    if !coordinator.isEditMode { coordinator.selectedTagsForBulk.removeAll() }
+                }
+            )
+        }
     }
 
     // MARK: - 关联页面列表区

@@ -26,6 +26,9 @@ public enum SidebarSelection: Hashable {
     
     /// 按特定 PageType 类型过滤后的知识列表 (如：仅查看实体或概念)
     case filteredIndex(PageType)
+
+    /// 按特定标签过滤并跳转到标签管理视图
+    case tag(String)
     
     /// 将当前的侧边栏选中项转换为具体的物理路由目标
     /// 这一映射过程解耦了侧边栏的 UI 交互状态与底层的视图分发逻辑。
@@ -35,6 +38,7 @@ public enum SidebarSelection: Hashable {
         case .page(let id): return .pageDetail(id: id)
         case .tool(let tool): return tool.route
         case .filteredIndex(let type): return .pageList(filterType: type)
+        case .tag: return .tagCloud
         }
     }
 }

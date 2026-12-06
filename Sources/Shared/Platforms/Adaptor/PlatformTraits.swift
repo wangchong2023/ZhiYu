@@ -124,4 +124,21 @@ extension EnvironmentValues {
         get { self[SupportsFullScreenImmersiveKey.self] }
         set { self[SupportsFullScreenImmersiveKey.self] = newValue }
     }
+
+    /// 当前画布是否为宽屏工作台（macOS / Mac Catalyst 恒为 true；iPadOS 非 compact 宽窗为 true；iPhone / watchOS 为 false）
+    public var isWideCanvas: Bool {
+        isWideCanvasLayout(idiom: interfaceIdiom, isCompactWidth: !prefersTabNavigation)
+    }
+}
+
+/// 纯函数判定当前设备与窗口宽度是否启用宽屏工作台（支持单元测试直接验证四形态断点）
+public func isWideCanvasLayout(idiom: InterfaceIdiom, isCompactWidth: Bool = false) -> Bool {
+    switch idiom {
+    case .mac, .macCatalyst:
+        return true
+    case .iPad:
+        return !isCompactWidth
+    case .iPhone, .watch:
+        return false
+    }
 }

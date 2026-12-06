@@ -16,6 +16,7 @@ import UFPDesignSystem
 @MainActor
 struct SubscriptionPlanCard: View {
     let selectedCycle: BillingCycle
+    var pricing: SubscriptionPricingDisplay = .fallback
     let onCycleChange: (BillingCycle) -> Void
 
     /// Pro 套餐统一的紫蓝渐变，消除多处 LinearGradient 重复
@@ -35,13 +36,13 @@ struct SubscriptionPlanCard: View {
             cycleButton(
                 cycle: .monthly,
                 title: L10n.Auth.monthly,
-                price: L10n.Auth.priceMonthlyPro,
+                price: pricing.monthlyPriceText,
                 badge: nil
             )
             cycleButton(
                 cycle: .yearly,
                 title: L10n.Auth.yearly,
-                price: L10n.Auth.priceYearlyPro,
+                price: pricing.yearlyPriceText,
                 badge: L10n.Auth.save20Percent
             )
         }
@@ -144,7 +145,7 @@ struct SubscriptionPlanCard: View {
                         .background(LinearGradient(colors: [Color.theme.purple, Color.theme.blue], startPoint: .leading, endPoint: .trailing))
                         .clipShape(Capsule())
                 }
-                let proPriceStr: String = selectedCycle == .monthly ? L10n.Auth.priceMonthlyPro : L10n.Auth.priceMonthlyProEquivalent
+                let proPriceStr: String = selectedCycle == .monthly ? pricing.monthlyPriceText : pricing.yearlyMonthlyEquivalentText
 
                 Text(proPriceStr)
                     .font(.title3.bold())

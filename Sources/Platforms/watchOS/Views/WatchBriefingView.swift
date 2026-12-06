@@ -25,63 +25,54 @@ struct WatchBriefingView: View {
     @State private var delegate = SpeechDelegate()
     
     var body: some View {
-        VStack(spacing: DesignTokens.SystemSpacing.medium) {
-            if watchSync.isBriefingLoading {
-                ProgressView(L10n.Watch.briefingSynthesizing)
-                    .foregroundStyle(Color.theme.purple)
-            } else if let briefing = watchSync.latestBriefing {
-                ScrollView {
-                    Text(briefing)
-                        .font(.body)
-                        .padding()
-                }
-                
-                HStack(spacing: DesignTokens.SystemSpacing.content) {
-                    Button(action: {
-                        if isPlaying {
-                            synthesizer.pauseSpeaking(at: .word)
-                            isPlaying = false
-                        } else {
-                            if synthesizer.isPaused {
-                                synthesizer.continueSpeaking()
-                            } else {
-                                startSpeaking(text: briefing)
-                            }
-                            isPlaying = true
-                        }
-                    }) {
-                        Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: DesignTokens.SystemFontSize.hero)) // Dynamic Type
-                            .foregroundStyle(Color.theme.purple)
-                    }
-                    .buttonStyle(.plain)
-                    
-                    Button(action: {
-                        synthesizer.stopSpeaking(at: .immediate)
-                        isPlaying = false
-                    }) {
-                        Image(systemName: "stop.circle.fill")
-                            .font(.system(size: DesignTokens.SystemFontSize.largeTitle)) // Dynamic Type
-                            .foregroundStyle(Color.theme.red)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.top, DesignTokens.SystemSpacing.element)
-            } else {
-                VStack(spacing: DesignTokens.SystemSpacing.element) {
-                    Image(systemName: "headphones")
-                        .font(.largeTitle)
+        NavigationStack {
+            VStack(spacing: DesignTokens.SystemSpacing.medium) {
+                if watchSync.isBriefingLoading {
+                    ProgressView(L10n.Watch.briefingSynthesizing)
                         .foregroundStyle(Color.theme.purple)
-                    Text(L10n.Watch.briefingGetToday)
-                        .font(.headline)
-                    Button(L10n.Watch.briefingGenerateNow) {
-                        watchSync.requestDailyBriefing()
+                } else if let briefing = watchSync.latestBriefing {
+                    ScrollView {
+                        Text(briefing)
+                            .font(.body)
+                            .padding()
                     }
-                    .tint(Color.theme.purple)
+                } else {
+                    VStack(spacing: DesignTokens.SystemSpacing.element) {
+                        Image(systemName: "headphones")
+                            .font(.largeTitle)
+                            .foregroundStyle(Color.theme.purple)
+                        Text(L10n.Watch.briefingGetToday)
+                            .font(.headline)
+                        Button(L10n.Watch.briefingGenerateNow) {
+                            watchSync.requestDailyBriefing()
+                        }
+                        .tint(Color.theme.purple)
+                    }
                 }
             }
+            .navigationTitle(L10n.Watch.briefingAudioBriefing)
+            .toolbar {
+                if let briefing = watchSync.latestBriefing {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Button(action: { togglePlayback(briefing: briefing) }) {
+                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        }
+                        .tint(Color.theme.purple)
+
+                        Spacer()
+
+                        Button(action: {
+                            synthesizer.stopSpeaking(at: .immediate)
+                            isPlaying = false
+                        }) {
+                            Image(systemName: "stop.fill")
+                        }
+                        .tint(Color.theme.red)
+                    }
+                }
+            }
+            .containerBackground(Color.theme.purple.gradient, for: .tabView)
         }
-        .navigationTitle(L10n.Watch.briefingAudioBriefing)
         .onAppear {
             setupAudioSession()
             synthesizer.delegate = delegate
@@ -91,6 +82,20 @@ struct WatchBriefingView: View {
         }
         .onDisappear {
             synthesizer.stopSpeaking(at: .immediate)
+        }
+    }
+
+    private func togglePlayback(briefing: String) {
+        if isPlaying {
+            synthesizer.pauseSpeaking(at: .word)
+            isPlaying = false
+        } else {
+            if synthesizer.isPaused {
+                synthesizer.continueSpeaking()
+            } else {
+                startSpeaking(text: briefing)
+            }
+            isPlaying = true
         }
     }
     

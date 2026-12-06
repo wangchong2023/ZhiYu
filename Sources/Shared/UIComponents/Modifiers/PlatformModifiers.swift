@@ -197,6 +197,17 @@ public extension View {
                 }
             }
     }
+
+    /// macOS 分栏分隔条悬停时切换左右拖拽指针（NSCursor.resizeLeftRight）
+    func appHorizontalResizeCursor(_ isHovering: Bool) -> some View {
+        self.onChange(of: isHovering) { _, hovering in
+            if hovering {
+                NSCursor.resizeLeftRight.push()
+            } else {
+                NSCursor.pop()
+            }
+        }
+    }
 }
 #else
 public extension View {
@@ -208,6 +219,7 @@ public extension View {
         secondaryVisibility: Binding<Bool>? = nil,
         showsVaultBadge _: Bool = true
     ) -> some View { self }
+    func appHorizontalResizeCursor(_ _: Bool) -> some View { self }
 }
 #endif
 
@@ -296,45 +308,6 @@ public extension View {
     }
 }
 
-/// 主题弹窗骨架，统一标题、内容与底部操作区的背景和间距。
-struct AppSheetContainer<Content: View, HeaderActions: View, Footer: View>: View {
-    @Environment(ThemeManager.self) private var theme
-    let title: String
-    private let content: Content
-    private let headerActions: HeaderActions
-    private let footer: Footer
-
-    init(
-        title: String,
-        @ViewBuilder content: () -> Content,
-        @ViewBuilder headerActions: () -> HeaderActions,
-        @ViewBuilder footer: () -> Footer
-    ) {
-        self.title = title
-        self.content = content()
-        self.headerActions = headerActions()
-        self.footer = footer()
-    }
-
-    var body: some View {
-        ZStack {
-            theme.pageBackground().ignoresSafeArea()
-            VStack(spacing: DesignTokens.Spacing.small) {
-                HStack {
-                    Text(title).font(.headline).foregroundStyle(.appText)
-                    Spacer()
-                    headerActions
-                }
-                .padding(DesignTokens.Spacing.standardPadding)
-                content.frame(maxWidth: .infinity, maxHeight: .infinity)
-                footer
-            }
-        }
-        .tint(theme.accentColor)
-        .preferredColorScheme(theme.colorSchemeMode.preferredColorScheme)
-    }
-}
-
 /// macOS 桌面端弹窗尺寸分档（全量基于 DesignTokens 既有令牌）
 public enum DesktopSheetPreset {
     /// 轻量表单（500 × 500pt）：新建/编辑笔记本、链接导入、创建协作房间、Token/服务器配置等
@@ -361,7 +334,7 @@ public enum DesktopSheetPreset {
     }
 }
 
-/// macOS 桌面弹窗最小宽高修饰符（基于运行时 Trait `interfaceIdiom`，零平台宏）
+/// macOS 桌面弹窗最小宽高与单层主题背景修饰符（基于运行时 Trait `interfaceIdiom`，零平台宏）
 private struct DesktopSheetSizeModifier: ViewModifier {
     @Environment(ThemeManager.self) private var theme
     @Environment(\.interfaceIdiom) private var idiom
@@ -371,7 +344,7 @@ private struct DesktopSheetSizeModifier: ViewModifier {
         if idiom == .mac {
             content
                 .frame(minWidth: preset.minWidth, minHeight: preset.minHeight)
-                .presentationBackground { PageBackgroundView(accentColor: theme.accentColor) }
+                .presentationBackground { theme.pageBackground() }
                 .preferredColorScheme(theme.colorSchemeMode.preferredColorScheme)
                 .tint(theme.accentColor)
         } else {

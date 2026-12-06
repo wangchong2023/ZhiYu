@@ -54,6 +54,11 @@ struct URLImportSheet: View {
         return nil
     }
 
+    private enum AccessibilityID {
+        static let cancelButton = "urlImportCancelButton"
+        static let submitButton = "urlImportSubmitButton"
+    }
+
     /// 校验字符串是否为 http/https URL，消除 validURLs 与 firstInvalidLine 的重复 scheme 检查
     private func validHTTPURL(from line: String) -> URL? {
         guard let url = URL(string: line),
@@ -62,7 +67,23 @@ struct URLImportSheet: View {
     }
 
     var body: some View {
-        AppSheetContainer(title: L10n.Ingest.batchURLTitle) {
+        AppSheetContainer(
+            title: L10n.Ingest.batchURLTitle,
+            mode: .form(
+                primaryTitle: L10n.Ingest.batchImport,
+                isPrimaryDisabled: validURLs.isEmpty,
+                cancelAccessibilityID: AccessibilityID.cancelButton,
+                primaryAccessibilityID: AccessibilityID.submitButton,
+                onPrimary: {
+                    // Bug #98 修复：超限时显示警告，避免静默截断
+                    if validURLs.count > maxURLCount {
+                        urlExceedWarning = L10n.Ingest.urlExceedLimit(validURLs.count - maxURLCount, maxURLCount)
+                    }
+                    let urls = Array(validURLs.prefix(maxURLCount))
+                    onImport(urls)
+                }
+            )
+        ) {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
                     Text(L10n.Ingest.batchURLPlaceholder)
@@ -98,21 +119,6 @@ struct URLImportSheet: View {
                         .font(.caption2)
                         .foregroundStyle(.appSecondary)
 
-                    AppPrimaryButton(
-                        title: L10n.Ingest.batchImport,
-                        icon: DesignTokens.Icons.trayArrowDown,
-                        isLoading: false
-                    ) {
-                        // Bug #98 修复：超限时显示警告，避免静默截断
-                        if validURLs.count > maxURLCount {
-                            urlExceedWarning = L10n.Ingest.urlExceedLimit(validURLs.count - maxURLCount, maxURLCount)
-                        }
-                        let urls = Array(validURLs.prefix(maxURLCount))
-                        onImport(urls)
-                    }
-                    .disabled(validURLs.isEmpty)
-                    .accessibilityIdentifier("urlImportSubmitButton") // 添加导入按钮测试标识符
-
                     // Bug #98 修复：超限警告展示
                     if let warning = urlExceedWarning {
                         Text(warning)
@@ -120,20 +126,11 @@ struct URLImportSheet: View {
                             .foregroundStyle(Color.theme.red)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
                 .background(Color.appCard)
             }
             .accessibilityIdentifier("urlImportSheet") // 添加弹窗主面板测试标识符
-        } headerActions: {
-            PanelCloseButton()
-                .accessibilityLabel(L10n.Common.close)
-        } footer: {
-            HStack {
-                Spacer()
-                Button(L10n.Common.cancel) { dismiss() }
-                    .accessibilityIdentifier("urlImportCancelButton")
-            }
-            .padding(DesignTokens.Spacing.standardPadding)
         }
     }
 }

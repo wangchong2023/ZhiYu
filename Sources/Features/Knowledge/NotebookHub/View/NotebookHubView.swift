@@ -96,13 +96,11 @@ public struct NotebookHubView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("toggleDisplayMode"))) { _ in
             viewModel.toggleDisplayMode()
         }
-        .sheet(isPresented: $viewModel.isShowingCreateSheet) {
+        .appAdaptiveSheet(isPresented: $viewModel.isShowingCreateSheet, preset: .compact) {
             CreateNotebookSheet(viewModel: viewModel)
-                .appDesktopSheetSize(.compact)
         }
-        .sheet(isPresented: $viewModel.isShowingEditSheet) {
+        .appAdaptiveSheet(isPresented: $viewModel.isShowingEditSheet, preset: .compact) {
             EditNotebookSheet(viewModel: viewModel)
-                .appDesktopSheetSize(.compact)
         }
         .alert(L10n.Common.rename, isPresented: $viewModel.isShowingRenameAlert) {
             TextField(L10n.Vault.namePlaceholder, text: $viewModel.editingName)
@@ -115,20 +113,15 @@ public struct NotebookHubView: View {
         }
         .environment(viewModel)
         // 以 sheet 弹出知识巡检视图（因 NotebookHub 的 NavigationStack 无 navigationDestination）
-        .sheet(isPresented: $showLintSheet) {
-            NavigationStack {
+        .appAdaptiveSheet(isPresented: $showLintSheet, preset: .large) {
+            AppSheetContainer(
+                title: L10n.Common.Sidebar.healthCheck,
+                mode: .inspector { showLintSheet = false }
+            ) {
                 LintWrapper()
                     .environment(router)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button(L10n.Common.close) {
-                                showLintSheet = false
-                            }
-                        }
-                    }
             }
             .environment(router)
-            .appDesktopSheetSize(.large)
         }
         .onAppear {
             if !onboardingService.hasCompletedOnboarding {

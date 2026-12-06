@@ -42,21 +42,19 @@ public struct ServerConfigView: View {
         .overlay(alignment: .bottomTrailing) {
             addButton
         }
-        .sheet(isPresented: $showAddSheet) {
+        .appAdaptiveSheet(isPresented: $showAddSheet, preset: .compact) {
             ServerEditSheet(server: nil, onSave: { server in
                 servers.append(server)
                 saveServers()
             })
-            .appDesktopSheetSize(.compact)
         }
-        .sheet(item: $editingServer) { server in
+        .appAdaptiveSheet(item: $editingServer, preset: .compact) { server in
             ServerEditSheet(server: server, onSave: { updated in
                 if let index = servers.firstIndex(where: { $0.id == updated.id }) {
                     servers[index] = updated
                     saveServers()
                 }
             })
-            .appDesktopSheetSize(.compact)
         }
         .onAppear {
             loadServers()
@@ -269,63 +267,52 @@ struct ServerEditSheet: View {
     @State private var testResult: String?
 
     var body: some View {
-        AppSheetContainer(title: server == nil ? L10n.ModelManager.Server.formAddTitle : L10n.ModelManager.Server.formEditTitle) {
-            ZStack {
-                themeManager.pageBackground()
-                    .ignoresSafeArea()
-
-                Form {
-                    Section {
-                        TextField(L10n.ModelManager.Server.formNameLabel, text: $name)
-                        TextField(L10n.ModelManager.Server.formURLLabel, text: $baseURL)
-                            .appAutocapitalizationDisabled()
-                            .appKeyboardType(.url)
-                        TextField(L10n.ModelManager.Server.formAPIKeyLabel, text: $apiKey)
-                            .appAutocapitalizationDisabled()
-                    }
-                    .appListRowBackground()
-
-                    Section {
-                        Toggle(L10n.ModelManager.Server.formSetDefault, isOn: $isDefault)
-                        Toggle(L10n.ModelManager.Server.formEnableSSL, isOn: $enableSSL)
-                    }
-                    .appListRowBackground()
-
-                    Section {
-                        Button(action: testConnection) {
-                            HStack {
-                                Spacer()
-                                Text(L10n.ModelManager.Server.testConnection)
-                                    .font(.subheadline.weight(.semibold))
-                                Spacer()
-                            }
-                        }
-
-                        if let result = testResult {
-                            Text(result)
-                                .font(.caption)
-                                .foregroundStyle(result.contains(L10n.ModelManager.Server.testSuccess) ? Color.theme.green : Color.theme.red)
-                        }
-                    }
-                    .appListRowBackground()
+        AppSheetContainer(
+            title: server == nil ? L10n.ModelManager.Server.formAddTitle : L10n.ModelManager.Server.formEditTitle,
+            mode: .form(
+                cancelTitle: L10n.ModelManager.Server.formCancel,
+                primaryTitle: L10n.ModelManager.Server.formSave,
+                isPrimaryDisabled: name.isEmpty || baseURL.isEmpty,
+                onPrimary: saveServer
+            )
+        ) {
+            Form {
+                Section {
+                    TextField(L10n.ModelManager.Server.formNameLabel, text: $name)
+                    TextField(L10n.ModelManager.Server.formURLLabel, text: $baseURL)
+                        .appAutocapitalizationDisabled()
+                        .appKeyboardType(.url)
+                    TextField(L10n.ModelManager.Server.formAPIKeyLabel, text: $apiKey)
+                        .appAutocapitalizationDisabled()
                 }
-                .appGroupedFormStyle()
-                .scrollContentBackground(.hidden)
+                .appListRowBackground()
+
+                Section {
+                    Toggle(L10n.ModelManager.Server.formSetDefault, isOn: $isDefault)
+                    Toggle(L10n.ModelManager.Server.formEnableSSL, isOn: $enableSSL)
+                }
+                .appListRowBackground()
+
+                Section {
+                    Button(action: testConnection) {
+                        HStack {
+                            Spacer()
+                            Text(L10n.ModelManager.Server.testConnection)
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                        }
+                    }
+
+                    if let result = testResult {
+                        Text(result)
+                            .font(.caption)
+                            .foregroundStyle(result.contains(L10n.ModelManager.Server.testSuccess) ? Color.theme.green : Color.theme.red)
+                    }
+                }
+                .appListRowBackground()
             }
-        } headerActions: {
-            PanelCloseButton()
-                .accessibilityLabel(L10n.Common.close)
-                .keyboardShortcut(.cancelAction)
-        } footer: {
-            HStack(spacing: DesignTokens.Spacing.small) {
-                Spacer()
-                Button(L10n.ModelManager.Server.formCancel) { dismiss() }
-                Button(L10n.ModelManager.Server.formSave) { saveServer() }
-                    .disabled(name.isEmpty || baseURL.isEmpty)
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(DesignTokens.Spacing.standardPadding)
+            .appGroupedFormStyle()
+            .scrollContentBackground(.hidden)
         }
         .onAppear {
             if let server = server {

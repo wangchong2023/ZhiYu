@@ -86,6 +86,139 @@ struct LintAISuggestionsPanel: View {
     }
 }
 
+/// 宽画布右栏 50% Bento 卡：AI 深度治理建议（空态内置能力标签与一键扫描 CTA，消除空白空洞）
+struct LintAISuggestionsBentoCard: View {
+    let aiStore: AIWorkflowStore
+    let onRunAIScan: () -> Void
+
+    private var totalSuggestionCount: Int {
+        aiStore.refactorSuggestions.count + aiStore.potentialLinks.count
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.standardPadding) {
+            HStack {
+                AppSectionHeader(
+                    title: L10n.Lint.aiSuggestions,
+                    icon: DesignTokens.Icons.sparkles,
+                    iconColor: Color.theme.purple
+                )
+                Spacer()
+                Text("\(totalSuggestionCount)")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundStyle(Color.theme.purple)
+                    .padding(.horizontal, DesignTokens.Spacing.small)
+                    .padding(.vertical, DesignTokens.Spacing.atomic)
+                    .background(Color.theme.purple.opacity(DesignTokens.Opacity.subtle))
+                    .clipShape(Capsule())
+            }
+
+            Divider().opacity(DesignTokens.Opacity.subtle)
+
+            if totalSuggestionCount == 0 {
+                emptyBentoGuide
+            } else {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+                    if !aiStore.refactorSuggestions.isEmpty {
+                        Text(L10n.Lint.refactorSection)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.appSecondary)
+                        ForEach(aiStore.refactorSuggestions) { suggestion in
+                            RefactorSuggestionRow(suggestion: suggestion)
+                                .padding(DesignTokens.Spacing.medium)
+                                .background(Color.appBackground.opacity(DesignTokens.Opacity.medium))
+                                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius, style: .continuous))
+                        }
+                    }
+                    if !aiStore.potentialLinks.isEmpty {
+                        Text(L10n.Lint.linkDiscoverySection)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.appSecondary)
+                        ForEach(aiStore.potentialLinks) { link in
+                            PotentialLinkRow(link: link)
+                                .padding(DesignTokens.Spacing.medium)
+                                .background(Color.appBackground.opacity(DesignTokens.Opacity.medium))
+                                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius, style: .continuous))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(DesignTokens.Spacing.standardPadding)
+        .frame(maxWidth: .infinity, minHeight: DesignTokens.Metrics.chartHeight, alignment: .topLeading)
+        .appContainer(
+            background: Color.appCard.opacity(DesignTokens.Opacity.dim),
+            cornerRadius: DesignTokens.Metrics.dashboardRadius,
+            padding: false
+        )
+    }
+
+    private var emptyBentoGuide: some View {
+        VStack(spacing: DesignTokens.Spacing.medium) {
+            ZStack {
+                Circle()
+                    .fill(Color.theme.purple.opacity(DesignTokens.Opacity.subtle))
+                    .frame(width: DesignTokens.IconSize.xxlarge, height: DesignTokens.IconSize.xxlarge)
+                Image(systemName: DesignTokens.Icons.sparkles)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(Color.theme.purple)
+            }
+            .padding(.top, DesignTokens.Spacing.medium)
+
+            Text(L10n.Lint.noAISuggestions)
+                .font(.headline)
+                .foregroundStyle(.appText)
+
+            Text(L10n.Lint.noAISuggestionsHint)
+                .font(.subheadline)
+                .foregroundStyle(.appSecondary)
+                .multilineTextAlignment(.center)
+
+            HStack(spacing: DesignTokens.Spacing.small) {
+                capabilityPill(title: L10n.Lint.refactorSection, icon: DesignTokens.Icons.sparkles)
+                capabilityPill(title: L10n.Lint.linkDiscoverySection, icon: DesignTokens.Icons.link)
+            }
+
+            Button {
+                HapticFeedback.shared.trigger(.selection)
+                onRunAIScan()
+            } label: {
+                HStack(spacing: DesignTokens.Spacing.small) {
+                    if aiStore.isScanningAI {
+                        ProgressView().controlSize(.small).tint(.white)
+                    } else {
+                        Image(systemName: DesignTokens.Icons.sparkles)
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    Text(aiStore.isScanningAI ? L10n.Lint.scanning : L10n.Lint.runAIScan)
+                        .font(.subheadline.weight(.semibold))
+                }
+                .foregroundStyle(Color.theme.white)
+                .padding(.horizontal, DesignTokens.Spacing.wide)
+                .padding(.vertical, DesignTokens.Spacing.small)
+                .background(Color.theme.purple)
+                .clipShape(Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(aiStore.isScanningAI)
+            .padding(.top, DesignTokens.Spacing.tiny)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, DesignTokens.Spacing.medium)
+    }
+
+    private func capabilityPill(title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(Color.theme.purple)
+            .padding(.horizontal, DesignTokens.Spacing.medium)
+            .padding(.vertical, DesignTokens.Spacing.tiny)
+            .background(Color.theme.purple.opacity(DesignTokens.Opacity.subtle))
+            .clipShape(Capsule())
+    }
+}
+
 // MARK: - AI 建议行组件
 
 struct RefactorSuggestionRow: View {

@@ -49,6 +49,7 @@ struct PageDetailWrapper: View {
         Group {
             if let page = store.pages.first(where: { $0.id == id }) {
                 PageDetailView(page: page)
+                    .id(id)
             } else {
                 ContentUnavailableView(L10n.Common.Error.notFound, systemImage: "doc.questionmark")
             }

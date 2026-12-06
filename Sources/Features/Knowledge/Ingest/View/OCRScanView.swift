@@ -39,7 +39,7 @@ struct OCRScanView: View {
         if idiom == .watch {
             WatchFeaturePlaceholderView(placeholderMessage: L10n.Watch.ocrScanPlaceholder)
         } else {
-            NavigationStack {
+            AppSheetContainer(title: L10n.Ingest.OCR.title, mode: .inspector()) {
                 ScrollView {
                     VStack(spacing: DesignTokens.Spacing.giant) {
                         // Image picker area
@@ -76,22 +76,11 @@ struct OCRScanView: View {
                     .padding()
                 }
                 .scrollContentBackground(.hidden)
-                .background(PageBackgroundView(accentColor: .appAccent))
-                .navigationTitle(L10n.Ingest.OCR.title)
-                .appNavigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(L10n.Common.done) {
-                            dismiss()
-                        }
-                    }
-                }
                 .onChange(of: selectedPhoto) { _, newValue in
                     loadImage(from: newValue)
                 }
-                .sheet(isPresented: $showIconPicker) {
-                    IconPickerView(selectedIcon: $targetCustomIcon)
-                        .appDesktopSheetSize(.standard)
+                .appAdaptiveSheet(isPresented: $showIconPicker, preset: .standard) {
+                    IconPickerView(selectedIcon: $targetCustomIcon, isPresentedAsSheet: true)
                 }
                 .alert(L10n.Ingest.OCR.scanFailed, isPresented: $showOCRError) {
                     Button(L10n.Common.ok, role: .cancel) {}

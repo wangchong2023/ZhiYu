@@ -16,29 +16,21 @@ struct PolicySheetContent: View {
     @Environment(ThemeManager.self) private var themeManager
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                themeManager.pageBackground()
-                    .ignoresSafeArea()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
-                        Text(LocalizedStringKey(content))
-                            .font(.body)
-                            .foregroundStyle(.appText)
-                            .lineSpacing(DesignTokens.Spacing.tiny)
-                        Spacer()
-                    }
-                    .padding()
+        AppSheetContainer(
+            title: title,
+            mode: .inspector { isPresented.wrappedValue = false }
+        ) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+                    Text(LocalizedStringKey(content))
+                        .font(.body)
+                        .foregroundStyle(.appText)
+                        .lineSpacing(DesignTokens.Spacing.tiny)
+                    Spacer()
                 }
+                .padding()
             }
-            .navigationTitle(title)
-            .appNavigationBarTitleDisplayMode(.inline)
             .environment(\.locale, Localized.currentLocale)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.Common.done) { isPresented.wrappedValue = false }
-                }
-            }
         }
     }
 }

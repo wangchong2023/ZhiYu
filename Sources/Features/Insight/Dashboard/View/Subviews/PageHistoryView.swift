@@ -23,7 +23,7 @@ struct PageHistoryView: View {
     @Environment(\.dismiss) var dismiss
     
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(title: L10n.Knowledge.Page.History.title, mode: .inspector()) {
             List {
                 if history.isEmpty {
                     Text(L10n.Knowledge.Page.History.none)
@@ -53,25 +53,16 @@ struct PageHistoryView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Color.appBackground)
-            .navigationTitle(L10n.Knowledge.Page.History.title)
-.appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.Common.done) { dismiss() }
-                }
-            }
             .onAppear {
                 history = store.snapshotService.getHistory(for: page.id)
             }
-            .sheet(item: $selectedSnapshot) { snapshot in
+            .appAdaptiveSheet(item: $selectedSnapshot, preset: .large) { snapshot in
                 SnapshotDetailView(snapshot: snapshot) {
                     // 精准转移：在 selectedSnapshot 设空之前保留快照目标
                     snapshotToRollback = snapshot
                     selectedSnapshot = nil
                     showRollbackAlert = true
                 }
-                .appDesktopSheetSize(.large)
             }
             .alert(L10n.Knowledge.Page.confirmDelete, isPresented: $showRollbackAlert) {
                 Button(L10n.Knowledge.Page.History.rollback, role: .destructive) {
@@ -94,44 +85,34 @@ struct SnapshotDetailView: View {
     @Environment(\.dismiss) var dismiss
     
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.standardPadding) {
-                        HStack {
-                            Label(L10n.Knowledge.Page.History.version, systemImage: DesignTokens.Icons.clock)
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.appAccent)
-                            Spacer()
-                            Text(snapshot.date.formatted(Date.FormatStyle(locale: Localized.currentLocale)))
-                                .font(.caption2)
-                                .foregroundStyle(.appSecondary)
-                        }
-                        
-                        Divider()
-                        
-                        if let content = try? String(contentsOf: snapshot.url, encoding: .utf8) {
-                            Text(content)
-                                .font(.body)
-                        }
+        AppSheetContainer(
+            title: L10n.Knowledge.Page.History.title,
+            mode: .form(
+                primaryTitle: L10n.Knowledge.Page.History.rollback,
+                onPrimary: onRollback
+            )
+        ) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.standardPadding) {
+                    HStack {
+                        Label(L10n.Knowledge.Page.History.version, systemImage: DesignTokens.Icons.clock)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.appAccent)
+                        Spacer()
+                        Text(snapshot.date.formatted(Date.FormatStyle(locale: Localized.currentLocale)))
+                            .font(.caption2)
+                            .foregroundStyle(.appSecondary)
                     }
-                    .padding()
-                }
-                
-                VStack(spacing: DesignTokens.Spacing.medium) {
-                    AppFilledActionButton(title: L10n.Knowledge.Page.History.rollback, action: onRollback)
                     
-                    Button(L10n.Common.cancel) {
-                        dismiss()
+                    Divider()
+                    
+                    if let content = try? String(contentsOf: snapshot.url, encoding: .utf8) {
+                        Text(content)
+                            .font(.body)
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.appSecondary)
                 }
                 .padding()
-                .background(Color.appBackground)
             }
-            .navigationTitle(L10n.Knowledge.Page.History.title)
-.appNavigationBarTitleDisplayMode(.inline)
         }
     }
 }

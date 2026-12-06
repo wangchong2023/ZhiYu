@@ -11,6 +11,19 @@
 import SwiftUI
 import UFPDesignSystem
 
+/// 来源入口网格列数解析器（纯函数，支持三端断点单元测试）
+enum IngestGridColumnResolver {
+    static func columnCount(isWideCanvas: Bool, isRegularWidth: Bool) -> Int {
+        if isWideCanvas {
+            return FeatureConstants.IngestGrid.macColumns
+        }
+        if isRegularWidth {
+            return FeatureConstants.IngestGrid.regularColumns
+        }
+        return FeatureConstants.IngestGrid.compactColumns
+    }
+}
+
 // MARK: - Ingest Entry Cards Section
 /// 导入入口卡片组组件
 /// 负责展示文件导入、手动录入、网页导入、OCR 扫描等多种导入方式的启动网格
@@ -24,14 +37,16 @@ struct IngestEntryCardsSection: View {
     let isLLMConfigured: Bool
     let onLLMNotConfigured: () -> Void
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.interfaceIdiom) private var idiom
+    @Environment(\.isWideCanvas) private var isWideCanvas
 
-    /// 响应式列配置：iPhone 2列，iPad 自适应多列
+    /// 响应式列配置：macOS / iPadOS 横屏单行 6 列紧凑排布，iPad 竖屏多列，iPhone 3×2 紧凑两行释放首屏空间
     private var columns: [GridItem] {
-        if horizontalSizeClass == .regular {
-            Array(repeating: GridItem(.flexible(minimum: DesignTokens.Metrics.heroValueSize * FeatureConstants.IngestGrid.flexibleMinMultiplier, maximum: DesignTokens.Metrics.heroValueSize * FeatureConstants.IngestGrid.flexibleMaxMultiplier), spacing: DesignTokens.Spacing.medium), count: FeatureConstants.IngestGrid.regularColumns) // 80, 180, 12
-        } else {
-            [GridItem(.flexible()), GridItem(.flexible())]
-        }
+        let count = IngestGridColumnResolver.columnCount(
+            isWideCanvas: isWideCanvas,
+            isRegularWidth: horizontalSizeClass == .regular
+        )
+        return Array(repeating: GridItem(.flexible(), spacing: DesignTokens.Spacing.small), count: count)
     }
 
     var body: some View {
@@ -134,24 +149,50 @@ struct IngestEntryCardsSection: View {
         }
     }
 
+    @ViewBuilder
     private func entryCardContent(title: String, icon: String, color: Color) -> some View {
-        VStack(spacing: DesignTokens.Spacing.tiny) {
-            ZStack {
-                Circle()
-                    .fill(color.opacity(DesignTokens.SystemOpacity.faint)) // 0.1 最近档舍入
-                    .frame(width: DesignTokens.Metrics.largeIconBoxSize, height: DesignTokens.Metrics.largeIconBoxSize)
-                Image(systemName: icon)
-                    .font(.system(size: DesignTokens.Spacing.iconMedium, weight: .semibold))
-                    .foregroundStyle(color)
+        if isWideCanvas {
+            HStack(spacing: DesignTokens.Spacing.small) {
+                ZStack {
+                    Circle()
+                        .fill(color.opacity(DesignTokens.SystemOpacity.faint))
+                        .frame(width: DesignTokens.Metrics.iconBoxSize, height: DesignTokens.Metrics.iconBoxSize)
+                    Image(systemName: icon)
+                        .font(.system(size: DesignTokens.Typography.subheadlineFontSize, weight: .semibold))
+                        .foregroundStyle(color)
+                }
+
+                Text(title)
+                    .font(.system(size: DesignTokens.Metrics.dashboardLabelSize, weight: .bold))
+                    .foregroundStyle(.appText)
+                    .lineLimit(1)
             }
-            
-            Text(title)
-                .font(.system(size: DesignTokens.Metrics.dashboardLabelSize, weight: .bold))
-                .foregroundStyle(.appText)
-                .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, DesignTokens.Spacing.small)
+            .padding(.vertical, DesignTokens.Spacing.medium)
+            .appMetricCardStyle(color: color, cornerRadius: DesignTokens.Spacing.standardRadius)
+        } else {
+            VStack(spacing: DesignTokens.Spacing.tiny) {
+                ZStack {
+                    Circle()
+                        .fill(color.opacity(DesignTokens.SystemOpacity.faint))
+                        .frame(width: DesignTokens.Metrics.iconBoxSize, height: DesignTokens.Metrics.iconBoxSize)
+                    Image(systemName: icon)
+                        .font(.system(size: DesignTokens.Typography.subheadlineFontSize, weight: .semibold))
+                        .foregroundStyle(color)
+                }
+                
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.appText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(DesignTokens.Opacity.prominent)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, DesignTokens.Spacing.medium)
+            .padding(.horizontal, DesignTokens.Spacing.tiny)
+            .appMetricCardStyle(color: color, cornerRadius: DesignTokens.Spacing.standardRadius)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, DesignTokens.Spacing.standardPadding)
-        .appMetricCardStyle(color: color, cornerRadius: DesignTokens.Spacing.standardRadius)
     }
 }

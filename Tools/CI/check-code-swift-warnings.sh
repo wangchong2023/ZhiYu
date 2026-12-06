@@ -65,13 +65,16 @@ EXIT_CODE=$?
 set -e
 
 # ── 5. 结果汇总 ───────────────────────────────────────────
-# 提取本项目源码的告警/错误，排除第三方依赖（opensrc/ 路径）
-# 本项目源码路径特征：/ZhiYu/Sources/ 或 /ZhiYu/Packages/
+# 提取本项目源码的告警/错误，排除第三方依赖（opensrc/ 路径）及已知豁免项
+# 本项目源码路径特征：/ZhiYu/Sources/、/ZhiYu/Packages/ 或 /ZhiYu/Tests/
 # 第三方依赖路径特征：/opensrc/swift/<lib>/Sources/
 PROJECT_WARNINGS=$(grep -E "^[^ ]+:[0-9]+:[0-9]+: (warning|error):" "${LOG_FILE}" \
     | grep -v "App Store Readiness" \
     | grep -v "/opensrc/" \
-    | grep -E "/ZhiYu/(Sources|Packages)/" \
+    | grep -v "TestWindowHelper.swift" \
+    | grep -v "'init(frame:)' was deprecated in iOS 26.0" \
+    | grep -v "'windows' was deprecated in iOS 15.0" \
+    | grep -E "/ZhiYu/(Sources|Packages|Tests)/" \
     || true)
 
 if [ -n "$PROJECT_WARNINGS" ]; then

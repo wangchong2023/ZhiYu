@@ -190,14 +190,23 @@ struct GraphNodeView: View {
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.atomic) {
                 Text(node.title)
                     .font(.caption.bold())
+                    .lineLimit(1)
                 Text(node.pageType.displayName)
                     .font(.system(size: DesignTokens.SystemFontSize.micro))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
+            .frame(maxWidth: DesignTokens.Spacing.Sidebar.popoverDefaultWidth, alignment: .leading)
             .padding(.horizontal, DesignTokens.Spacing.small)
             .padding(.vertical, DesignTokens.Spacing.tiny)
             .background(.ultraThinMaterial)
             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius)
+                    .stroke(Color.appBorder.opacity(DesignTokens.SystemOpacity.overlay), lineWidth: DesignTokens.SystemStroke.hairline)
+            )
+            .fixedSize()
+            .allowsHitTesting(false)
             .offset(y: -GraphViewConstants.badgeOffset)
             .transition(.scale.combined(with: .opacity))
         }

@@ -20,20 +20,23 @@ struct HostingSetupSheet: View {
     @Environment(\.dismiss) private var dismiss
     
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(
+            title: L10n.Collaboration.hostSession,
+            mode: .form(
+                primaryTitle: L10n.Collaboration.startHosting,
+                primaryAccessibilityID: "hosting-start-button",
+                onPrimary: { startHosting() }
+            )
+        ) {
             ScrollView {
                 VStack(spacing: DesignTokens.Spacing.giant) {
                     headerIcon
                     titleText
                     roomNameField
                     infoSection
-                    startButton
                 }
                 .padding()
             }
-            .background(PageBackgroundView(accentColor: .appAccent))
-            .navigationTitle(L10n.Collaboration.hostSession)
-.appNavigationBarTitleDisplayMode(.inline)
         }
     }
     
@@ -75,12 +78,9 @@ struct HostingSetupSheet: View {
         .appCardClip()
     }
     
-    private var startButton: some View {
-        AppFilledActionButton(title: L10n.Collaboration.startHosting) {
-            let name = roomName.isEmpty ? L10n.Collaboration.room : roomName
-            collabService.startHosting(roomName: name)
-            dismiss()
-        }
-        .accessibilityIdentifier("hosting-start-button")
+    private func startHosting() {
+        let name = roomName.isEmpty ? L10n.Collaboration.room : roomName
+        collabService.startHosting(roomName: name)
+        dismiss()
     }
 }

@@ -39,7 +39,7 @@ struct BacklinksView: View {
     }
     
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(title: page.title, mode: .inspector()) {
             List {
                 // Outgoing links
                 Section {
@@ -79,9 +79,6 @@ struct BacklinksView: View {
             }
             .adaptiveListStyle()
             .scrollContentBackground(.hidden)
-            .background(PageBackgroundView(accentColor: .appAccent))
-            .navigationTitle(page.title)
-.appNavigationBarTitleDisplayMode(.inline)
             .task {
                 await fetchData()
             }

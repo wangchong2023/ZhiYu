@@ -22,7 +22,7 @@ private enum SynthesisGridConstants {
 }
 
 struct SynthesisView: View {
-    @Dependency(\.toastService) private var toastManager
+    @Dependency(\.toastService) var toastManager
     @Binding var selection: SidebarSelection?
     @Binding var selectedTab: AppTab
     @Environment(AppStore.self) var store
@@ -30,16 +30,16 @@ struct SynthesisView: View {
     @Environment(SynthesisStore.self) var synthesisStore
     @EnvironmentObject var llmService: LLMService
     @Dependency(\.taskCenter) var taskCenter
-    @State private var showOutput = false
+    @State var showOutput = false
     @State private var outputType: SynthesisStore.SynthesisType = .mindmap
-    @State private var selectedDoc: SynthesisStore.SynthesisDocument?
+    @State var selectedDoc: SynthesisStore.SynthesisDocument?
     @Environment(ThemeManager.self) var themeManager
     @Environment(\.interfaceIdiom) private var idiom
     @Environment(\.openWindow) private var openWindow
-    @State private var pdfURL: IdentifiableURL?
+    @State var pdfURL: IdentifiableURL?
 
-    @State private var exportError: String?
-    @State private var showExportError = false
+    @State var exportError: String?
+    @State var showExportError = false
     @State private var docToRename: SynthesisStore.SynthesisDocument?
     @State private var newDocName = ""
     @State private var docToDelete: SynthesisStore.SynthesisDocument?
@@ -48,14 +48,14 @@ struct SynthesisView: View {
     
     @State private var editMode: SynthesisDocRow.EditMode = .inactive
     @State private var selectedDocIDs = Set<UUID>()
-    @State private var showLimitAlert = false
-    @State private var showNoPagesAlert = false
+    @State var showLimitAlert = false
+    @State var showNoPagesAlert = false
     @State private var expandedSynthesisSections: Set<SynthesisStore.SynthesisType> = Set(SynthesisStore.SynthesisType.allCases)
     @State private var showClearAllConfirm = false
     @State private var showBatchDeleteConfirm = false
-    @State private var showLLMAlert = false
-    @State private var selectedFilterType: SynthesisStore.SynthesisType?
-    @State private var showPromptWorkshop = false
+    @State var showLLMAlert = false
+    @State var selectedFilterType: SynthesisStore.SynthesisType?
+    @State var showPromptWorkshop = false
 
     var body: some View {
         @Bindable var synthesisStore = synthesisStore
@@ -64,7 +64,11 @@ struct SynthesisView: View {
             themeManager.pageBackground()
                 .ignoresSafeArea()
 
-            mainList
+            if idiom == .mac {
+                macSplitWorkspace
+            } else {
+                mainList
+            }
         }
         .appToolbarBackgroundHidden()
         .appTabToolbar(title: L10n.AI.Synthesis.title)
@@ -88,6 +92,172 @@ struct SynthesisView: View {
         .onTaskStatusChange(taskCenter)
         .task {
             await store.refresh()
+            if idiom == .mac, selectedDoc == nil {
+                selectedDoc = synthesisStore.allSortedDocuments.first?.1
+            }
+        }
+    }
+
+    private var macSplitWorkspace: some View {
+        VStack(spacing: .zero) {
+            VStack(spacing: DesignTokens.Spacing.medium) {
+                synthesisEntryView(columns: FeatureConstants.IngestGrid.macColumns)
+                SynthesisTimelineView(taskCenter: taskCenter)
+            }
+            .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+            .padding(.top, DesignTokens.Spacing.standardPadding)
+            .padding(.bottom, DesignTokens.Spacing.medium)
+
+            Divider()
+
+            if synthesisStore.allSortedDocuments.isEmpty {
+                macEmptyDocumentsStage
+            } else {
+                AdaptiveSplitPane(
+                    persistenceKey: FeatureConstants.WorkspaceV2.SplitPersistenceKey.synthesis,
+                    minLeadingWidth: FeatureConstants.WorkspaceV2.splitMinWidth,
+                    defaultLeadingWidth: FeatureConstants.WorkspaceV2.splitDefaultWidth,
+                    maxLeadingWidth: FeatureConstants.WorkspaceV2.splitMaxWidth
+                ) {
+                    List {
+                        mainContentSection
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .scrollIndicators(.hidden)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } trailing: {
+                    macDocumentReaderPane
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 宽画布暂无已合成文档时的全宽居中引导舞台（避免左空框 + 右空画布的双空态割裂感）
+    private var macEmptyDocumentsStage: some View {
+        ScrollView {
+            VStack(spacing: DesignTokens.Spacing.wide) {
+                ZStack {
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.appAccent.opacity(DesignTokens.Opacity.glass),
+                                    Color.theme.purple.opacity(DesignTokens.Opacity.subtle)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: DesignTokens.IconSize.xxlarge, height: DesignTokens.IconSize.xxlarge)
+                    Image(systemName: DesignTokens.Icons.sparkles)
+                        .font(.title.weight(.semibold))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [.appAccent, Color.theme.purple],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                }
+
+                VStack(spacing: DesignTokens.Spacing.small) {
+                    Text(L10n.AI.Synthesis.noDocs)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(.appText)
+                    Text("\(store.pages.count) \(L10n.Vault.pageCountSuffix)")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.appSecondary)
+                }
+
+                HStack(spacing: DesignTokens.Spacing.small) {
+                    ForEach(SynthesisStore.SynthesisType.allCases) { type in
+                        Label(type.title, systemImage: type.icon)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(type.formatColor)
+                            .padding(.horizontal, DesignTokens.Spacing.medium)
+                            .padding(.vertical, DesignTokens.Spacing.tiny)
+                            .background(type.formatColor.opacity(DesignTokens.Opacity.subtle))
+                            .clipShape(Capsule())
+                    }
+                }
+            }
+            .padding(DesignTokens.Spacing.giant)
+            .frame(maxWidth: DesignTokens.Metrics.macReadableContentWidth)
+            .appContainer(
+                background: Color.appCard.opacity(DesignTokens.Opacity.dim),
+                cornerRadius: DesignTokens.Metrics.dashboardRadius,
+                padding: false
+            )
+            .padding(.horizontal, DesignTokens.Spacing.wide)
+            .padding(.vertical, DesignTokens.Spacing.giant)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    @ViewBuilder
+    private var macDocumentReaderPane: some View {
+        if let doc = selectedDoc {
+            VStack(spacing: .zero) {
+                HStack(spacing: DesignTokens.Spacing.small) {
+                    Text(doc.name)
+                        .font(.headline)
+                        .foregroundStyle(.appText)
+                        .lineLimit(1)
+                    Spacer()
+                    Button {
+                        AppPasteboard.string = doc.content
+                        HapticFeedback.shared.trigger(.success)
+                    } label: {
+                        Image(systemName: DesignTokens.Icons.copy)
+                    }
+                    .buttonStyle(.plain)
+                    Button { exportAction() } label: {
+                        Image(systemName: DesignTokens.Icons.export)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+                .padding(.vertical, DesignTokens.Spacing.medium)
+
+                Divider()
+
+                SynthesisOutputContent(doc: doc)
+                    .safeAreaInset(edge: .bottom) {
+                        if !doc.sourcePageIDs.isEmpty {
+                            SynthesisSourcePagesBar(
+                                sourcePageIDs: doc.sourcePageIDs,
+                                store: store,
+                                onNavigate: { pageID in navigateToSourcePage(pageID) }
+                            )
+                        }
+                    }
+            }
+        } else {
+            VStack(spacing: DesignTokens.Spacing.medium) {
+                Image(systemName: DesignTokens.Icons.docRichtext)
+                    .font(.largeTitle)
+                    .foregroundStyle(.appSecondary.opacity(DesignTokens.Colors.Opacity.dimmedOpacity))
+                Text(L10n.AI.Synthesis.documentList)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.appSecondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func navigateToSourcePage(_ pageID: UUID) {
+        showOutput = false
+        if store.pages.contains(where: { $0.id == pageID }) {
+            router.selectedTab = .knowledge
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: AppConstants.Keys.ImportLimits.navigationTransitionDelayNS)
+                router.navigateToPage(id: pageID)
+            }
+        } else {
+            toastManager.show(type: .info, message: L10n.AI.Synthesis.Error.pageNotFound)
         }
     }
 
@@ -112,7 +282,7 @@ struct SynthesisView: View {
 
     private var entrySection: some View {
         Section {
-            synthesisEntryView
+            synthesisEntryView(columns: SynthesisGridConstants.desktopColumns)
         }
         .skipOnWatch { $0.listRowSeparator(.hidden) }
         .standardListRowInsets()
@@ -146,6 +316,7 @@ struct SynthesisView: View {
             }
             .padding(.vertical, DesignTokens.Spacing.tiny)
         }
+        .scrollIndicators(.hidden)
     }
 
     private var filteredDocs: [(SynthesisStore.SynthesisType, SynthesisStore.SynthesisDocument)] {
@@ -210,7 +381,9 @@ struct SynthesisView: View {
                             }
                         } else {
                             selectedDoc = doc
-                            showOutput = true
+                            if idiom != .mac {
+                                showOutput = true
+                            }
                         }
                     },
                     onRename: {
@@ -307,142 +480,4 @@ struct SynthesisView: View {
         editMode = .inactive
         HapticFeedback.shared.trigger(.success)
     }
-    
-    @ViewBuilder
-    private var outputSheet: some View {
-        AppSheetContainer(title: selectedDoc?.name ?? L10n.AI.Synthesis.title) {
-            Group {
-                if let doc = selectedDoc {
-                    SynthesisOutputContent(doc: doc)
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                if let doc = selectedDoc, !doc.sourcePageIDs.isEmpty {
-                    SynthesisSourcePagesBar(
-                        sourcePageIDs: doc.sourcePageIDs,
-                        store: store,
-                        onNavigate: { pageID in
-                            showOutput = false
-                            if store.pages.contains(where: { $0.id == pageID }) {
-                                router.selectedTab = .knowledge
-                                Task { @MainActor in
-                                    try? await Task.sleep(nanoseconds: AppConstants.Keys.ImportLimits.navigationTransitionDelayNS)
-                                    router.navigateToPage(id: pageID)
-                                }
-                            } else {
-                                toastManager.show(type: .info, message: L10n.AI.Synthesis.Error.pageNotFound)
-                            }
-                        }
-                    )
-                }
-            }
-        } headerActions: {
-            HStack(spacing: DesignTokens.Spacing.small) {
-                Button {
-                    if let doc = selectedDoc {
-                        AppPasteboard.string = doc.content
-                        HapticFeedback.shared.trigger(.success)
-                    }
-                } label: {
-                    Image(systemName: DesignTokens.Icons.copy)
-                }
-                .buttonStyle(.plain)
-                Button { exportAction() } label: {
-                    Image(systemName: DesignTokens.Icons.export)
-                }
-                .buttonStyle(.plain)
-                PanelCloseButton()
-                    .accessibilityLabel(L10n.Common.close)
-                    .keyboardShortcut(.cancelAction)
-            }
-        } footer: {
-            EmptyView()
-        }
-    }
-
-    private func exportAction() {
-        guard let doc = selectedDoc else { return }
-        Task {
-            do {
-                let url = try await synthesisStore.exportSynthesisDocument(doc)
-                await MainActor.run { 
-                    self.pdfURL = IdentifiableURL(url: url)
-                    HapticFeedback.shared.trigger(.success) 
-                }
-            } catch {
-                await MainActor.run { 
-                    self.exportError = error.localizedDescription
-                    self.showExportError = true 
-                }
-            }
-        }
-    }
-
-    private var synthesisEntryView: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
-            AppSectionHeader(
-                title: L10n.AI.Synthesis.actions,
-                icon: DesignTokens.Icons.wand,
-                trailing: AnyView(
-                    Button(action: {
-                        HapticFeedback.shared.trigger(.selection)
-                        showPromptWorkshop = true
-                    }) {
-                        HStack(spacing: DesignTokens.Spacing.tiny) {
-                            Image(systemName: DesignTokens.Icons.promptWorkshop)
-                            Text(L10n.AI.Prompt.Factory.title)
-                                .font(.caption.bold())
-                        }
-                        .foregroundStyle(Color.appAccent)
-                    }
-                    .buttonStyle(.plain)
-                )
-            )
-            .padding(.horizontal, DesignTokens.Spacing.tiny)
-            
-            AppAdaptiveGrid(
-                desktopColumns: SynthesisGridConstants.desktopColumns,
-                spacing: DesignTokens.Spacing.medium
-            ) {
-                ForEach(SynthesisStore.SynthesisType.allCases) { type in
-                    SynthesisActionButton(type: type, 
-                                         store: store, 
-                                         showNoPagesAlert: $showNoPagesAlert, 
-                                         showLimitAlert: $showLimitAlert,
-                                         showLLMAlert: $showLLMAlert,
-                                         selectedFilterType: $selectedFilterType,
-                                         selectedDoc: $selectedDoc,
-                                         showOutput: $showOutput)
-                }
-            }
-            .appContainer(padding: true)
-        }
-        .sheet(isPresented: $showPromptWorkshop) {
-            AppSheetContainer(title: L10n.AI.Prompt.Factory.title) {
-                PromptWorkshopView()
-            } headerActions: {
-                PanelCloseButton()
-                    .accessibilityLabel(L10n.Common.close)
-                    .keyboardShortcut(.cancelAction)
-            } footer: {
-                EmptyView()
-            }
-            .appDesktopSheetSize(.standard)
-        }
-    }
-}
-
-// MARK: - 列表行内边距辅助
-private extension View {
-    /// 标准列表行内边距（消除 SynthesisView 内重复的 listRowInsets + listRowBackground 链）
-    func standardListRowInsets() -> some View {
-        self.listRowInsets(EdgeInsets(top: 0, leading: DesignTokens.Spacing.standardPadding, bottom: DesignTokens.Spacing.loosePadding, trailing: DesignTokens.Spacing.standardPadding))
-            .listRowBackground(Color.clear)
-    }
-
-    /// 紧凑列表行内边距（bottom=0，用于空状态与条目行）
-    func compactListRowInsets() -> some View {
-        self.listRowInsets(EdgeInsets(top: 0, leading: DesignTokens.Spacing.standardPadding, bottom: 0, trailing: DesignTokens.Spacing.standardPadding))
-    }
-
 }

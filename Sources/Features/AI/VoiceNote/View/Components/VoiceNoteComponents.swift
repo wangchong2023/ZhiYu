@@ -29,19 +29,21 @@ struct SaveVoiceNoteSheet: View {
     @Environment(\.interfaceIdiom) private var idiom
     
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(
+            title: L10n.Voice.Speech.saveTitle,
+            mode: .form(
+                primaryTitle: L10n.Voice.Speech.saveToKnowledge,
+                onPrimary: saveNote
+            )
+        ) {
             ScrollView {
                 VStack(spacing: DesignTokens.Spacing.loosePadding) { // 20
                     titleField
                     typePicker
                     previewSection
-                    saveButton
                 }
                 .padding()
             }
-            .background(PageBackgroundView(accentColor: .appAccent))
-            .navigationTitle(L10n.Voice.Speech.saveTitle)
-.appNavigationBarTitleDisplayMode(.inline)
         }
     }
     
@@ -87,10 +89,6 @@ struct SaveVoiceNoteSheet: View {
                 .foregroundStyle(.appSecondary)
             content()
         }
-    }
-    
-    private var saveButton: some View {
-        AppFilledActionButton(title: L10n.Voice.Speech.saveToKnowledge, action: saveNote)
     }
     
     private func saveNote() {

@@ -13,6 +13,9 @@ import UFPCore
 import QuickLook
 import Dependencies
 import UFPDesignSystem
+#if canImport(PDFKit)
+import PDFKit
+#endif
 
 /// 预览用临时产物目录名（系统可随时清理，不落用户可见文档目录）
 private enum PreviewArtifactConstants {
@@ -25,17 +28,34 @@ private func isTextFile(path: String) -> Bool {
     return SystemConstants.FileExtension.textFileExtensions.contains(ext)
 }
 
+/// macOS 双栏工作台右侧即时预览载荷
+struct InlineImportPreview: Equatable {
+    let record: ImportRecord
+    let pdfURL: URL?
+    let text: String?
+    let filePath: String?
+
+    static func == (lhs: InlineImportPreview, rhs: InlineImportPreview) -> Bool {
+        lhs.record.id == rhs.record.id && lhs.pdfURL == rhs.pdfURL && lhs.filePath == rhs.filePath && lhs.text == rhs.text
+    }
+}
+
 struct ImportRecordSection: View {
     @State private var selectedCategory: String = FeatureConstants.CategoryFilter.all
     @State private var records: [ImportRecord] = []
     @State private var previewText: String?
     @State private var previewFilePath: String?
+    @State private var previewPDFURL: URL?
     @State private var previewRecord: ImportRecord?
     @State private var showTextPreview = false
     @State private var quickLookURL: URL?
     @Environment(Router.self) var router
     var onAITag: ((ImportRecord) -> Void)?
     var onManualEdit: ((ImportRecord) -> Void)?
+    /// macOS 双栏模式下的右侧即时预览回调（传入时点击记录优先在右侧面板实时预览，不强弹 Sheet）
+    var onSelectInlinePreview: ((InlineImportPreview) -> Void)?
+    /// 当导入记录未持久化 rawText 时，按关联 pageID 回退读取知识页面正文用于内联预览
+    var resolvePageContent: ((UUID) -> String?)?
 
     @Dependency(\.importRecordRepository) private var repo: any ImportRecordRepository
     @Dependency(\.urlOpener) private var urlOpener: any URLOpenerProtocol
@@ -73,9 +93,8 @@ struct ImportRecordSection: View {
                 flatCardList(records)
             }
         }
-        .sheet(isPresented: $showTextPreview) {
+        .appAdaptiveSheet(isPresented: $showTextPreview, preset: .large) {
             textPreviewSheetContent
-                .appDesktopSheetSize(.large)
         }
         .quickLookPreview($quickLookURL)
         .task { await loadRecords() }
@@ -84,20 +103,27 @@ struct ImportRecordSection: View {
     
     @ViewBuilder
     private var textPreviewSheetContent: some View {
-        NavigationStack {
+        AppSheetContainer(
+            title: previewRecord?.title ?? L10n.Ingest.rawContentTitle,
+            mode: .inspector { showTextPreview = false }
+        ) {
             Group {
+                #if canImport(PDFKit)
+                if let pdfURL = previewPDFURL {
+                    PDFPreviewWrapper(url: pdfURL)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if previewRecord?.category == FeatureConstants.SourceType.ocr {
+                    ocrFullPreviewView
+                } else {
+                    standardPreviewScrollView
+                }
+                #else
                 if previewRecord?.category == FeatureConstants.SourceType.ocr {
                     ocrFullPreviewView
                 } else {
                     standardPreviewScrollView
                 }
-            }
-            .navigationTitle(previewRecord?.category == FeatureConstants.SourceType.ocr ? (previewRecord?.title ?? L10n.Ingest.ocrScan) : L10n.Ingest.rawContentTitle)
-            .appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                appToolbarTrailing {
-                    Button(L10n.Common.close) { showTextPreview = false }
-                }
+                #endif
             }
         }
     }
@@ -129,11 +155,11 @@ struct ImportRecordSection: View {
                 }
                 
                 if previewRecord?.category != FeatureConstants.SourceType.voice {
-                    if let path = previewFilePath, !isTextFile(path: path) {
-                        FileTextPreviewView(filePath: path)
-                    } else {
-                        FormattedMarkdownText(text: cleanPreviewText(previewText ?? ""))
+                    if let text = previewText, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        FormattedMarkdownText(text: cleanPreviewText(text))
                             .padding(.top, DesignTokens.Spacing.tiny)
+                    } else if let path = previewFilePath {
+                        FileTextPreviewView(filePath: path)
                     }
                 }
             }
@@ -179,27 +205,102 @@ struct ImportRecordSection: View {
         #endif
 
         let handler = ImportPreviewHandler(urlOpener: urlOpener, shareSheet: shareSheet, router: router)
-        let action = handler.resolveAction(for: record, forceRaw: forceRaw)
+        let preferInline = !forceRaw && onSelectInlinePreview != nil
+        // macOS 双栏内联预览模式下，点击卡片（含手动输入记录）一律优先右侧直接预览，避免误弹编辑窗；编辑走右键菜单
+        let action = handler.resolveAction(for: record, forceRaw: forceRaw || preferInline)
+        applyPreviewAction(action, record: record, preferInline: preferInline)
+    }
 
+    private func applyPreviewAction(_ action: PreviewAction, record: ImportRecord, preferInline: Bool) {
         switch action {
         case .navigateToPage(let uuid):
-            router.navigateToPage(id: uuid)
+            if preferInline,
+               let pageText = resolvePageContent?(uuid),
+               !pageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                deliverPreview(record: record, pdfURL: nil, text: pageText, filePath: nil, preferInline: true)
+            } else {
+                router.navigateToPage(id: uuid)
+            }
         case .manualEdit:
             onManualEdit?(record)
         case .localTextFile(let path):
-            previewFilePath = path
-            previewText = nil
-            showTextPreview = true
+            let diskContent = try? String(contentsOfFile: path, encoding: .utf8)
+            let resolvedText = (diskContent?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                ? diskContent
+                : record.rawText
+            deliverPreview(record: record, pdfURL: nil, text: resolvedText, filePath: path, preferInline: preferInline)
         case .localBinaryFile(let url):
-            quickLookURL = url
+            presentLocalBinary(url, record: record, preferInline: preferInline)
         case .openURL(let url):
             Task { await urlOpener.open(url) }
         case .rawTextPreview(let text):
-            previewText = text
-            previewFilePath = nil
-            showTextPreview = true
+            deliverPreview(record: record, pdfURL: nil, text: text, filePath: nil, preferInline: preferInline)
         case .none:
             break
+        }
+    }
+
+    private func presentLocalBinary(_ url: URL, record: ImportRecord, preferInline: Bool) {
+        let ext = url.pathExtension.lowercased()
+        #if canImport(PDFKit)
+        if ext == SystemConstants.FileExtension.pdf {
+            if PDFKit.PDFDocument(url: url) != nil {
+                deliverPreview(record: record, pdfURL: url, text: nil, filePath: url.path, preferInline: preferInline)
+            } else {
+                // Demo 模拟或非二进制 PDF 文件回退为文本/Markdown 渲染，避免 PDFView 黑屏
+                let diskContent = try? String(contentsOf: url, encoding: .utf8)
+                let fallbackText = (diskContent?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                    ? diskContent
+                    : record.rawText
+                deliverPreview(record: record, pdfURL: nil, text: fallbackText, filePath: url.path, preferInline: preferInline)
+            }
+            return
+        }
+        #endif
+        if record.category == FeatureConstants.SourceType.ocr || ["png", "jpg", "jpeg", "heic", "webp"].contains(ext) {
+            let resolvedPath = refreshBundledDemoOCRIfNeeded(at: url, record: record)
+            deliverPreview(record: record, pdfURL: nil, text: record.rawText, filePath: resolvedPath, preferInline: preferInline)
+            return
+        }
+        quickLookURL = url
+    }
+
+    private enum DemoOCRResource {
+        static let folderScan = "ocr_folder_scan"
+        static let storeManual = "ocr_store_manual"
+        static let pngExtension = "png"
+    }
+
+    /// 若沙盒中存有旧版乱码 Demo OCR 图片，优先从 Bundle 同步最新高清原图
+    private func refreshBundledDemoOCRIfNeeded(at url: URL, record: ImportRecord) -> String {
+        let name = url.lastPathComponent
+        let bundleResource: String? = if record.title == L10n.InitialNotebook.PKM.title2 || name.contains(DemoOCRResource.folderScan) {
+            DemoOCRResource.folderScan
+        } else if record.title == L10n.InitialNotebook.Coffee.title2 || name.contains(DemoOCRResource.storeManual) {
+            DemoOCRResource.storeManual
+        } else {
+            nil
+        }
+        if let res = bundleResource, let bundleURL = Bundle.main.url(forResource: res, withExtension: DemoOCRResource.pngExtension) {
+            return bundleURL.path
+        }
+        return url.path
+    }
+
+    private func deliverPreview(
+        record: ImportRecord,
+        pdfURL: URL?,
+        text: String?,
+        filePath: String?,
+        preferInline: Bool
+    ) {
+        if preferInline, let onSelectInlinePreview {
+            onSelectInlinePreview(InlineImportPreview(record: record, pdfURL: pdfURL, text: text, filePath: filePath))
+        } else {
+            previewPDFURL = pdfURL
+            previewText = text
+            previewFilePath = filePath
+            showTextPreview = true
         }
     }
 
@@ -318,7 +419,12 @@ struct ImportRecordSection: View {
                     let fileURL = URL(fileURLWithPath: path)
                     Task { await shareSheet.presentShareSheet(items: [fileURL]) }
                 },
-                onEdit: { onManualEdit?(record) }
+                onEdit: {
+                    if onSelectInlinePreview != nil {
+                        previewContent(record)
+                    }
+                    onManualEdit?(record)
+                }
             )
         }
     }
@@ -340,6 +446,24 @@ struct ImportRecordSection: View {
         let defaultFetchLimit = 50
         let fetched = (try? await repo.fetchAll(category: cat, limit: defaultFetchLimit)) ?? []
         records = fetched.map { sanitizeRecordSize($0) }
+        selectInitialInlinePreviewIfNeeded()
+    }
+
+    /// macOS 双栏首次加载时静默选中首条可内联预览的记录（绝不触发弹窗或外部跳转）
+    private func selectInitialInlinePreviewIfNeeded() {
+        guard onSelectInlinePreview != nil, previewRecord == nil else { return }
+        let handler = ImportPreviewHandler(urlOpener: urlOpener, shareSheet: shareSheet, router: router)
+        for candidate in records {
+            let action = handler.resolveAction(for: candidate, forceRaw: true)
+            switch action {
+            case .localTextFile, .localBinaryFile, .rawTextPreview:
+                previewRecord = candidate
+                applyPreviewAction(action, record: candidate, preferInline: true)
+                return
+            default:
+                continue
+            }
+        }
     }
 
     /// 对旧有 Demo 数据库残留小字节记录进行实时自愈与计算修愈

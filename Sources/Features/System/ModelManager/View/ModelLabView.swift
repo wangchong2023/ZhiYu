@@ -116,9 +116,8 @@ public struct ModelLabView: View {
             }
         }
         .animation(.standardAnimation, value: labManager.selectedUseCase)
-        .sheet(isPresented: $showConfigSheet) {
+        .appAdaptiveSheet(isPresented: $showConfigSheet, preset: .standard) {
             configurationSheet
-                .appDesktopSheetSize(.standard)
         }
         .appFullScreenCover(item: $labManager.selectedUseCase) { useCase in
             useCaseDetailPanel(for: useCase)

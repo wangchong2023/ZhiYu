@@ -18,6 +18,7 @@ import UFPDesignSystem
 struct PluginCenterView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.interfaceIdiom) private var idiom
+    @Environment(\.isWideCanvas) private var isWideCanvas
     @Environment(Router.self) var router
     @Dependency(\.pluginRegistry) var registry
     @StateObject private var marketService: PluginMarketService
@@ -44,26 +45,60 @@ struct PluginCenterView: View {
             categoryPillsSection
                 .padding(.top, DesignTokens.Spacing.tiny)
             
-            // 2. 分段切换 (带动效)
-            Picker("", selection: $selectedTab) {
-                Text(L10n.Plugin.marketTitle).tag(0)
-                Text(L10n.Plugin.myPlugins).tag(1)
-            }
-            .labelsHidden()
-            .segmentedPickerStyleIfAvailable()
-            .padding(.horizontal)
-            .padding(.vertical, DesignTokens.Spacing.small)
-            
-            // 3. 内容主体
-            ScrollView {
-                Group {
-                    if selectedTab == 0 {
-                        marketSection
-                    } else {
-                        myPluginsSection
+            if isWideCanvas {
+                Divider()
+                AdaptiveSplitPane(
+                    persistenceKey: FeatureConstants.WorkspaceV2.SplitPersistenceKey.pluginCenter,
+                    minLeadingWidth: FeatureConstants.WorkspaceV2.splitMinWidth,
+                    defaultLeadingWidth: FeatureConstants.WorkspaceV2.splitDefaultWidth,
+                    maxLeadingWidth: FeatureConstants.WorkspaceV2.splitMaxWidth
+                ) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+                            Text(L10n.Plugin.marketTitle)
+                                .font(.headline)
+                                .foregroundStyle(.appText)
+                                .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+                                .padding(.top, DesignTokens.Spacing.medium)
+                            marketSection
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } trailing: {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+                            Text(L10n.Plugin.myPlugins)
+                                .font(.headline)
+                                .foregroundStyle(.appText)
+                                .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+                                .padding(.top, DesignTokens.Spacing.medium)
+                            myPluginsSection
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                // 2. 分段切换 (带动效)
+                Picker("", selection: $selectedTab) {
+                    Text(L10n.Plugin.marketTitle).tag(0)
+                    Text(L10n.Plugin.myPlugins).tag(1)
+                }
+                .labelsHidden()
+                .segmentedPickerStyleIfAvailable()
+                .padding(.horizontal)
+                .padding(.vertical, DesignTokens.Spacing.small)
+                
+                // 3. 内容主体
+                ScrollView {
+                    Group {
+                        if selectedTab == 0 {
+                            marketSection
+                        } else {
+                            myPluginsSection
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
         .background(PageBackgroundView(accentColor: .appAccent))

@@ -33,7 +33,7 @@ public struct OnDeviceTestView: View {
     }
 
     public var body: some View {
-        NavigationStack {
+        AppSheetContainer(title: L10n.AI.OnDevice.test, mode: .inspector()) {
             VStack(spacing: DesignTokens.Spacing.wide) {
                 promptInputSection
                 generateButton
@@ -42,16 +42,6 @@ public struct OnDeviceTestView: View {
                 Spacer()
             }
             .commonContentPadding(horizontal: DesignTokens.Spacing.standardPadding, vertical: DesignTokens.Spacing.standardPadding)
-            .background(PageBackgroundView(accentColor: .appAccent))
-            .navigationTitle(L10n.AI.OnDevice.test)
-.appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.Common.cancel) {
-                        dismiss()
-                    }
-                }
-            }
         }
     }
     

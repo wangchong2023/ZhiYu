@@ -30,7 +30,7 @@ struct PagePreviewSheet: View {
     let page: KnowledgePage
     
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(title: L10n.Search.base, mode: .inspector()) {
             ScrollView {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.large) {
                     // ── 顶部物理解耦卡片横幅 ──
@@ -120,9 +120,6 @@ struct PagePreviewSheet: View {
                     .padding(.bottom, DesignTokens.Spacing.huge)
                 }
             }
-            .background(themeManager.pageBackground())
-            .navigationTitle(L10n.Search.base)
-            .doneDismissToolbar()
         }
     }
 
@@ -149,7 +146,7 @@ struct SearchDiagnosticSheet: View {
     let info: SearchDiagnosticInfo
     
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(title: L10n.Search.Diag.title, mode: .inspector()) {
             ScrollView {
                 VStack(spacing: DesignTokens.Spacing.large) {
                     
@@ -315,9 +312,6 @@ struct SearchDiagnosticSheet: View {
                 }
                 .padding(.vertical)
             }
-            .background(themeManager.pageBackground())
-            .navigationTitle(L10n.Search.Diag.title)
-            .doneDismissToolbar()
         }
     }
 

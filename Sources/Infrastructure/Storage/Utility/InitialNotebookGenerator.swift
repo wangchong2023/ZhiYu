@@ -531,7 +531,7 @@ struct InitialNotebookGenerator {
                     category: category,
                     title: seed.title,
                     status: StorageConstants.OperationStatus.done,
-                    rawText: seed.rawTextSnippet,
+                    rawText: seed.rawTextSnippet ?? (category == StorageConstants.SourceType.manual ? seed.content : nil),
                     sourceURL: seed.sourceURL,
                     filePath: filePath,
                     fileSize: Int64((seed.rawTextSnippet ?? seed.content).utf8.count),

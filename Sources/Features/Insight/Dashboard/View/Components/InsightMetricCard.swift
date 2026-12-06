@@ -183,23 +183,29 @@ struct InsightMetricCard: View {
             Text(title)
                 .font(.system(size: DesignTokens.Typography.captionFontSize, weight: .medium))
                 .foregroundColor(.appSecondary)
+                .lineLimit(1)
 
             if showUnit {
                 HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Spacing.tiny) {
                     Text(value)
                         .font(valueFont)
+                        .monospacedDigit()
                         .foregroundColor(.appText)
+                        .lineLimit(1)
 
                     if let unit {
                         Text(unit)
                             .font(.caption2)
                             .foregroundColor(.appSecondary)
+                            .lineLimit(1)
                     }
                 }
             } else {
                 Text(value)
                     .font(valueFont)
+                    .monospacedDigit()
                     .foregroundColor(.appText)
+                    .lineLimit(1)
             }
         }
     }

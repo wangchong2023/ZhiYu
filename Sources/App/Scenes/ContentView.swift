@@ -41,7 +41,8 @@ struct ContentView: View {
 
     @State internal var showSidebar = false
     @State internal var splitColumnVisibility: NavigationSplitViewVisibility = .all
-    @State internal var isKnowledgeSidebarVisible = true
+    /// macOS 知识库二级导航默认折叠，由统一主侧边栏承载核心入口以释放 220pt 主画布宽度
+    @State internal var isKnowledgeSidebarVisible = false
     // Bug #71 修复：AuthSession 是 @Observable，@State 包装单例语义错误且不保证
     // 内部属性变化触发重绘。改为直接引用单例，@Observable 会自动追踪。
     internal var authSession = AuthSession.shared
@@ -109,7 +110,7 @@ struct ContentView: View {
             authService: authService
         ))
         .animation(DesignTokens.Animation.Config.prominentSpring, value: authSession.isLoggedIn || authSession.isGuest)
-        .animation(DesignTokens.Animation.Config.prominentSpring, value: vaultService.selectedVaultID != nil)
+        .animation(.easeOut(duration: DesignTokens.Animation.fastDuration), value: vaultService.selectedVaultID != nil)
         .environmentObject(MedalService.shared)
         .environment(\.locale, router.currentLocale)
         .onReceive(NotificationCenter.default.publisher(for: .databaseStateDidChange)) { _ in
