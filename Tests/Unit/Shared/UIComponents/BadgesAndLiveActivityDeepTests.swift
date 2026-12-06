@@ -28,6 +28,10 @@ final class BadgesAndLiveActivityDeepTests: XCTestCase {
         let badge = AIRainbowGlowBadge()
             .environment(Router.shared)
         let window = TestWindowFactory.makeWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
         let host = UIHostingController(rootView: badge)
         window.rootViewController = host
         window.makeKeyAndVisible()
@@ -58,6 +62,10 @@ final class BadgesAndLiveActivityDeepTests: XCTestCase {
         let contentView = ContentView()
             .snapshotEnvironment()
         let window = TestWindowFactory.makeWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
         let host = UIHostingController(rootView: contentView)
         window.rootViewController = host
         window.makeKeyAndVisible()
@@ -67,7 +75,7 @@ final class BadgesAndLiveActivityDeepTests: XCTestCase {
         // 2. 选择有效笔记本渲染主容器
         let testVault = Vault(name: "TestVault")
         vaultService.vaults = [testVault]
-        vaultService.selectVault(testVault)
+        vaultService.selectedVaultID = testVault.id
         
         host.view.setNeedsLayout()
         host.view.layoutIfNeeded()
