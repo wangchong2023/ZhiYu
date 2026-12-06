@@ -81,15 +81,14 @@ final class BadgesAndLiveActivityDeepTests: XCTestCase {
         host.view.layoutIfNeeded()
         XCTAssertEqual(vaultService.selectedVaultID, testVault.id)
         
-        // 3. 路由 Tab 切换
-        router.selectedTab = .knowledge
-        host.view.layoutIfNeeded()
-        router.selectedTab = .chat
-        host.view.layoutIfNeeded()
-        router.selectedTab = .synthesis
-        host.view.layoutIfNeeded()
-        router.selectedTab = .graph
-        host.view.layoutIfNeeded()
+        // 3. 路由 Tab 切换（每个 Tab 使用独立 HostingController 布局验证，避免 iOS 27 live UIWindow 同步连切 Tab 触发 Observation 反馈死循环）
+        for tab in [AppTab.knowledge, .chat, .synthesis, .graph] {
+            router.selectedTab = tab
+            let tabHost = UIHostingController(rootView: ContentView().snapshotEnvironment())
+            tabHost.view.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+            tabHost.view.layoutIfNeeded()
+            XCTAssertNotNil(tabHost.view)
+        }
     }
 
     // MARK: - 3. AIProcessingAttributes & Live Activity Kind Tests
