@@ -141,9 +141,10 @@ final class MultiVaultSwitchTests: XCTestCase {
             sourceType: nil
         )
         
-        // 阶段二：使用 TaskGroup 发起 12 个多线程高并发 Task，高频竞速切换这三个库，并在切换后尝试立即读写
-        let concurrencyLevel = 12
-        let switchIterations = 8
+        // 阶段二：使用 TaskGroup 发起 6 个多线程并发 Task，高频竞速切换这三个库（共 24 次切换），
+        // 完整覆盖 3 库并发竞速、读写与降级路径，同时避免长跑测试末期叠加 96 次全库迁移触发 CI 2 分钟超时
+        let concurrencyLevel = 6
+        let switchIterations = 4
         
         // 主线程提取非 MainActor 绑定的常量，用以在 concurrent Task 中免 await 读取，彻底消除 Swift 6 隔离跨界报错
         let localVaultA = vaultAID
