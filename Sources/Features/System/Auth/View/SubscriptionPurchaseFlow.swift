@@ -22,6 +22,8 @@ struct SubscriptionPurchaseFlow: View {
     @Binding var isUpgradeSuccess: Bool
     @Binding var errorMessage: String?
     let selectedCycle: BillingCycle
+    var pricing: SubscriptionPricingDisplay = .fallback
+    var loadedProducts: [Product] = []
 
     private var storeKitService: StoreKitService { StoreKitService.shared }
 
@@ -29,8 +31,8 @@ struct SubscriptionPurchaseFlow: View {
         VStack(spacing: DesignTokens.Spacing.small) {
             // 购买按钮
             let btnText: String = selectedCycle == .yearly
-                ? L10n.Auth.upgradeToProYearly
-                : L10n.Auth.upgradeToProMonthly
+                ? pricing.upgradeYearlyButtonText
+                : pricing.upgradeMonthlyButtonText
 
             AppPrimaryButton(
                 title: btnText,
@@ -89,8 +91,13 @@ struct SubscriptionPurchaseFlow: View {
                 : AppConstants.Subscription.yearlyProductId
 
             do {
-                let products = try await Product.products(for: [productId])
-                if let product = products.first {
+                let product: Product?
+                if let cached = loadedProducts.first(where: { $0.id == productId }) {
+                    product = cached
+                } else {
+                    product = try await Product.products(for: [productId]).first
+                }
+                if let product {
                     let result = try await product.purchase()
                     switch result {
                     case .success(let verification):

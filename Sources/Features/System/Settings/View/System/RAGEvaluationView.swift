@@ -50,6 +50,7 @@ struct RAGEvaluationView: View {
     @State private var selectedDays = FeatureConstants.RAGEvaluation.defaultSelectedDays
     @State private var isLoading = true
     @State private var activeTooltip: String?
+    @Environment(\.isWideCanvas) private var isWideCanvas
     @State private var selectedTab: EvalTab = .retrieval
 
     var body: some View {
@@ -61,49 +62,94 @@ struct RAGEvaluationView: View {
             } else {
                 ScrollView {
                     VStack(spacing: DesignTokens.Spacing.wide) {
-                        HStack(spacing: DesignTokens.Spacing.medium) {
-                            Picker("", selection: $selectedTab) {
-                                ForEach(EvalTab.allCases) { tab in
-                                    Text(tab.title).tag(tab)
-                                }
+                        if isWideCanvas {
+                            HStack {
+                                Spacer()
+                                RAGTimeRangePicker(selectedDays: $selectedDays)
                             }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-                            .fixedSize()
+                            .padding(.horizontal, DesignTokens.Spacing.small)
 
-                            Spacer()
+                            HStack(alignment: .top, spacing: DesignTokens.Spacing.loosePadding) {
+                                RAGRetrievalPanel(
+                                    avgScores: avgScores,
+                                    hitRate: hitRate, mrr: mrr, ndcg: ndcg,
+                                    recall: recall, f1Score: f1Score, mapScore: mapScore,
+                                    latency: latency,
+                                    activeTooltip: $activeTooltip
+                                )
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
 
-                            RAGTimeRangePicker(selectedDays: $selectedDays)
-                        }
-                        .padding(.horizontal, DesignTokens.Spacing.small)
+                                RAGGenerationPanel(
+                                    avgScores: avgScores,
+                                    activeTooltip: $activeTooltip
+                                )
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                            }
 
-                        switch selectedTab {
-                        case .retrieval:
-                            RAGRetrievalPanel(
-                                avgScores: avgScores,
-                                hitRate: hitRate, mrr: mrr, ndcg: ndcg,
-                                recall: recall, f1Score: f1Score, mapScore: mapScore,
-                                latency: latency,
-                                activeTooltip: $activeTooltip
-                            )
-                        case .generation:
-                            RAGGenerationPanel(
-                                avgScores: avgScores,
-                                activeTooltip: $activeTooltip
-                            )
-                        case .evaluation:
-                            RAGSatisfactionPanel(
-                                satisfactionRate: satisfactionRate,
-                                satisfactionThumbsUp: satisfactionThumbsUp,
-                                satisfactionThumbsDown: satisfactionThumbsDown
-                            )
-                            RAGCostPanel(tokenEfficiency: tokenEfficiency)
+                            HStack(alignment: .top, spacing: DesignTokens.Spacing.loosePadding) {
+                                RAGSatisfactionPanel(
+                                    satisfactionRate: satisfactionRate,
+                                    satisfactionThumbsUp: satisfactionThumbsUp,
+                                    satisfactionThumbsDown: satisfactionThumbsDown
+                                )
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+
+                                RAGCostPanel(tokenEfficiency: tokenEfficiency)
+                                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                            }
+
                             if let governance {
                                 RAGEvaluationHistoryPanel(
                                     recentEvaluations: recentEvaluations,
                                     governance: governance,
                                     onReload: { await loadData() }
                                 )
+                            }
+                        } else {
+                            HStack(spacing: DesignTokens.Spacing.medium) {
+                                Picker("", selection: $selectedTab) {
+                                    ForEach(EvalTab.allCases) { tab in
+                                        Text(tab.title).tag(tab)
+                                    }
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.segmented)
+                                .fixedSize()
+
+                                Spacer()
+
+                                RAGTimeRangePicker(selectedDays: $selectedDays)
+                            }
+                            .padding(.horizontal, DesignTokens.Spacing.small)
+
+                            switch selectedTab {
+                            case .retrieval:
+                                RAGRetrievalPanel(
+                                    avgScores: avgScores,
+                                    hitRate: hitRate, mrr: mrr, ndcg: ndcg,
+                                    recall: recall, f1Score: f1Score, mapScore: mapScore,
+                                    latency: latency,
+                                    activeTooltip: $activeTooltip
+                                )
+                            case .generation:
+                                RAGGenerationPanel(
+                                    avgScores: avgScores,
+                                    activeTooltip: $activeTooltip
+                                )
+                            case .evaluation:
+                                RAGSatisfactionPanel(
+                                    satisfactionRate: satisfactionRate,
+                                    satisfactionThumbsUp: satisfactionThumbsUp,
+                                    satisfactionThumbsDown: satisfactionThumbsDown
+                                )
+                                RAGCostPanel(tokenEfficiency: tokenEfficiency)
+                                if let governance {
+                                    RAGEvaluationHistoryPanel(
+                                        recentEvaluations: recentEvaluations,
+                                        governance: governance,
+                                        onReload: { await loadData() }
+                                    )
+                                }
                             }
                         }
                     }

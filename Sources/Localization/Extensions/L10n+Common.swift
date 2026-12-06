@@ -136,6 +136,30 @@ extension L10n {
             public static var tagManager: String { Common.tr("sidebar.tagManager") }
             public static var plugins: String { Common.tr("sidebar.plugins") }
             public static var collaboration: String { Common.tr("sidebar.collaboration") }
+            public static var pinnedPages: String { Common.tr("sidebar.pinnedPages") }
+            public static var recentPages: String { Common.tr("sidebar.recentPages") }
+            public static var topTags: String { Common.tr("sidebar.topTags") }
+        }
+
+        public enum Workspace {
+            public static var focusMode: String { Common.tr("workspace.focusMode") }
+            public static var exitFocusMode: String { Common.tr("workspace.exitFocusMode") }
+            public static var splitMode: String { Common.tr("workspace.splitMode") }
+            public static var insertMermaid: String { Common.tr("workspace.insertMermaid") }
+            public static var mermaidFlowchart: String { Common.tr("workspace.mermaidFlowchart") }
+            public static var mermaidMindmap: String { Common.tr("workspace.mermaidMindmap") }
+            public static var mermaidSequence: String { Common.tr("workspace.mermaidSequence") }
+            public static var dropFilesHint: String { Common.tr("workspace.dropFilesHint") }
+            public static var statusBarReady: String { Common.tr("workspace.statusBarReady") }
+            public static var statusBarRunningTasks: String { Common.tr("workspace.statusBarRunningTasks") }
+            public static var selectPageHint: String { Common.tr("workspace.selectPageHint") }
+            public static var contentPreview: String { Common.tr("workspace.contentPreview") }
+            public static var ragDiagnostics: String { Common.tr("workspace.ragDiagnostics") }
+            public static var openFullPage: String { Common.tr("workspace.openFullPage") }
+            public static var executionLogs: String { Common.tr("workspace.executionLogs") }
+            public static var pipelineStages: String { Common.tr("workspace.pipelineStages") }
+            public static var toggleInspector: String { Common.tr("workspace.toggleInspector") }
+            public static var quickSearch: String { Common.tr("workspace.quickSearch") }
         }
 
         public enum Tab {

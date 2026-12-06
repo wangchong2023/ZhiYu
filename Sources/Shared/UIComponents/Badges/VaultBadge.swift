@@ -23,6 +23,9 @@ struct VaultBadge: View {
     @Environment(\.interfaceIdiom) private var idiom
     @Environment(Router.self) private var router
     @State private var showsNotebookPicker = false
+    @State private var hoveredRowID: String?
+
+    private static let backToHubRowID = "backToHub"
 
     @Dependency(\.vaultBadgeInteractionPolicy) private var interactionPolicy: any VaultBadgeInteractionPolicyProtocol
 
@@ -82,18 +85,41 @@ struct VaultBadge: View {
     }
     
     private func notebookPicker(currentVault: Vault) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
             Button {
                 showsNotebookPicker = false
                 withAnimation(.appStandard) {
                     vaultService.exitVault()
                 }
             } label: {
-                Label(L10n.Vault.backToHub, systemImage: DesignTokens.Icons.backToHub)
+                HStack(spacing: DesignTokens.Spacing.small) {
+                    Image(systemName: DesignTokens.Icons.backToHub)
+                        .frame(width: DesignTokens.IconSize.medium, alignment: .center)
+                    Text(L10n.Vault.backToHub)
+                        .lineLimit(1)
+                    Spacer()
+                }
+                .foregroundStyle(.appAccent)
+                .padding(.horizontal, DesignTokens.Spacing.small)
+                .padding(.vertical, DesignTokens.Spacing.tightPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    hoveredRowID == Self.backToHubRowID
+                        ? Color.appAccent.opacity(DesignTokens.Opacity.subtle)
+                        : Color.clear
+                )
+                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHoverIfAvailable { hovering in
+                hoveredRowID = hovering ? Self.backToHubRowID : (hoveredRowID == Self.backToHubRowID ? nil : hoveredRowID)
             }
             .accessibilityIdentifier("vaultBackToHubButton")
 
             Divider()
+                .padding(.vertical, DesignTokens.Spacing.atomic)
+
             ViewThatFits(in: .vertical) {
                 notebookRows(currentVault: currentVault)
                 ScrollView {
@@ -101,30 +127,50 @@ struct VaultBadge: View {
                 }
             }
         }
-        .padding(DesignTokens.Spacing.standardPadding)
-        .frame(width: DesignTokens.Spacing.Sidebar.popoverDefaultWidth)
+        .padding(DesignTokens.Spacing.small)
+        .frame(width: DesignTokens.Spacing.Sidebar.macCompactWidth)
         .frame(maxHeight: DesignTokens.Spacing.Sidebar.popoverDefaultWidth)
         .fixedSize(horizontal: false, vertical: true)
     }
 
     private func notebookRows(currentVault: Vault) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.atomic) {
             ForEach(vaultService.vaults) { notebook in
+                let isCurrent = notebook.id == currentVault.id
+                let rowID = notebook.id.uuidString
                 Button {
                     showsNotebookPicker = false
                     router.openNotebook(notebook, using: vaultService)
                 } label: {
-                    HStack {
+                    HStack(spacing: DesignTokens.Spacing.small) {
+                        Text(notebook.defaultEmojiIcon)
+                            .font(.subheadline)
+                            .frame(width: DesignTokens.IconSize.medium, alignment: .center)
                         Text(notebook.name)
                             .lineLimit(1)
+                            .foregroundStyle(isCurrent ? .secondary : .primary)
                         Spacer()
-                        if notebook.id == currentVault.id {
+                        if isCurrent {
                             Image(systemName: DesignTokens.Icons.check)
+                                .foregroundStyle(.appAccent)
                         }
                     }
+                    .padding(.horizontal, DesignTokens.Spacing.small)
+                    .padding(.vertical, DesignTokens.Spacing.tightPadding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        !isCurrent && hoveredRowID == rowID
+                            ? Color.appAccent.opacity(DesignTokens.Opacity.subtle)
+                            : Color.clear
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius))
                     .contentShape(Rectangle())
                 }
-                .disabled(notebook.id == currentVault.id)
+                .buttonStyle(.plain)
+                .onHoverIfAvailable { hovering in
+                    hoveredRowID = hovering ? rowID : (hoveredRowID == rowID ? nil : hoveredRowID)
+                }
+                .disabled(isCurrent)
                 .accessibilityIdentifier("vaultChoice_\(notebook.id)")
             }
         }

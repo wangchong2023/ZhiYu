@@ -62,6 +62,7 @@ public struct WatchFlashView: View {
         }
         .tabViewStyle(.page)
         .navigationTitle(L10n.Widget.dailyInsight)
+        .containerBackground(Color.appAccent.gradient, for: .tabView)
     }
 }
 

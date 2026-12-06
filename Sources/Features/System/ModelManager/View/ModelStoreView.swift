@@ -147,9 +147,8 @@ public struct ModelStoreView: View {
         ) { result in
             handleModelImportResult(result)
         }
-        .sheet(isPresented: $showHFTokenSheet) {
+        .appAdaptiveSheet(isPresented: $showHFTokenSheet, preset: .compact) {
             hfTokenConfigSheet
-                .appDesktopSheetSize(.compact)
         }
         .alert(item: $alertManifest) { manifest in
             let requiredGb = String(format: "%.1f", manifest.minDeviceMemoryInGb)
@@ -289,64 +288,18 @@ public struct ModelStoreView: View {
         }
     }
 
-    @ViewBuilder
+    /// 跨平台模型源与 Token 配置弹窗（统一由 AppSheetContainer 驱动桌面/移动端布局）
     private var hfTokenConfigSheet: some View {
-        if idiom == .mac {
-            desktopTokenConfigSheet
-        } else {
-            mobileTokenConfigSheet
-        }
-    }
-
-    /// 桌面端将标题、表单和操作区置于同一主题背景中。
-    private var desktopTokenConfigSheet: some View {
-        AppSheetContainer(title: L10n.ModelManager.ModelSource.title) {
+        AppSheetContainer(
+            title: L10n.ModelManager.ModelSource.title,
+            mode: .form(
+                primaryTitle: L10n.Common.save,
+                onCancel: { showHFTokenSheet = false },
+                onPrimary: saveTokenConfiguration
+            )
+        ) {
             modelSourceFormContent
-        } headerActions: {
-            EmptyView()
-        } footer: {
-            HStack(spacing: DesignTokens.Spacing.small) {
-                Spacer()
-                Button(L10n.Common.cancel) {
-                    showHFTokenSheet = false
-                }
-                .keyboardShortcut(.cancelAction)
-                Button(L10n.Common.save) {
-                    saveTokenConfiguration()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-            }
-            .padding(DesignTokens.Spacing.standardPadding)
         }
-    }
-
-    /// 移动端保留系统导航栏与操作位置。
-    private var mobileTokenConfigSheet: some View {
-        NavigationStack {
-            ZStack {
-                themeManager.pageBackground()
-                    .ignoresSafeArea()
-
-                modelSourceFormContent
-            }
-            .navigationTitle(L10n.ModelManager.ModelSource.title)
-            .appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.Common.cancel) {
-                        showHFTokenSheet = false
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.Common.save) {
-                        saveTokenConfiguration()
-                    }
-                }
-            }
-        }
-        .tint(themeManager.accentColor)
-        .preferredColorScheme(themeManager.colorSchemeMode.preferredColorScheme)
     }
 
     /// 仅在确认保存时提交来源偏好和令牌。

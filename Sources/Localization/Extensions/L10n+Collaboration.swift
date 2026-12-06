@@ -73,5 +73,24 @@ extension L10n {
             public static var maxPeers: String { Localized.tr("collab.info.maxPeers", table: t) }
             public static var local: String { Localized.tr("collab.info.local", table: t) }
         }
+
+        public enum qr {
+            public static var title: String { Localized.tr("collab.qr.title", table: t) }
+            public static var subtitle: String { Localized.tr("collab.qr.subtitle", table: t) }
+            public static var inviteCode: String { Localized.tr("collab.qr.inviteCode", table: t) }
+            public static var copyLink: String { Localized.tr("collab.qr.copyLink", table: t) }
+            public static var copied: String { Localized.tr("collab.qr.copied", table: t) }
+            public static var regenerate: String { Localized.tr("collab.qr.regenerate", table: t) }
+            public static var appleChannel: String { Localized.tr("collab.qr.appleChannel", table: t) }
+            public static var crossOSChannel: String { Localized.tr("collab.qr.crossOSChannel", table: t) }
+            public static var joinByLinkPlaceholder: String { Localized.tr("collab.qr.joinByLinkPlaceholder", table: t) }
+            public static var joinByLinkAction: String { Localized.tr("collab.qr.joinByLinkAction", table: t) }
+            public static var invalidInviteLink: String { Localized.tr("collab.qr.invalidInviteLink", table: t) }
+            public static var scanAppleDevices: String { Localized.tr("collab.qr.scanAppleDevices", table: t) }
+            public static var appleJoinHint: String { Localized.tr("collab.qr.appleJoinHint", table: t) }
+            public static var inviteExpired: String { Localized.tr("collab.qr.inviteExpired", table: t) }
+            public static var refreshed: String { Localized.tr("collab.qr.refreshed", table: t) }
+            public static var startHostingToGenerate: String { Localized.tr("collab.qr.startHostingToGenerate", table: t) }
+        }
     }
 }

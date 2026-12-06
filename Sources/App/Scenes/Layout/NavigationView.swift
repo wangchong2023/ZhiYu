@@ -66,7 +66,12 @@ struct DetailContentView: View {
     @ViewBuilder
     private func destinationView(for selection: SidebarSelection?) -> some View {
         if let selection = selection {
-            ViewFactory.makeView(for: selection.asRoute())
+            if case .tag(let tag) = selection {
+                TagCloudView(initialTag: tag)
+                    .id("tag-\(tag)")
+            } else {
+                ViewFactory.makeView(for: selection.asRoute())
+            }
         } else {
             appLandingView
         }

@@ -56,12 +56,19 @@ struct NotebookFormSheet: View {
     private let iconOptions = DesignTokens.Icons.Notebook.options
     
     var body: some View {
-        AppSheetContainer(title: title) {
-            ZStack {
-                themeManager.pageBackground()
-                    .ignoresSafeArea()
-                
-                ScrollView {
+        AppSheetContainer(
+            title: title,
+            mode: .form(
+                primaryTitle: submitLabel,
+                isPrimaryDisabled: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                primaryAccessibilityID: FeatureConstants.WorkspaceV2.notebookSubmitAccessibilityID,
+                onPrimary: {
+                    onSubmit()
+                    dismiss()
+                }
+            )
+        ) {
+            ScrollView {
                     VStack(spacing: DesignTokens.Spacing.huge) {
                         // 1. 图标选择
                         VStack(spacing: DesignTokens.Spacing.medium) {
@@ -134,25 +141,6 @@ struct NotebookFormSheet: View {
                         .padding(.horizontal)
                     }
                 }
-            }
-        } headerActions: {
-            PanelCloseButton()
-                .accessibilityLabel(L10n.Common.close)
-                .keyboardShortcut(.cancelAction)
-        } footer: {
-            HStack(spacing: DesignTokens.Spacing.small) {
-                Spacer()
-                Button(L10n.Common.cancel) { dismiss() }
-                Button(submitLabel) {
-                    onSubmit()
-                    dismiss()
-                }
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("notebook_submit_button")
-            }
-            .padding(DesignTokens.Spacing.standardPadding)
         }
     }
 

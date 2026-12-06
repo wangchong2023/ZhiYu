@@ -466,9 +466,9 @@ extension AppConstants {
         /// 引用 SystemConstants.Version.defaultSemVer 作为默认值
         public static let semVer: String = SystemConstants.Version.defaultSemVer
         /// Git 短提交哈希（构建时自动注入）
-        public static let gitShortHash = "c9529d3d"
+        public static let gitShortHash = "b691d142"
         /// 构建时间戳 ISO 8601（构建时自动注入）
-        public static let buildTimestamp = "2026-12-02T01:51:02Z"
+        public static let buildTimestamp = "2026-12-03T13:01:25Z"
     }
 
     /// 通用格式化常量

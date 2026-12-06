@@ -137,9 +137,8 @@ struct GraphInsightsPanel: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.bottom, DesignTokens.Spacing.small)
-                .sheet(isPresented: $showGuide) {
+                .appAdaptiveSheet(isPresented: $showGuide, preset: .standard) {
                     GraphConceptGuideSheet()
-                        .appDesktopSheetSize(.standard)
                 }
 
                 insightSection(
@@ -325,8 +324,8 @@ struct GraphConceptGuideSheet: View {
     @Environment(\.dismiss) var dismiss
     
     var body: some View {
-        AppSheetContainer(title: L10n.Graph.guide.sheetTitle) {
-        ScrollView {
+        AppSheetContainer(title: L10n.Graph.guide.sheetTitle, mode: .inspector()) {
+            ScrollView {
             VStack(spacing: DesignTokens.Spacing.huge) {
                 // 2. 3D 概念指南干净的图示
                 VStack(spacing: 0) {
@@ -360,13 +359,8 @@ struct GraphConceptGuideSheet: View {
                 Spacer(minLength: DesignTokens.Spacing.huge)
             }
             .padding(DesignTokens.Spacing.huge)
+            }
         }
-        } headerActions: {
-            PanelCloseButton()
-        } footer: {
-            EmptyView()
-        }
-        .presentationDetents([.large])
     }
     
     /// 实色饱满圆形 + 高对比度白图标的高阶排版，在深浅色模式下都拥有完美的色彩表现力与无障碍阅读对比度

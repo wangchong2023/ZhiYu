@@ -75,6 +75,7 @@ struct NotebookHubDesktopHeroBar: View {
     @Bindable var viewModel: NotebookHubViewModel
     let notebookCount: Int
     let totalPageCount: Int
+    @FocusState private var isSearchFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.standardPadding) {
@@ -113,6 +114,13 @@ struct NotebookHubDesktopHeroBar: View {
                         TextField(L10n.Search.base, text: $viewModel.searchText)
                             .textFieldStyle(.plain)
                             .font(.subheadline)
+                            .focused($isSearchFocused)
+                            .onAppear {
+                                // 阻止 macOS 切入工作台时自动把第一个 TextField 设为 First Responder，避免吞掉首次点击卡片
+                                DispatchQueue.main.async {
+                                    isSearchFocused = false
+                                }
+                            }
                         if !viewModel.searchText.isEmpty {
                             Button { viewModel.searchText = "" } label: {
                                 ClearSearchButton()

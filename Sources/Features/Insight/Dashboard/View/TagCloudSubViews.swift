@@ -62,7 +62,7 @@ extension TagCloudViewContent {
     var tagScrollView: some View {
         let isListMode = displayMode == .list
         let tags = coordinator.filteredTags
-        let shouldCollapse = isListMode && tags.count > InsightBusinessConstants.tagCollapseThreshold && !isExpanded
+        let shouldCollapse = !isWideCanvas && isListMode && tags.count > InsightBusinessConstants.tagCollapseThreshold && !isExpanded
         let displayedTags = shouldCollapse ? Array(tags.prefix(InsightBusinessConstants.tagCollapseThreshold)) : tags
 
         return VStack(spacing: 0) {
@@ -80,8 +80,8 @@ extension TagCloudViewContent {
                     }
                     .padding(DesignTokens.Spacing.medium)
                 }
-                .frame(maxHeight: isExpanded ? .infinity : DesignTokens.Metrics.maxTagCloudHeight)
-                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxHeight: (isWideCanvas || isExpanded) ? .infinity : DesignTokens.Metrics.maxTagCloudHeight)
+                .fixedSize(horizontal: false, vertical: !isWideCanvas)
                 .overlay(alignment: .bottom) {
                     if shouldCollapse {
                         LinearGradient(
@@ -99,7 +99,7 @@ extension TagCloudViewContent {
                     .frame(minHeight: bubbleCanvasMinHeight, maxHeight: .infinity)
             }
 
-            if isListMode && tags.count > InsightBusinessConstants.tagCollapseThreshold {
+            if !isWideCanvas && isListMode && tags.count > InsightBusinessConstants.tagCollapseThreshold {
                 expandCollapseButton
             }
         }

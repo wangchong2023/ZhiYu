@@ -147,9 +147,8 @@ extension SettingsView {
                 Text(L10n.Settings.privacyModeDesc)
             }
         }
-        .sheet(isPresented: $showUpgradeSheet) {
+        .appAdaptiveSheet(isPresented: $showUpgradeSheet, preset: .large) {
             SubscriptionPlanView()
-                .appDesktopSheetSize(.large)
         }
     }
 

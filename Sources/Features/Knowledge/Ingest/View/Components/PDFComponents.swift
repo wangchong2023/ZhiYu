@@ -61,28 +61,26 @@ struct PDFIngestSheet: View {
     @Environment(\.dismiss) private var dismiss
     
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(
+            title: L10n.Ingest.PDF.ingestToKnowledge,
+            mode: .form(
+                primaryTitle: L10n.Ingest.PDF.ingest,
+                isPrimaryDisabled: targetTitle.isEmpty || isLoadingPreview,
+                onPrimary: {
+                    Task {
+                        await ingestContent()
+                    }
+                }
+            )
+        ) {
             Form {
                 targetSection
                 rangeSection
                 highlightsSection
                 previewSection
             }
+            .appGroupedFormStyle()
             .scrollContentBackground(.hidden)
-            .background(PageBackgroundView(accentColor: .appAccent))
-            .navigationTitle(L10n.Ingest.PDF.ingestToKnowledge)
-.appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .automatic) {
-                    Button(L10n.Ingest.PDF.ingest) {
-                        Task {
-                            await ingestContent()
-                        }
-                    }
-                    .fontWeight(.semibold)
-                    .disabled(targetTitle.isEmpty || isLoadingPreview)
-                }
-            }
             .onAppear {
                 targetTitle = documentInfo.title
                 pageEnd = documentInfo.pageCount

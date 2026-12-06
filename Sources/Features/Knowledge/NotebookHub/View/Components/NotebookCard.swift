@@ -87,12 +87,13 @@ struct NotebookCard: View {
                     .strokeBorder(.primary.opacity(DesignTokens.Opacity.faint), lineWidth: 0.5)
             )
             .premiumAmbientShadow(color: .primary.opacity(DesignTokens.Opacity.light), radius: 10)
-            .scaleOnHover()
-            // 绑定长按上下文菜单 (ContextMenu)，支持重命名与沙盒物理彻底擦除
-            .contextMenu { NotebookContextMenu(notebook: notebook, viewModel: viewModel) }
+            .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius, style: .continuous))
         }
         // 绑定 Task 2 微动效交互的核心成果，使用户物理压下卡片时得到即时的 Spring 回弹与下沉反馈
         .buttonStyle(AppCardButtonStyle())
+        // 将 hover 缩放与右键菜单放在 Button 外层，避免 macOS 下 label 内联手势吞掉首次点击
+        .scaleOnHover()
+        .contextMenu { NotebookContextMenu(notebook: notebook, viewModel: viewModel) }
         .accessibilityIdentifier("UITest_EnterVault_\(notebook.id.uuidString.prefix(8))")
         .accessibilityAddTraits(.isButton)
         .accessibilityElement(children: .combine)

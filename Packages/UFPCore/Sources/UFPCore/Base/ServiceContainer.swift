@@ -139,8 +139,6 @@ public final class ServiceContainer: @unchecked Sendable {
             let removedCount: Int
             let removedKeys: [String]
         }
-        let resetCallStackDepth = 5
-        let callSite = Thread.callStackSymbols.prefix(resetCallStackDepth).joined(separator: "\n")
         let outcome: ResetOutcome = lock.withLock {
             if isProductionChainPopulated {
                 return ResetOutcome(shouldBlock: true, removedCount: 0, removedKeys: [])
@@ -154,6 +152,8 @@ public final class ServiceContainer: @unchecked Sendable {
         let removedCount = outcome.removedCount
         let removedKeys = outcome.removedKeys
         if shouldBlock {
+            let resetCallStackDepth = 5
+            let callSite = Thread.callStackSymbols.prefix(resetCallStackDepth).joined(separator: "\n")
             let msg = "[ServiceContainer] reset() BLOCKED: production DI chain is complete. Call site:\n\(callSite)"
             os_log(.error, log: diLog, "%{public}@", msg)
             MinimalLogger.shared.warning(msg)

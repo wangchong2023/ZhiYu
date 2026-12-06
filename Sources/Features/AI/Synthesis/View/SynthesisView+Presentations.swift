@@ -37,11 +37,10 @@ extension View {
         outputSheet: some View
     ) -> some View {
         self
-            .sheet(isPresented: showOutput) {
+            .appAdaptiveSheet(isPresented: showOutput, preset: .large) {
                 outputSheet
-                    .appDesktopSheetSize(.large)
             }
-            .sheet(item: pdfURL) { identifiable in
+            .appAdaptiveSheet(item: pdfURL, preset: .large) { identifiable in
                 Group {
                     #if canImport(PDFKit)
                     PDFPreviewWrapper(url: identifiable.url)
@@ -49,7 +48,6 @@ extension View {
                     Text(identifiable.url.lastPathComponent)
                     #endif
                 }
-                .appDesktopSheetSize(.large)
             }
             .alertNoPages(isPresented: showNoPagesAlert)
             .alertLimitReached(isPresented: showLimitAlert)

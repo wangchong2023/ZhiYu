@@ -100,9 +100,8 @@ public struct OnDeviceLLMSettingsView: View {
         .appToolbarBackgroundHidden()
         .navigationTitle(L10n.Settings.onDeviceLLM)
 .appNavigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showTestSheet) {
+        .appAdaptiveSheet(isPresented: $showTestSheet, preset: .standard) {
             OnDeviceTestView(onDeviceService: onDeviceService)
-                .appDesktopSheetSize(.standard)
         }
         .alert(L10n.AI.OnDevice.Error.inferenceFailed, isPresented: $showError) {
             Button(L10n.Common.ok, role: .cancel) {}

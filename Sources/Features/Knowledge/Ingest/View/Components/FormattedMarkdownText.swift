@@ -25,6 +25,66 @@ private struct ColumnEntry: Identifiable {
     let text: String
 }
 
+/// Markdown / Mermaid 围栏块分段模型（纯值类型，支持单元测试）
+public enum MarkdownRenderSegment: Equatable {
+    case text(String)
+    case mermaid(String)
+}
+
+/// 将包含 ```mermaid ... ``` 围栏块的文本拆分为普通 Markdown 与 Mermaid 图表分段（未闭合围栏自动降级为纯文本）
+public enum MermaidSegmentParser {
+    private static let mermaidFencePrefix = "```mermaid"
+    private static let closingFence = "```"
+
+    public static func split(_ input: String) -> [MarkdownRenderSegment] {
+        guard input.contains(mermaidFencePrefix) else {
+            return input.isEmpty ? [] : [.text(input)]
+        }
+
+        let lines = input.components(separatedBy: "\n")
+        var segments: [MarkdownRenderSegment] = []
+        var textBuffer: [String] = []
+        var mermaidBuffer: [String] = []
+        var inMermaid = false
+
+        func flushText() {
+            let joined = textBuffer.joined(separator: "\n")
+            if !joined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                segments.append(.text(joined))
+            }
+            textBuffer.removeAll()
+        }
+
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if !inMermaid, trimmed.lowercased().hasPrefix(mermaidFencePrefix) {
+                flushText()
+                inMermaid = true
+                mermaidBuffer.removeAll()
+            } else if inMermaid, trimmed == closingFence {
+                let code = mermaidBuffer.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !code.isEmpty {
+                    segments.append(.mermaid(code))
+                }
+                mermaidBuffer.removeAll()
+                inMermaid = false
+            } else if inMermaid {
+                mermaidBuffer.append(line)
+            } else {
+                textBuffer.append(line)
+            }
+        }
+
+        // 未闭合的 Mermaid 围栏优雅降级为纯文本，避免实时编辑中途白屏
+        if inMermaid {
+            textBuffer.append(mermaidFencePrefix)
+            textBuffer.append(contentsOf: mermaidBuffer)
+        }
+        flushText()
+        return segments
+    }
+}
+
 /// Markdown 格式化排版渲染组件
 public struct FormattedMarkdownText: View {
     public let text: String
@@ -48,7 +108,24 @@ public struct FormattedMarkdownText: View {
     }
 
     public var body: some View {
-        let lines: [LineEntry] = text.components(separatedBy: "\n").enumerated().map { LineEntry(id: $0.offset, text: $0.element) }
+        let segments = MermaidSegmentParser.split(text)
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+                switch segment {
+                case .mermaid(let code):
+                    MermaidWebView(mermaidCode: code)
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius))
+                case .text(let chunk):
+                    renderTextChunk(chunk)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func renderTextChunk(_ chunk: String) -> some View {
+        let lines: [LineEntry] = chunk.components(separatedBy: "\n").enumerated().map { LineEntry(id: $0.offset, text: $0.element) }
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
             ForEach(lines) { (entry: LineEntry) in
                 let trimmed = entry.text.trimmingCharacters(in: .whitespaces)
@@ -63,40 +140,7 @@ public struct FormattedMarkdownText: View {
                         .padding(.top, DesignTokens.Spacing.tiny)
                 } else if trimmed.hasPrefix(SystemConstants.MarkdownSyntax.h2Prefix) {
                     let sectionTitle = trimmed.replacingOccurrences(of: SystemConstants.MarkdownSyntax.h2Prefix, with: "")
-                    HStack {
-                        Text(LocalizedStringKey(sectionTitle))
-                            .font(.headline.weight(.semibold))
-                            .foregroundStyle(.appAccent)
-
-                        Spacer()
-
-                        if onSectionPolish != nil || onSectionRegenerate != nil {
-                            HStack(spacing: DesignTokens.Spacing.tiny) {
-                                if let onSectionPolish {
-                                    Button {
-                                        onSectionPolish(sectionTitle)
-                                    } label: {
-                                        Label(L10n.AI.Synthesis.Actions.polish, systemImage: DesignTokens.Icons.sparkles)
-                                            .font(.caption2)
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .tint(.appAccent)
-                                }
-
-                                if let onSectionRegenerate {
-                                    Button {
-                                        onSectionRegenerate(sectionTitle)
-                                    } label: {
-                                        Label(L10n.AI.Synthesis.Actions.regenerate, systemImage: DesignTokens.Icons.arrowClockwise)
-                                            .font(.caption2)
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .tint(Color.theme.orange)
-                                }
-                            }
-                        }
-                    }
-                    .padding(.top, DesignTokens.Spacing.tiny)
+                    renderH2Header(sectionTitle: sectionTitle)
                 } else if trimmed.hasPrefix(ProcessorConstants.MarkdownSyntax.blockquotePrefix) {
                     HStack(spacing: DesignTokens.Spacing.small) {
                         Rectangle()
@@ -116,6 +160,44 @@ public struct FormattedMarkdownText: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func renderH2Header(sectionTitle: String) -> some View {
+        HStack {
+            Text(LocalizedStringKey(sectionTitle))
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.appAccent)
+
+            Spacer()
+
+            if onSectionPolish != nil || onSectionRegenerate != nil {
+                HStack(spacing: DesignTokens.Spacing.tiny) {
+                    if let onSectionPolish {
+                        Button {
+                            onSectionPolish(sectionTitle)
+                        } label: {
+                            Label(L10n.AI.Synthesis.Actions.polish, systemImage: DesignTokens.Icons.sparkles)
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.appAccent)
+                    }
+
+                    if let onSectionRegenerate {
+                        Button {
+                            onSectionRegenerate(sectionTitle)
+                        } label: {
+                            Label(L10n.AI.Synthesis.Actions.regenerate, systemImage: DesignTokens.Icons.arrowClockwise)
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(Color.theme.orange)
+                    }
+                }
+            }
+        }
+        .padding(.top, DesignTokens.Spacing.tiny)
     }
 
     @ViewBuilder

@@ -43,11 +43,7 @@ struct PromptWorkshopView: View {
         if idiom == .watch {
             WatchFeaturePlaceholderView(placeholderMessage: L10n.Watch.promptWorkshopPlaceholder)
         } else {
-            ZStack {
-                themeManager.pageBackground()
-                    .ignoresSafeArea()
-
-                Form {
+            Form {
                 // ── 认知补全：功能简介 (可收缩) ──
                 Section {
                     if idiom == .watch {
@@ -64,6 +60,7 @@ struct PromptWorkshopView: View {
                                     .lineSpacing(4)
                                     .padding(.top, DesignTokens.Spacing.tiny)
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         } label: {
                             HStack(spacing: DesignTokens.Spacing.medium) {
                                 Image(systemName: DesignTokens.Icons.promptWorkshop)
@@ -81,8 +78,13 @@ struct PromptWorkshopView: View {
                 Section {
                     ForEach($bindablePromptService.userShortcuts) { $item in
                         HStack {
-                            TextField(L10n.AI.Prompt.workshop.input.placeholder, text: $item.text)
-                                .font(.subheadline)
+                            TextField(
+                                "",
+                                text: $item.text,
+                                prompt: Text(L10n.AI.Prompt.workshop.input.placeholder)
+                            )
+                            .labelsHidden()
+                            .font(.subheadline)
 
                             if promptService.userShortcuts.count > 1 {
                                 Image(systemName: DesignTokens.Icons.line3Horizontal)
@@ -123,12 +125,9 @@ struct PromptWorkshopView: View {
                 }
                 .appListRowBackground() // 适配全局毛玻璃背景
             }
-                .appGroupedFormStyle()
-                .scrollContentBackground(.hidden) // 隐藏 Form 默认背景，透出统一主题渐变
-            }
+            .appGroupedFormStyle()
+            .scrollContentBackground(.hidden) // 隐藏 Form 默认背景，透出外层单层主题渐变
             .tint(Color.appAccent)
-            .navigationTitle(L10n.AI.Prompt.Factory.title)
-            .appNavigationBarTitleDisplayMode(.inline)
             .onDisappear {
                 promptService.save()
                 HapticFeedback.shared.trigger(.success)

@@ -50,6 +50,17 @@ protocol CollaborationProviderDelegate: AnyObject {
     ///
     /// - Parameter error: 错误详情信息。
     func providerDidEncounterError(_ error: String)
+
+    /// 通知跨系统局域网 WebSocket 监听端点发生变化（房主就绪或停止时触发）。
+    func providerDidUpdateLANEndpoint(host: String?, port: UInt16?)
+
+    /// 连续鉴权失败触发熔断，请求上层立即轮换新配对码。
+    func providerDidRequestInviteRotation()
+}
+
+extension CollaborationProviderDelegate {
+    func providerDidUpdateLANEndpoint(host: String?, port: UInt16?) {}
+    func providerDidRequestInviteRotation() {}
 }
 
 /// 跨平台局域网协作网络通信服务提供商抽象协议。
@@ -82,6 +93,21 @@ protocol CollaborationProviderProtocol: AnyObject, Sendable {
     ///
     /// - Parameter data: 待广播发送的二进制载荷数据。
     func broadcast(data: Data)
+
+    /// 当前活跃的跨系统局域网 WebSocket 接入点（未广播时为 nil）。
+    var lanEndpoint: (host: String, port: UInt16)? { get }
+
+    /// 通过局域网 IP 与端口主动发起标准 WebSocket 直连（支持跨操作系统接入与端到端加密）。
+    func connectToLAN(host: String, port: UInt16, userName: String, inviteCode: String, keyMaterial: String)
+
+    /// 房主更新当前有效的配对码、端到端密钥材料与过期时间（刷新或熔断时立刻吊销旧码）。
+    func updateInviteSecurity(code: String, keyMaterial: String, expiresAt: Date)
+}
+
+extension CollaborationProviderProtocol {
+    var lanEndpoint: (host: String, port: UInt16)? { nil }
+    func connectToLAN(host: String, port: UInt16, userName: String, inviteCode: String, keyMaterial: String) {}
+    func updateInviteSecurity(code: String, keyMaterial: String, expiresAt: Date) {}
 }
 
 // MARK: - DependencyKey 注册

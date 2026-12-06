@@ -7,7 +7,7 @@
 set -euo pipefail
 
 echo "===> Commit Signature"
-if git log --show-signature -1 | grep -q "Good signature"; then
+if grep -q "Good signature" < <(git log --show-signature -1); then
     echo "  ✅ Commit signed (已验证签名)"
 else
     echo "  ⚠️  Commit NOT signed — 请配置本地 GPG 签名以增强供应链安全 (git config commit.gpgsign true)"

@@ -290,34 +290,22 @@ public extension View {
     /// 跨平台 NavigationBarTitleDisplayMode 修饰符（非 iOS 降级）
     func appNavigationBarTitleDisplayMode(_ mode: AppNavigationBarTitleDisplayMode) -> some View { self }
 
-    /// 跨平台全屏覆盖（isPresented 版本）：非 iOS 平台用 sheet
+    /// 跨平台全屏覆盖（isPresented 版本）：非 iOS 平台走统一桌面弹窗原语，补齐单层主题背景与外观同步
     func appFullScreenCover<Content: View>(
         isPresented: Binding<Bool>,
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        self.sheet(isPresented: isPresented, onDismiss: onDismiss) {
-            content()
-                .frame(
-                    minWidth: DesignTokens.Metrics.macSettingsWindowWidth,
-                    minHeight: DesignTokens.Metrics.macSettingsWindowHeight
-                )
-        }
+        self.appAdaptiveSheet(isPresented: isPresented, preset: .large, onDismiss: onDismiss, content: content)
     }
 
-    /// 跨平台全屏覆盖（item 版本）：非 iOS 平台用 sheet
+    /// 跨平台全屏覆盖（item 版本）：非 iOS 平台走统一桌面弹窗原语，补齐单层主题背景与外观同步
     func appFullScreenCover<Item, Content: View>(
         item: Binding<Item?>,
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (Item) -> Content
     ) -> some View where Item: Identifiable {
-        self.sheet(item: item, onDismiss: onDismiss) { value in
-            content(value)
-                .frame(
-                    minWidth: DesignTokens.Metrics.macSettingsWindowWidth,
-                    minHeight: DesignTokens.Metrics.macSettingsWindowHeight
-                )
-        }
+        self.appAdaptiveSheet(item: item, preset: .large, onDismiss: onDismiss, content: content)
     }
 
     /// 跨平台 keyboardType：非 iOS 平台降级为无操作

@@ -62,11 +62,10 @@ struct PluginExtensionsDetailView: View {
                     .buttonStyle(.borderedProminent)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .sheet(isPresented: $showPluginCenter) {
+                .appAdaptiveSheet(isPresented: $showPluginCenter, preset: .large) {
                     NavigationStack {
                         PluginCenterView()
                     }
-                    .appDesktopSheetSize(.large)
                 }
             } else {
                 // 有已安装插件：展示设置列表
