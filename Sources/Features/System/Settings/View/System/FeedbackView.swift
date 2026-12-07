@@ -82,7 +82,7 @@ struct FeedbackView: View {
     private var submitForm: some View {
         let isSubmitDisabled = titleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSubmitting
         return VStack(spacing: 0) {
-            Form {
+            AppThemedForm {
                 Section(L10n.Settings.Feedback.subject) {
                     TextField(L10n.Settings.Feedback.subjectPlaceholder, text: $titleText)
                 }
@@ -141,9 +141,6 @@ struct FeedbackView: View {
                 }
                 .appListRowBackground()
             }
-            .appGroupedFormStyle()
-            .scrollContentBackground(.hidden)
-            .tint(Color.appAccent)
 
             Divider()
 

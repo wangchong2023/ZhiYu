@@ -197,24 +197,15 @@ def check_swift_line(line_content, line_no, file_path):
     return issues
 
 
-def _check_file_form_theme(content, errors_list, warnings_list):
-    """检查 Swift 视图中使用的 Form 是否配置了 .scrollContentBackground(.hidden) 与 .appListRowBackground() 主题染色"""
+def _check_file_form_theme(file_path, content, errors_list):
+    """检查业务视图禁止裸用原生 Form，统一收口至 AppThemedForm + AppFormSection"""
+    if os.path.basename(file_path) == "AppThemedForm.swift":
+        return
     if re.search(r"\bForm\s*\{", content):
-        if ".scrollContentBackground(.hidden)" not in content and "scrollContentBackground" not in content:
-            errors_list.append({
-                "line": 1,
-                "message": "检测到视图中使用原生 Form 但未配置 .scrollContentBackground(.hidden)，会导致深色模式背景呈现退化灰色。"
-            })
-        if ".appListRowBackground(" not in content and ".listRowBackground(" not in content:
-            errors_list.append({
-                "line": 1,
-                "message": "检测到视图中使用原生 Form 但未配置 .appListRowBackground() 或 .listRowBackground(...)，深色模式下卡片会退化为系统默认灰色。"
-            })
-        if "Color.app" not in content and ".tint(" not in content and "Color.theme" not in content:
-            warnings_list.append({
-                "line": 1,
-                "message": "检测到视图中使用原生 Form 但未指定 DesignSystem 主题色 (.tint(Color.appAccent) 或 Color.appBackground)，可能导致系统默认蓝色/灰色退化。"
-            })
+        errors_list.append({
+            "line": 1,
+            "message": "禁止在业务视图中裸用原生 Form {，请统一改用 AppThemedForm + AppFormSection，防止深色模式背景及卡片底色退化。"
+        })
 
 
 def _check_file_immersive_nav_bar(content, errors_list):
@@ -251,7 +242,7 @@ def _audit_file_hig(file_path):
 
     file_errors = []
     file_warnings = []
-    _check_file_form_theme(full_content, file_errors, file_warnings)
+    _check_file_form_theme(file_path, full_content, file_errors)
     _check_file_immersive_nav_bar(full_content, file_errors)
     for fe in file_errors:
         log_msg = f"{file_path}:{fe['line']}: error: [HIG Compliance] {fe['message']}"

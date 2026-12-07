@@ -259,6 +259,7 @@ final class SynthesisViewSnapshots: XCTestCase {
     /// 测试控制弹窗 — 思维导图类型
     func testSynthesisControlSheet_MindmapType() {
         let view = SynthesisControlSheet(type: .mindmap) { _ in }
+            .snapshotEnvironment()
             .frame(width: DesignTokens.Metrics.snapshotPhoneWidth, height: DesignTokens.Metrics.snapshotPhoneHeight)
             .background(Color.appBackground)
 

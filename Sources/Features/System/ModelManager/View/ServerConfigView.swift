@@ -276,7 +276,7 @@ struct ServerEditSheet: View {
                 onPrimary: saveServer
             )
         ) {
-            Form {
+            AppThemedForm {
                 Section {
                     TextField(L10n.ModelManager.Server.formNameLabel, text: $name)
                     TextField(L10n.ModelManager.Server.formURLLabel, text: $baseURL)
@@ -311,8 +311,6 @@ struct ServerEditSheet: View {
                 }
                 .appListRowBackground()
             }
-            .appGroupedFormStyle()
-            .scrollContentBackground(.hidden)
         }
         .onAppear {
             if let server = server {

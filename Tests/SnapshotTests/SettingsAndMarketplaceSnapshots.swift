@@ -62,4 +62,15 @@ final class SettingsAndMarketplaceSnapshots: XCTestCase {
 
         assertSnapshot(of: view, as: .image(precision: SnapshotConfig.defaultPrecision, layout: .device(config: .iPhone13Pro)))
     }
+
+    // MARK: - 3. 插件中心沉浸式导航栏快照
+
+    func testPluginCenterView_ImmersiveNavigationBar() {
+        let view = NavigationStack {
+            PluginCenterView()
+        }
+        .snapshotEnvironment()
+
+        assertSnapshot(of: view, as: .image(precision: SnapshotConfig.defaultPrecision, layout: .device(config: .iPhone13Pro)))
+    }
 }

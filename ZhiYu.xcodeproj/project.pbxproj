@@ -428,6 +428,7 @@
 		124B81FF5C387E66EDBD80D4 /* DataCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 145774E1257A629C404171A1 /* DataCoordinator.swift */; };
 		1256927AD5F47072EDEE71FC /* AIRainbowDeepTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A725466C3403FB6028AAF4FF /* AIRainbowDeepTests.swift */; };
 		125C6B0488F56BF6D76D0F60 /* ChatSubviewsAndBubbleInteractionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7718E77518D64D546A006FE /* ChatSubviewsAndBubbleInteractionTests.swift */; };
+		125FA8869FFBDD8BD8769EB1 /* AppThemedForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46A21BB3D5DCCAAF903CA137 /* AppThemedForm.swift */; };
 		12782E9D58A3F3307C510987 /* ServerCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C723C2A67D2D75029D1F1065 /* ServerCardView.swift */; };
 		128513BB0AED4F891D749D24 /* L10n+Coachmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F39638948EB15720B1CF596 /* L10n+Coachmark.swift */; };
 		128627CF57A5DBEA9CE95DE1 /* CarrierAuthStrategy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CAB40648A8E6E47B8C83296 /* CarrierAuthStrategy.swift */; };
@@ -1439,6 +1440,7 @@
 		3CF5131E58F56742F229ECB7 /* OverlayStrokeModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1017C4A53D3B0026D9AF59 /* OverlayStrokeModifier.swift */; };
 		3CF67E6527FF83C0A914C80F /* AppAILoadingSkeleton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95F5A28F8655CD6D659AC66F /* AppAILoadingSkeleton.swift */; };
 		3D09246B6EEB582AB22663AB /* TagCapsuleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300DA47B34718CA59D0F7361 /* TagCapsuleView.swift */; };
+		3D0A8D61C977C46D659E5433 /* AppThemedForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46A21BB3D5DCCAAF903CA137 /* AppThemedForm.swift */; };
 		3D235E8025844F32D1A2F513 /* LLMClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA3E1F1517AF26B3495A36A1 /* LLMClient.swift */; };
 		3D27BDAE186AA347C1D1AED7 /* TaskRoutingRulesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82A776814B680F25744CB385 /* TaskRoutingRulesView.swift */; };
 		3D2835D3DC0440D31D814FAA /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD5F0D652B175B7266ED04F1 /* DesignSystem.swift */; };
@@ -1879,6 +1881,7 @@
 		514FCDC63DFAFB6B433BEA10 /* AgentSkill.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9A1B1936E54DD0E8082DB5 /* AgentSkill.swift */; };
 		5159CF87692A56630424CFB7 /* MedalService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7160A2E53618A96A29EB63E /* MedalService.swift */; };
 		516AE1AF051A06A9F3489C04 /* VectorIndexerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DB2AF8EB03127EFB59578AD /* VectorIndexerTests.swift */; };
+		516DA36885CBBA8A2BBAA6D6 /* AppThemedForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46A21BB3D5DCCAAF903CA137 /* AppThemedForm.swift */; };
 		5172A3BC91FCADCF7617E615 /* NavigationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 732B24FC42039A17CB801682 /* NavigationView.swift */; };
 		518908827587C3851A4DE349 /* OCRScanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE2DE3891BED9621DA0FF8F6 /* OCRScanView.swift */; };
 		518B7FB30D22FEC0217C7BD8 /* pkm_methodology.md in Resources */ = {isa = PBXBuildFile; fileRef = AB57FA79A989F2B01487426B /* pkm_methodology.md */; };
@@ -2958,6 +2961,7 @@
 		7E6120E0B3A50061EE220E2F /* ZoomableOCRImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F9CA1DB1D6F37438EDA555F /* ZoomableOCRImageView.swift */; };
 		7E64BC905E072D39F37888D8 /* CrossPlatform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B6F26341300A6C681D2CD3 /* CrossPlatform.swift */; };
 		7E8196641824E7D621C39293 /* PageDetailContentSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14EBA84BD7ADE0F2ACB754AA /* PageDetailContentSection.swift */; };
+		7E9F879DFD932EC342EF6A8E /* AppThemedForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46A21BB3D5DCCAAF903CA137 /* AppThemedForm.swift */; };
 		7EA848B73AA55326BB4EBB6A /* LabChatMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A51F201DC0018DF72813AD5A /* LabChatMessage.swift */; };
 		7EBA2B442625F42DB460AA31 /* ocr_store_manual.png in Resources */ = {isa = PBXBuildFile; fileRef = 36BE4E913C6DBD30BB7FDDDD /* ocr_store_manual.png */; };
 		7ECA4EA34482105AE0717D59 /* ConflictDiffView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08DA901D8759239F0FF6404 /* ConflictDiffView.swift */; };
@@ -3288,7 +3292,9 @@
 		8CF43A07BFD59EDD343719F2 /* ChatCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 402CAB68CE6874DA1CC3C0E1 /* ChatCoordinatorTests.swift */; };
 		8CF58A2C1C449BEBCE6B3083 /* DownloadProgressRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAC6A77523298F8CD859FBA0 /* DownloadProgressRing.swift */; };
 		8CFA64CF15FC68840106F170 /* Router.swift in Sources */ = {isa = PBXBuildFile; fileRef = 185D06A2ADBA35B7007DA0F4 /* Router.swift */; };
+		8CFC2DD02F9AFACEB6108AC8 /* AppThemedForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46A21BB3D5DCCAAF903CA137 /* AppThemedForm.swift */; };
 		8D025869482A104BA8A1D2EF /* GitHubAuthStrategy.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECD332478BCA833BF0058B4C /* GitHubAuthStrategy.swift */; };
+		8D027BAAFE0F49D774101E81 /* AppThemedForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46A21BB3D5DCCAAF903CA137 /* AppThemedForm.swift */; };
 		8D0BB57F5427A1869D629536 /* DesignSystem+Sidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A535A1F5A083B4ED23FB41 /* DesignSystem+Sidebar.swift */; };
 		8D149968C1E36B9527BAA1C4 /* testGraphSelectedNodeCardDefault.1.png in Resources */ = {isa = PBXBuildFile; fileRef = 76DBAED594380F00D2D29708 /* testGraphSelectedNodeCardDefault.1.png */; };
 		8D201FFE7233D943DFCC11BF /* GlobalPromptRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC5CDCC8CFB43742AFA212A3 /* GlobalPromptRegistry.swift */; };
@@ -6657,6 +6663,7 @@
 		462B7DAAADB579B013328720 /* DashboardComponentsSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardComponentsSnapshots.swift; sourceTree = "<group>"; };
 		466D5EBF71AD4C40AD8BB2E4 /* WidgetDatabaseServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetDatabaseServiceTests.swift; sourceTree = "<group>"; };
 		4685034F18A1DD74E4D2A202 /* Coachmark.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Coachmark.xcstrings; sourceTree = "<group>"; };
+		46A21BB3D5DCCAAF903CA137 /* AppThemedForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppThemedForm.swift; sourceTree = "<group>"; };
 		46AB6DE722F0D1E050E07E59 /* PageDetailCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageDetailCoordinator.swift; sourceTree = "<group>"; };
 		46E449130200FA48452E7930 /* SystemAndModelLabViewsDeepAuditTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemAndModelLabViewsDeepAuditTests.swift; sourceTree = "<group>"; };
 		4716EAD39609C5CD5EC47E65 /* SynthesisView+Presentations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SynthesisView+Presentations.swift"; sourceTree = "<group>"; };
@@ -11229,6 +11236,7 @@
 			isa = PBXGroup;
 			children = (
 				21B9C3153E320C062F762827 /* AppSheetContainer.swift */,
+				46A21BB3D5DCCAAF903CA137 /* AppThemedForm.swift */,
 				711FBD91CD9E45A02DF633A8 /* AppToolbarModifier.swift */,
 				34909E3D96BEDC5A366B4778 /* DesignModifiers.swift */,
 				6DDA25AC133D7889B154D8B2 /* PlatformModifiers.swift */,
@@ -14044,6 +14052,7 @@
 				F0E7A145A0F2B7022FD99A49 /* AppStoreProtocol.swift in Sources */,
 				313CB23C0C9C1D714A299208 /* AppSyncOrchestrator.swift in Sources */,
 				1096FC5C262EE9BF45C84B30 /* AppTab.swift in Sources */,
+				125FA8869FFBDD8BD8769EB1 /* AppThemedForm.swift in Sources */,
 				AEC45E0109742FA5A138FA48 /* AppToolbarModifier.swift in Sources */,
 				6409482F7D4E1D7BAC4BCC4E /* AppleAuthStrategy.swift in Sources */,
 				B76738792AEBC9E552D6748B /* ApplePlatformCapabilities.swift in Sources */,
@@ -15585,6 +15594,7 @@
 				25DF246BF48115B4354A05FE /* AppStoreProtocol.swift in Sources */,
 				143F0005656C7187AAE8EB8B /* AppSyncOrchestrator.swift in Sources */,
 				94523D307A02F3978C7D85BA /* AppTab.swift in Sources */,
+				516DA36885CBBA8A2BBAA6D6 /* AppThemedForm.swift in Sources */,
 				436E137D8BAF65A72DE8E40E /* AppToolbarModifier.swift in Sources */,
 				2E9B609C341591ABB21657C3 /* AppleAuthStrategy.swift in Sources */,
 				73B41F24053C400EE33A09A6 /* ApplePlatformCapabilities.swift in Sources */,
@@ -16306,6 +16316,7 @@
 				11905ECB4034261FFBF557C5 /* AppStoreProtocol.swift in Sources */,
 				C8D7AB6692853BE328922C95 /* AppSyncOrchestrator.swift in Sources */,
 				D53720A4EA8D0AD5CB02B1A4 /* AppTab.swift in Sources */,
+				3D0A8D61C977C46D659E5433 /* AppThemedForm.swift in Sources */,
 				0CA42A99CF3E3D294871C688 /* AppToolbarModifier.swift in Sources */,
 				902D5B0BD8C8BD682145DE0B /* AppleAuthStrategy.swift in Sources */,
 				801EBBB6F6820483EADF7068 /* ApplePlatformCapabilities.swift in Sources */,
@@ -17031,6 +17042,7 @@
 				CD6E3257DB5EF2AAEFABBF00 /* AppStoreProtocol.swift in Sources */,
 				FB9B49D6B0305608EA3AA7D7 /* AppSyncOrchestrator.swift in Sources */,
 				797E1582DB02D49B2550EFA3 /* AppTab.swift in Sources */,
+				8CFC2DD02F9AFACEB6108AC8 /* AppThemedForm.swift in Sources */,
 				4C34B925F2927007FED9F479 /* AppToolbarModifier.swift in Sources */,
 				E468D97912F85D0DD9A67E18 /* AppleAuthStrategy.swift in Sources */,
 				6692E39837412F853342E2AC /* ApplePlatformCapabilities.swift in Sources */,
@@ -17758,6 +17770,7 @@
 				C820A7A60EC03998D9B0849D /* AppStoreProtocol.swift in Sources */,
 				ECFB21D1791A7F74AE0007CB /* AppSyncOrchestrator.swift in Sources */,
 				BE49DA51D995C5C77227BBFD /* AppTab.swift in Sources */,
+				7E9F879DFD932EC342EF6A8E /* AppThemedForm.swift in Sources */,
 				B9C9CD16D0F08A63F687B283 /* AppToolbarModifier.swift in Sources */,
 				BA30A193EA77DCC56E7A6886 /* AppleAuthStrategy.swift in Sources */,
 				F9D9C332BE35BD07EA2352E8 /* ApplePlatformCapabilities.swift in Sources */,
@@ -18531,6 +18544,7 @@
 				E78AB134CA1417C3457A75A5 /* AppStoreProtocol.swift in Sources */,
 				1AA1F3746D01FEE2CE407037 /* AppSyncOrchestrator.swift in Sources */,
 				D557CB0D9DDB4AE6FF5176F8 /* AppTab.swift in Sources */,
+				8D027BAAFE0F49D774101E81 /* AppThemedForm.swift in Sources */,
 				A6443C84B7BAC2E07D90007B /* AppToolbarModifier.swift in Sources */,
 				C5995E19A4612D249FBD479F /* AppleAuthStrategy.swift in Sources */,
 				EE66C6C7EDF39C7D05D58B4E /* ApplePlatformCapabilities.swift in Sources */,
