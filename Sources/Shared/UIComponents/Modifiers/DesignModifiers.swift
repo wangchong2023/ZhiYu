@@ -209,11 +209,14 @@ public extension View {
         title: String,
         accentColor: Color = .appAccent
     ) -> some View {
-        self
-            .background(PageBackgroundView(accentColor: accentColor))
-            .navigationTitle(title)
-            .appNavigationBarTitleDisplayMode(.inline)
-            .appToolbarBackgroundHidden()
+        ZStack {
+            PageBackgroundView(accentColor: accentColor)
+                .ignoresSafeArea()
+            self
+        }
+        .navigationTitle(title)
+        .appNavigationBarTitleDisplayMode(.inline)
+        .appToolbarBackgroundHidden()
     }
 }
 
