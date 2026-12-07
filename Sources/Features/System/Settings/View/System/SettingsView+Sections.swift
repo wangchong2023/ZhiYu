@@ -177,7 +177,7 @@ extension SettingsView {
 
     @ViewBuilder
     func defaultSettingsList(for section: SettingsSection) -> some View {
-        Form {
+        AppThemedForm {
             switch section {
             case .appearance:
                 appearanceSection
@@ -192,9 +192,6 @@ extension SettingsView {
                 EmptyView()
             }
         }
-        .appGroupedFormStyle()
-        .scrollContentBackground(.hidden)
-        .tint(Color.appAccent)
     }
 
     @ViewBuilder

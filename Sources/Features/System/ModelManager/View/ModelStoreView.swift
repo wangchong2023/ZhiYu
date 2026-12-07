@@ -312,7 +312,7 @@ public struct ModelStoreView: View {
 
     @ViewBuilder
     private var modelSourceFormContent: some View {
-        Form {
+        AppThemedForm {
             // 1. 首选下载源路由策略（三档单选列表，明确主源优先级与自动容灾说明）
             Section {
                 ForEach(GlobalModelManager.DownloadSourcePreference.allCases) { pref in
@@ -374,8 +374,6 @@ public struct ModelStoreView: View {
                 .appListRowBackground()
             }
         }
-        .appGroupedFormStyle()
-        .scrollContentBackground(.hidden)
     }
 
     private func sourcePreferenceRow(for pref: GlobalModelManager.DownloadSourcePreference) -> some View {

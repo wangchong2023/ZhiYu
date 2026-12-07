@@ -275,19 +275,47 @@ struct KnowledgeDashboardView: View {
     
     private var hotTopicsSection: some View {
         // 4. 热门领域 (PageType 分布)
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.tightPadding) {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
             InsightDashboardSectionTitle(icon: DesignTokens.Icons.grid, title: L10n.Dashboard.hotTopics)
-            
-            AppAdaptiveGrid(spacing: DesignSystem.Grid.standardSpacing) {
-                // 遍历用户可见页面类型，屏蔽 raw 选项的统计
-                ForEach(PageType.allVisibleCases, id: \.self) { type in
-                    let count = store.pages.filter { $0.pageType == type }.count
-                    if count > 0 {
+
+            let visibleItems = PageType.allVisibleCases.compactMap { type -> (type: PageType, count: Int)? in
+                let count = store.pages.filter { $0.pageType == type }.count
+                return count > 0 ? (type, count) : nil
+            }
+            let totalVisibleCount = max(visibleItems.reduce(0) { $0 + $1.count }, 1)
+
+            if isWideCanvas {
+                VStack(spacing: DesignTokens.Spacing.medium) {
+                    ForEach(visibleItems, id: \.type) { item in
                         Button(action: {
                             HapticFeedback.shared.trigger(.selection)
-                            router.navigate(to: .pageList(filterType: type))
+                            router.navigate(to: .pageList(filterType: item.type))
                         }) {
-                            HotTopicMedal(category: type.displayName, count: count, icon: type.icon, color: Color.fromModelColorName(type.colorName))
+                            HotTopicMedal(
+                                category: item.type.displayName,
+                                count: item.count,
+                                totalCount: totalVisibleCount,
+                                icon: item.type.icon,
+                                color: Color.fromModelColorName(item.type.colorName)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else {
+                AppAdaptiveGrid(spacing: DesignSystem.Grid.standardSpacing) {
+                    ForEach(visibleItems, id: \.type) { item in
+                        Button(action: {
+                            HapticFeedback.shared.trigger(.selection)
+                            router.navigate(to: .pageList(filterType: item.type))
+                        }) {
+                            HotTopicMedal(
+                                category: item.type.displayName,
+                                count: item.count,
+                                totalCount: totalVisibleCount,
+                                icon: item.type.icon,
+                                color: Color.fromModelColorName(item.type.colorName)
+                            )
                         }
                         .buttonStyle(.plain)
                     }
@@ -329,31 +357,59 @@ struct KnowledgeDashboardView: View {
 struct HotTopicMedal: View {
     let category: String
     let count: Int
+    var totalCount: Int = 0
     let icon: String
     let color: Color
-    
+
+    private var shareRatio: Double {
+        guard totalCount > 0 else { return .zero }
+        return min(max(Double(count) / Double(totalCount), .zero), 1.0)
+    }
+
     var body: some View {
-        HStack(spacing: DesignTokens.Spacing.medium) {
-            ZStack {
-                Circle()
-                    .fill(color.opacity(DesignTokens.Colors.Opacity.glassOpacity))
-                    .frame(width: DesignTokens.Metrics.iconBoxSize, height: DesignTokens.Metrics.iconBoxSize)
-                Image(systemName: icon)
-                    .font(.system(size: DesignTokens.Typography.headlineFontSize))
-                    .foregroundColor(color)
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
+            HStack(spacing: DesignTokens.Spacing.medium) {
+                ZStack {
+                    Circle()
+                        .fill(color.opacity(DesignTokens.Colors.Opacity.glassOpacity))
+                        .frame(width: DesignTokens.Metrics.iconBoxSize, height: DesignTokens.Metrics.iconBoxSize)
+                    Image(systemName: icon)
+                        .font(.system(size: DesignTokens.Typography.headlineFontSize))
+                        .foregroundColor(color)
+                }
+
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.atomic) {
+                    Text(category)
+                        .font(.system(size: DesignTokens.Typography.bodyFontSize, weight: .bold))
+                        .foregroundColor(.appText)
+                        .lineLimit(1)
+                    Text("\(count) " + L10n.Dashboard.pageListPages)
+                        .font(.system(size: DesignTokens.Typography.captionFontSize))
+                        .foregroundColor(.appSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: DesignTokens.Spacing.tiny)
+
+                Image(systemName: DesignTokens.Icons.forward)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.appSecondary)
             }
-            
-            VStack(alignment: .leading, spacing: DesignTokens.Spacing.atomic) {
-                Text(category)
-                    .font(.system(size: DesignTokens.Typography.titleFontSize, weight: .bold))
-                    .foregroundColor(.appText)
-                Text("\(count) " + L10n.Dashboard.pageListPages)
-                    .font(.system(size: DesignTokens.Typography.captionFontSize))
-                    .foregroundColor(.appSecondary)
+
+            if totalCount > 0 {
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(color.opacity(DesignTokens.Opacity.subtle))
+                        Capsule()
+                            .fill(color)
+                            .frame(width: max(proxy.size.width * shareRatio, DesignTokens.Spacing.small))
+                    }
+                }
+                .frame(height: DesignTokens.Spacing.tiny)
             }
-            
-            Spacer()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(DesignTokens.Spacing.standardPadding)
         .appMetricCardStyle(color: color, cornerRadius: DesignTokens.Spacing.standardRadius)
     }

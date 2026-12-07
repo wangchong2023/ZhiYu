@@ -182,7 +182,9 @@ struct GraphContainerView: View {
             if store.pages.isEmpty {
                 await store.refresh()
             }
-            layoutGraph()
+            if viewModel.nodes.isEmpty {
+                layoutGraph()
+            }
         }
         .appAdaptiveSheet(isPresented: Binding(
             get: { idiom != .mac && viewModel.showInsights },
@@ -190,28 +192,11 @@ struct GraphContainerView: View {
         ), preset: .large) {
             insightsPanel
         }
-        .inspector(isPresented: Binding(
-            get: { idiom == .mac && viewModel.showInsights },
-            set: { viewModel.showInsights = $0 }
-        )) {
-            GraphInsightsPanel(
-                surprising: viewModel.insightSurprising,
-                orphans: viewModel.insightOrphans,
-                sparse: viewModel.insightSparse,
-                bridges: viewModel.insightBridges,
-                nodes: viewModel.nodes,
-                onSelectNode: { nodeID in
-                    if let node = viewModel.nodes.first(where: { $0.id == nodeID }) {
-                        handleNodeTap(node)
-                    }
-                }
-            )
-            .inspectorColumnWidth(
-                min: DesignTokens.Metrics.snapshotSidebarWidth,
-                ideal: DesignTokens.Spacing.Sidebar.popoverDefaultWidth,
-                max: DesignTokens.Spacing.Decorator.desktopSheetMinWidth
-            )
-        }
+        .modifier(MacGraphInspectorModifier(isMac: idiom == .mac, viewModel: viewModel, onSelectNode: { nodeID in
+            if let node = viewModel.nodes.first(where: { $0.id == nodeID }) {
+                handleNodeTap(node)
+            }
+        }))
         .appFullScreenCover(isPresented: Binding(
             get: { idiom != .mac && viewModel.show3D },
             set: { viewModel.show3D = $0 }
@@ -436,6 +421,35 @@ struct GraphContainerView: View {
                     viewModel.showInsights = false
                 }
             )
+        }
+    }
+}
+
+/// 仅在 macOS 桌面端挂载图谱洞察 `.inspector` 栏，避免在 iOS `TabView` 内干扰布局
+private struct MacGraphInspectorModifier: ViewModifier {
+    let isMac: Bool
+    @Bindable var viewModel: GraphViewModel
+    let onSelectNode: (UUID) -> Void
+
+    func body(content: Content) -> some View {
+        if isMac {
+            content.inspector(isPresented: $viewModel.showInsights) {
+                GraphInsightsPanel(
+                    surprising: viewModel.insightSurprising,
+                    orphans: viewModel.insightOrphans,
+                    sparse: viewModel.insightSparse,
+                    bridges: viewModel.insightBridges,
+                    nodes: viewModel.nodes,
+                    onSelectNode: onSelectNode
+                )
+                .inspectorColumnWidth(
+                    min: DesignTokens.Metrics.snapshotSidebarWidth,
+                    ideal: DesignTokens.Spacing.Sidebar.popoverDefaultWidth,
+                    max: DesignTokens.Spacing.Decorator.desktopSheetMinWidth
+                )
+            }
+        } else {
+            content
         }
     }
 }

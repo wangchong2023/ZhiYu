@@ -48,6 +48,7 @@ struct PDFReaderView: View {
                 }
                 .navigationTitle(documentInfo.title)
                 .appNavigationBarTitleDisplayMode(.inline)
+                .appToolbarBackgroundHidden()
                 .toolbar {
                     ToolbarItemGroup(placement: .automatic) {
                         Button(action: { showHighlightPanel.toggle() }) {

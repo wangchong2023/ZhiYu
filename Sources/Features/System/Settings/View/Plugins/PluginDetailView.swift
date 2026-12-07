@@ -18,6 +18,7 @@ import UFPDesignSystem
 struct PluginDetailView: View {
     let plugin: MarketPlugin
     @ObservedObject var marketService: PluginMarketService
+    var usesEmbeddedBackground: Bool = false
     @Dependency(\.pluginRegistry) var registry
 
     @Environment(\.dismiss) var dismiss
@@ -81,7 +82,11 @@ struct PluginDetailView: View {
             }
             .commonContentPadding(horizontal: DesignTokens.Spacing.standardPadding, vertical: DesignTokens.Spacing.standardPadding)
         }
-        .background(PageBackgroundView(accentColor: .appAccent))
+        .background {
+            if !usesEmbeddedBackground {
+                PageBackgroundView(accentColor: .appAccent)
+            }
+        }
         .task {
             // 异步加载本地图标和 README，支持包名 ID（如 com.zhiyu.plugin...）与市场简短 ID 的模糊联通匹配，避免主线程 I/O 阻塞
             let targetID = resolveTargetID()

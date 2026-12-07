@@ -56,7 +56,7 @@ public struct OnDeviceLLMSettingsView: View {
             themeManager.pageBackground()
                 .ignoresSafeArea()
             
-            Form {
+            AppThemedForm {
                 // HERO 标头区域
                 Section {
                     headerSection
@@ -94,8 +94,6 @@ public struct OnDeviceLLMSettingsView: View {
                 .appListRowBackground()
             }
             .insetGroupedListStyleIfIOS()
-            .appGroupedFormStyle()
-            .scrollContentBackground(.hidden) // 隐藏 Form 默认的白色背景，实现高端毛玻璃穿透
         }
         .appToolbarBackgroundHidden()
         .navigationTitle(L10n.Settings.onDeviceLLM)

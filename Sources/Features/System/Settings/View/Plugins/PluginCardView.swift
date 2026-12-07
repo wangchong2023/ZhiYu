@@ -27,6 +27,7 @@ enum PluginSource: String {
 struct PluginCard: View {
     let name: String
     let version: String
+    var summary: String?
     var author: String?
     var downloads: String?
     var rating: Double?
@@ -34,6 +35,7 @@ struct PluginCard: View {
     var pluginID: String?
     var source: PluginSource?
     var isLocal: Bool = false
+    var isSelected: Bool = false
     var marketPlugin: MarketPlugin?
     var marketService: PluginMarketService?
 
@@ -55,93 +57,104 @@ struct PluginCard: View {
         return version
     }
 
+    private static let summaryLineLimit = 2
+    private static let zeroDownloadsLiteral = "0"
+
+    private var hasVisibleDownloads: Bool {
+        guard let downloads, !downloads.isEmpty else { return false }
+        return downloads != Self.zeroDownloadsLiteral
+    }
+
+    private var hasVisibleRating: Bool {
+        guard let rating else { return false }
+        return rating > .zero
+    }
+
     var body: some View {
-        HStack(spacing: DesignTokens.Spacing.standardPadding) {
-            // 优先显示本地 icon.png，fallback SF Symbol
-            if let appImage = localIcon {
-                Image(appImage: appImage)
-                    .renderingMode(.original)
-                    .resizable().scaledToFit()
-                    .frame(width: DesignSystem.Action.minTouchTarget, height: DesignSystem.Action.minTouchTarget)
-                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.card, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.card, style: .continuous).stroke(Color.appBorder.opacity(DesignTokens.SystemOpacity.glass), lineWidth: DesignTokens.SystemStroke.hairline))
-            } else if let iconURL = URL(string: icon), iconURL.scheme?.hasPrefix(SystemConstants.URLScheme.httpLiteral) == true {
-                PluginRemoteIconLoader(
-                    iconURL: iconURL,
-                    size: DesignSystem.Action.minTouchTarget,
-                    cornerRadius: DesignTokens.SystemRadius.card,
-                    strokeOpacity: DesignTokens.SystemOpacity.glass,
-                    strokeColor: Color.appBorder,
-                    emptyContent: {
-                        // 网络图标加载中时，展示静止淡雅的拼图占位符，去除凌乱的局部菊花与闪烁
-                        Image(systemName: DesignTokens.Icons.puzzlepieceExtensionFill)
-                            .font(.title3)
-                            .foregroundStyle(.appSecondary.opacity(DesignTokens.Colors.Opacity.disabledOpacity))
-                            .frame(width: DesignSystem.Action.minTouchTarget, height: DesignSystem.Action.minTouchTarget)
-                            .background(Color.appCard.opacity(DesignTokens.Opacity.prominent))
-                    },
-                    fallback: { pluginCardFallbackIcon }
-                )
-            } else {
-                pluginGradientIcon(icon)
-                    .pluginIconContainerStyle(cornerRadius: DesignTokens.SystemRadius.card, strokeOpacity: DesignTokens.SystemOpacity.glass)
-            }
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+            // 1. 顶行：图标 + 名称/作者 + 获取/安装按钮
+            HStack(spacing: DesignTokens.Spacing.medium) {
+                pluginIconView
 
-            VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
-                Text(name)
-                    .font(.subheadline.bold())
-                    .foregroundStyle(.appText)
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.atomic) {
+                    Text(name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.appText)
+                        .lineLimit(1)
 
-                HStack(spacing: DesignTokens.Spacing.tightPadding) {
-                    Text("v\(displayVersion)")
-                        .font(.caption2)
-                        .foregroundStyle(.appSecondary)
-
-                    // 来源类型微缩标签
-                    if let src = source {
-                        Text(sourceLabel(src))
-                            .font(.system(size: DesignTokens.Typography.microFontSize, weight: .bold))
-                            .padding(.horizontal, DesignTokens.SystemSpacing.tiny)
-                            .padding(.vertical, DesignTokens.SystemSpacing.atomic)
-                            .background(sourceColor(src))
-                            .clipShape(Capsule())
-                            .foregroundStyle(.white)
-                    }
-
-                    if let author = author {
-                        Text(DesignTokens.Icons.bullet)
-                            .font(.caption2)
-                            .foregroundStyle(.appSecondary)
+                    if let author = author, !author.isEmpty {
                         Text(author)
-                            .font(.caption2)
+                            .font(.caption)
                             .foregroundStyle(.appSecondary)
+                            .lineLimit(1)
                     }
                 }
 
-                if let downloads = downloads, let rating = rating {
-                    HStack(spacing: DesignTokens.Spacing.tightPadding) {
-                        Label(downloads, systemImage: DesignTokens.Icons.arrowDownCircle)
-                            .font(.system(size: DesignTokens.Typography.microFontSize))
-                        Label(String(format: "%.1f", rating), systemImage: DesignTokens.Icons.star)
-                            .font(.system(size: DesignTokens.Typography.microFontSize))
-                            .foregroundStyle(Color.theme.yellow)
-                    }
+                Spacer(minLength: DesignTokens.Spacing.small)
+
+                actionButton
+            }
+
+            // 2. 中行：两行功能简介（App Store 卡片核心价值层）
+            if let summary = summary, !summary.isEmpty {
+                Text(summary)
+                    .font(.caption)
                     .foregroundStyle(.appSecondary)
-                    .padding(.top, DesignTokens.SystemSpacing.atomic)
+                    .lineLimit(Self.summaryLineLimit)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Spacer(minLength: .zero)
+
+            // 3. 底行：低饱和度来源胶囊 + 版本号 + 非零统计
+            HStack(spacing: DesignTokens.Spacing.small) {
+                if let src = source {
+                    Text(sourceLabel(src))
+                        .font(.system(size: DesignTokens.Typography.microFontSize, weight: .semibold))
+                        .padding(.horizontal, DesignTokens.SystemSpacing.small)
+                        .padding(.vertical, DesignTokens.SystemSpacing.atomic)
+                        .background(sourceColor(src).opacity(DesignTokens.Opacity.subtle))
+                        .foregroundStyle(sourceColor(src))
+                        .clipShape(Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+
+                Text("v\(displayVersion)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.appSecondary)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                Spacer()
+
+                if hasVisibleDownloads, let downloads = downloads {
+                    Label(downloads, systemImage: DesignTokens.Icons.arrowDownCircle)
+                        .font(.system(size: DesignTokens.Typography.microFontSize))
+                        .foregroundStyle(.appSecondary)
+                }
+
+                if hasVisibleRating, let rating = rating {
+                    Label(String(format: "%.1f", rating), systemImage: DesignTokens.Icons.star)
+                        .font(.system(size: DesignTokens.Typography.microFontSize))
+                        .foregroundStyle(Color.theme.yellow)
                 }
             }
-            Spacer()
-
-            // 快捷安装 / 卸载一键操作按钮
-            actionButton
-
-            Image(systemName: DesignTokens.Icons.forward)
-                .font(.caption2)
-                .foregroundStyle(.appSecondary)
+            .padding(.top, DesignTokens.Spacing.tiny)
+            .overlay(alignment: .top) {
+                Divider()
+                    .opacity(DesignTokens.Opacity.dim)
+            }
         }
-        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(DesignTokens.Spacing.standardPadding)
         .background(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.section, style: .continuous).fill(.ultraThinMaterial))
-        .overlay(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.section, style: .continuous).stroke(Color.theme.white.opacity(DesignTokens.SystemOpacity.glass), lineWidth: DesignTokens.SystemStroke.hairline))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.section, style: .continuous)
+                .stroke(
+                    isSelected ? Color.appAccent : Color.theme.white.opacity(DesignTokens.SystemOpacity.glass),
+                    lineWidth: isSelected ? DesignTokens.SystemStroke.selected : DesignTokens.SystemStroke.hairline
+                )
+        )
         .shadow(color: Color.theme.black.opacity(DesignTokens.SystemOpacity.faint), radius: DesignTokens.SystemShadow.radiusMedium, x: 0, y: DesignTokens.SystemShadow.offsetSmall)
         .task {
             if let id = pluginID {
@@ -159,6 +172,37 @@ struct PluginCard: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var pluginIconView: some View {
+        if let appImage = localIcon {
+            Image(appImage: appImage)
+                .renderingMode(.original)
+                .resizable().scaledToFit()
+                .frame(width: DesignSystem.Action.minTouchTarget, height: DesignSystem.Action.minTouchTarget)
+                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.card, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.card, style: .continuous).stroke(Color.appBorder.opacity(DesignTokens.SystemOpacity.glass), lineWidth: DesignTokens.SystemStroke.hairline))
+        } else if let iconURL = URL(string: icon), iconURL.scheme?.hasPrefix(SystemConstants.URLScheme.httpLiteral) == true {
+            PluginRemoteIconLoader(
+                iconURL: iconURL,
+                size: DesignSystem.Action.minTouchTarget,
+                cornerRadius: DesignTokens.SystemRadius.card,
+                strokeOpacity: DesignTokens.SystemOpacity.glass,
+                strokeColor: Color.appBorder,
+                emptyContent: {
+                    Image(systemName: DesignTokens.Icons.puzzlepieceExtensionFill)
+                        .font(.title3)
+                        .foregroundStyle(.appSecondary.opacity(DesignTokens.Colors.Opacity.disabledOpacity))
+                        .frame(width: DesignSystem.Action.minTouchTarget, height: DesignSystem.Action.minTouchTarget)
+                        .background(Color.appCard.opacity(DesignTokens.Opacity.prominent))
+                },
+                fallback: { pluginCardFallbackIcon }
+            )
+        } else {
+            pluginGradientIcon(icon)
+                .pluginIconContainerStyle(cornerRadius: DesignTokens.SystemRadius.card, strokeOpacity: DesignTokens.SystemOpacity.glass)
         }
     }
 

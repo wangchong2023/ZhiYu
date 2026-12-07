@@ -71,6 +71,9 @@ public protocol VaultServiceProtocol: Sendable {
     /// 刷新指定笔记本的页面计数（从活跃数据库查询并写回全局元数据）
     func refreshPageCount(for vaultID: UUID) async
 
+    /// 刷新全部笔记本的页面计数（直接读取各笔记本数据库文件）
+    func refreshAllPageCounts() async
+
     /// 切换/选择笔记本（用于 UI 交互，异步执行）
     func selectVault(_ vault: Vault)
     
@@ -88,6 +91,10 @@ public protocol VaultServiceProtocol: Sendable {
     
     /// 删除笔记本
     func deleteVault(id: UUID)
+}
+
+public extension VaultServiceProtocol {
+    func refreshAllPageCounts() async {}
 }
 
 /// AI 知识综合服务协议
@@ -286,11 +293,10 @@ public protocol VaultBadgeInteractionPolicyProtocol: Sendable {
 }
 
 /// 生产环境默认笔记本标识交互策略
-/// macOS 统一工具栏内原生 Menu 存在无法点击展开的问题，统一改为直通按钮：
-/// 点击徽章直接返回工作台选择笔记本。
+/// iOS 使用原生 Menu 展开返回与切换笔记本列表，macOS 在 VaultBadge 中单独使用 popover 展示。
 public struct DefaultVaultBadgeInteractionPolicy: VaultBadgeInteractionPolicyProtocol {
     public init() {}
-    public var isDirectButton: Bool { true }
+    public var isDirectButton: Bool { false }
 }
 
 /// VaultBadgeInteractionPolicyProtocol 的 DependencyKey

@@ -43,7 +43,7 @@ struct PromptWorkshopView: View {
         if idiom == .watch {
             WatchFeaturePlaceholderView(placeholderMessage: L10n.Watch.promptWorkshopPlaceholder)
         } else {
-            Form {
+            AppThemedForm {
                 // ── 认知补全：功能简介 (可收缩) ──
                 Section {
                     if idiom == .watch {
@@ -125,9 +125,6 @@ struct PromptWorkshopView: View {
                 }
                 .appListRowBackground() // 适配全局毛玻璃背景
             }
-            .appGroupedFormStyle()
-            .scrollContentBackground(.hidden) // 隐藏 Form 默认背景，透出外层单层主题渐变
-            .tint(Color.appAccent)
             .onDisappear {
                 promptService.save()
                 HapticFeedback.shared.trigger(.success)

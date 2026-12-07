@@ -293,6 +293,7 @@ struct RawStorageListView: View {
         }
         .navigationTitle(L10n.Dashboard.stats.rawStorageTitle)
         .appNavigationBarTitleDisplayMode(.inline)
+        .appToolbarBackgroundHidden()
         .onChange(of: searchText) { newValue, _ in
             if !newValue.isEmpty {
                 // 自动展开包含匹配项的父级分类目录
@@ -379,6 +380,7 @@ struct RawPageDetailView: View {
         }
         .navigationTitle(L10n.Dashboard.stats.rawPageDetailTitle)
         .appNavigationBarTitleDisplayMode(.inline)
+        .appToolbarBackgroundHidden()
     }
     
     /// 头部元数据渲染卡片
