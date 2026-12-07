@@ -51,6 +51,7 @@ struct LogViewContent: View {
         .background(themeManager.pageBackground())
         .navigationTitle(L10n.Settings.operationLog)
         .appNavigationBarTitleDisplayMode(.inline)
+        .appToolbarBackgroundHidden()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(role: .destructive) {

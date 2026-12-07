@@ -65,7 +65,8 @@ struct ConflictDiffView: View {
                 }
             }
             .navigationTitle(L10n.ICloud.Conflict.manualMergeTitle)
-.appNavigationBarTitleDisplayMode(.inline)
+            .appNavigationBarTitleDisplayMode(.inline)
+            .appToolbarBackgroundHidden()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n.Common.cancel) {

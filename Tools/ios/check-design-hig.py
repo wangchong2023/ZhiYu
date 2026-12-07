@@ -217,6 +217,22 @@ def _check_file_form_theme(content, errors_list, warnings_list):
             })
 
 
+def _check_file_immersive_nav_bar(content, errors_list):
+    """检查使用 PageBackgroundView 且带 inline 导航标题的视图是否配置了 .appToolbarBackgroundHidden()"""
+    if (
+        "PageBackgroundView(" in content
+        and ".navigationTitle(" in content
+        and ".appNavigationBarTitleDisplayMode(.inline)" in content
+        and "AppSheetContainer(" not in content
+        and ".appToolbarBackgroundHidden()" not in content
+        and "toolbarBackground(.hidden" not in content
+    ):
+        errors_list.append({
+            "line": 1,
+            "message": "检测到视图使用 PageBackgroundView 且配置了 inline 导航标题，但未配置 .appToolbarBackgroundHidden()，iOS 端顶部导航栏会退化为纯黑遮挡背景。"
+        })
+
+
 def _audit_file_hig(file_path):
     """
     审计单个 Swift 文件并返回包含的 (errors, warnings) 计数。
@@ -236,6 +252,7 @@ def _audit_file_hig(file_path):
     file_errors = []
     file_warnings = []
     _check_file_form_theme(full_content, file_errors, file_warnings)
+    _check_file_immersive_nav_bar(full_content, file_errors)
     for fe in file_errors:
         log_msg = f"{file_path}:{fe['line']}: error: [HIG Compliance] {fe['message']}"
         print(log_msg, file=sys.stderr)

@@ -128,6 +128,7 @@ struct LocalPluginDetailView: View {
         }
         .navigationTitle(manifest.name)
         .appNavigationBarTitleDisplayMode(.inline)
+        .appToolbarBackgroundHidden()
     }
 
     private func detailRow(icon: String, label: String, value: String) -> some View {

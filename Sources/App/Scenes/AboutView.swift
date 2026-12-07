@@ -96,6 +96,7 @@ struct AboutView: View {
         }
         .navigationTitle(L10n.Settings.Section.about)
         .appNavigationBarTitleDisplayMode(.inline)
+        .appToolbarBackgroundHidden()
         .navigationBarBackButtonHidden(false)
         .toolbar {
             if showsDismissButton {

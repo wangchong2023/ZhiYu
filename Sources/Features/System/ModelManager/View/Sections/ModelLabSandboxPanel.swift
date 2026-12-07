@@ -49,6 +49,7 @@ extension ModelLabView {
             }
             .navigationTitle(useCase.title)
             .appNavigationBarTitleDisplayMode(.inline)
+            .appToolbarBackgroundHidden()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.Common.done) {
