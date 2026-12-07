@@ -20,6 +20,9 @@ struct NotebookCard: View {
     /// 获取当前笔记本工作台的数据和路由视图模型
     @Environment(NotebookHubViewModel.self) var viewModel
     @Environment(\.isWideCanvas) private var isWideCanvas
+    @Environment(\.interfaceIdiom) private var idiom
+    @State private var isHoveringEdit = false
+    @State private var isHoveringDelete = false
     
     /// 当前卡片所绑定的笔记本元数据实体 (Vault)
     let notebook: Vault
@@ -85,6 +88,13 @@ struct NotebookCard: View {
         }
         // 绑定 Task 2 微动效交互的核心成果，使用户物理压下卡片时得到即时的 Spring 回弹与下沉反馈
         .buttonStyle(AppCardButtonStyle())
+        // Mac 卡片右上角直接暴露编辑与删除快捷入口（放在 Button 外层避免吞掉点击）
+        .overlay(alignment: .topTrailing) {
+            if idiom == .mac {
+                macQuickActions
+                    .padding(DesignTokens.Spacing.medium)
+            }
+        }
         // 将 hover 缩放与右键菜单放在 Button 外层，避免 macOS 下 label 内联手势吞掉首次点击
         .scaleOnHover()
         .contextMenu { NotebookContextMenu(notebook: notebook, viewModel: viewModel) }
@@ -96,6 +106,55 @@ struct NotebookCard: View {
         .accessibilityHint("\(L10n.Vault.lastEdited) \(notebook.updatedAt.formatted(.relative(presentation: .numeric)))\(L10n.Accessibility.notebookCardHint)")
     }
     
+    /// Mac 卡片右上角编辑与删除快捷按钮组
+    private var macQuickActions: some View {
+        HStack(spacing: DesignTokens.Spacing.tiny) {
+            Button {
+                viewModel.prepareEdit(notebook)
+            } label: {
+                Image(systemName: DesignTokens.Icons.edit)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(isHoveringEdit ? Color.appAccent : .appSecondary)
+                    .frame(width: DesignTokens.IconSize.large, height: DesignTokens.IconSize.large)
+                    .background(
+                        Circle()
+                            .fill(isHoveringEdit ? Color.appAccent.opacity(DesignTokens.Opacity.subtle) : Color.appCard.opacity(DesignTokens.Opacity.solid))
+                    )
+                    .overlay(
+                        Circle()
+                            .stroke(Color.appBorder.opacity(DesignTokens.Opacity.prominent), lineWidth: DesignTokens.SystemStroke.hairline)
+                    )
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.Vault.edit)
+            .accessibilityLabel(L10n.Vault.edit)
+            .onHoverIfAvailable { isHoveringEdit = $0 }
+
+            Button(role: .destructive) {
+                viewModel.deleteNotebook(id: notebook.id)
+            } label: {
+                Image(systemName: DesignTokens.Icons.delete)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(isHoveringDelete ? Color.theme.red : .appSecondary)
+                    .frame(width: DesignTokens.IconSize.large, height: DesignTokens.IconSize.large)
+                    .background(
+                        Circle()
+                            .fill(isHoveringDelete ? Color.theme.red.opacity(DesignTokens.Opacity.subtle) : Color.appCard.opacity(DesignTokens.Opacity.solid))
+                    )
+                    .overlay(
+                        Circle()
+                            .stroke(Color.appBorder.opacity(DesignTokens.Opacity.prominent), lineWidth: DesignTokens.SystemStroke.hairline)
+                    )
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.Vault.deleteNotebook)
+            .accessibilityLabel(L10n.Vault.deleteNotebook)
+            .onHoverIfAvailable { isHoveringDelete = $0 }
+        }
+    }
+
     /// 页面数量胶囊徽章
     private var pageCountBadge: some View {
         Label(

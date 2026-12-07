@@ -59,12 +59,28 @@ struct PluginCenterView: View {
 
             if isWideCanvas {
                 Divider()
-                AdaptiveSplitPane(
-                    persistenceKey: FeatureConstants.WorkspaceV2.SplitPersistenceKey.pluginCenter,
-                    minLeadingWidth: FeatureConstants.WorkspaceV2.splitMinWidth,
-                    defaultLeadingWidth: FeatureConstants.WorkspaceV2.splitDefaultWidth,
-                    maxLeadingWidth: FeatureConstants.WorkspaceV2.splitMaxWidth
-                ) {
+                if hasWideSelection {
+                    AdaptiveSplitPane(
+                        persistenceKey: FeatureConstants.WorkspaceV2.SplitPersistenceKey.pluginCenter,
+                        minLeadingWidth: FeatureConstants.WorkspaceV2.splitMinWidth,
+                        defaultLeadingWidth: FeatureConstants.WorkspaceV2.splitDefaultWidth,
+                        maxLeadingWidth: FeatureConstants.WorkspaceV2.splitMaxWidth
+                    ) {
+                        ScrollView {
+                            Group {
+                                if selectedTab == 0 {
+                                    marketSection
+                                } else {
+                                    myPluginsSection
+                                }
+                            }
+                            .padding(.top, DesignTokens.Spacing.small)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } trailing: {
+                        wideDetailPane
+                    }
+                } else {
                     ScrollView {
                         Group {
                             if selectedTab == 0 {
@@ -76,8 +92,6 @@ struct PluginCenterView: View {
                         .padding(.top, DesignTokens.Spacing.small)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                } trailing: {
-                    wideDetailPane
                 }
             } else {
                 // 内容主体
@@ -97,12 +111,6 @@ struct PluginCenterView: View {
         .appImmersiveNavigation(title: L10n.Plugin.centerTitle)
         .task {
             await marketService.fetchPlugins()
-            if selectedMarketPluginID == nil {
-                selectedMarketPluginID = filteredMarketPlugins.first?.id
-            }
-            if selectedLocalPluginID == nil {
-                selectedLocalPluginID = filteredLocalPlugins.first?.manifest.id
-            }
         }
         .skipOnWatch { $0.fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item]) { _ in
             // 处理文件选择结果
@@ -204,32 +212,46 @@ struct PluginCenterView: View {
         }
     }
 
+    private var hasWideSelection: Bool {
+        if selectedTab == 0 {
+            return selectedMarketPluginID.flatMap { id in
+                filteredMarketPlugins.contains { $0.id == id }
+            } ?? false
+        }
+        return selectedLocalPluginID.flatMap { id in
+            filteredLocalPlugins.contains { $0.manifest.id == id }
+        } ?? false
+    }
+
+    private var wideGridColumns: [GridItem] {
+        [GridItem(.adaptive(minimum: DesignSystem.Vault.gridCardMin, maximum: DesignSystem.Vault.gridCardMax), spacing: DesignTokens.Spacing.standardPadding)]
+    }
+
     @ViewBuilder
     private var wideDetailPane: some View {
-        if selectedTab == 0 {
-            if let plugin = filteredMarketPlugins.first(where: { $0.id == selectedMarketPluginID }) ?? filteredMarketPlugins.first {
+        ZStack(alignment: .topTrailing) {
+            if selectedTab == 0, let plugin = filteredMarketPlugins.first(where: { $0.id == selectedMarketPluginID }) {
                 PluginDetailView(plugin: plugin, marketService: marketService)
                     .id(plugin.id)
-            } else {
-                AppEmptyState.simple(
-                    icon: DesignTokens.Icons.storefront,
-                    title: L10n.Plugin.marketTitle,
-                    description: L10n.Plugin.market.emptyHint
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        } else {
-            if let plugin = filteredLocalPlugins.first(where: { $0.manifest.id == selectedLocalPluginID }) ?? filteredLocalPlugins.first {
+            } else if selectedTab == 1, let plugin = filteredLocalPlugins.first(where: { $0.manifest.id == selectedLocalPluginID }) {
                 LocalPluginDetailView(manifest: plugin.manifest)
                     .id(plugin.manifest.id)
-            } else {
-                AppEmptyState.simple(
-                    icon: DesignTokens.Icons.pluginOutline,
-                    title: L10n.Plugin.noPlugins,
-                    description: L10n.Plugin.noPluginsHint
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+
+            Button {
+                if selectedTab == 0 {
+                    selectedMarketPluginID = nil
+                } else {
+                    selectedLocalPluginID = nil
+                }
+            } label: {
+                Image(systemName: DesignTokens.Icons.xmarkCircle)
+                    .font(.title3)
+                    .foregroundStyle(.appSecondary)
+            }
+            .buttonStyle(.plain)
+            .padding(DesignTokens.Spacing.medium)
+            .accessibilityLabel(L10n.Common.close)
         }
     }
 
@@ -244,8 +266,8 @@ struct PluginCenterView: View {
                     .foregroundStyle(.appSecondary)
                     .padding(.horizontal)
 
-                ForEach(filtered, id: \.manifest.id) { plugin in
-                    let isSelected = isWideCanvas && (selectedLocalPluginID ?? filtered.first?.manifest.id) == plugin.manifest.id
+                let cards = ForEach(filtered, id: \.manifest.id) { plugin in
+                    let isSelected = isWideCanvas && selectedLocalPluginID == plugin.manifest.id
                     let card = PluginCard(
                         name: plugin.manifest.name,
                         version: plugin.manifest.version,
@@ -270,7 +292,15 @@ struct PluginCenterView: View {
                         }
                     }
                 }
-                .padding(.horizontal)
+                if isWideCanvas && !hasWideSelection {
+                    LazyVGrid(columns: wideGridColumns, spacing: DesignTokens.Spacing.standardPadding) {
+                        cards
+                    }
+                    .padding(.horizontal)
+                } else {
+                    cards
+                        .padding(.horizontal)
+                }
             } else if searchText.isEmpty {
                 if selectedCategory != nil && !registry.plugins.isEmpty {
                     AppEmptyState.simple(
@@ -330,8 +360,8 @@ struct PluginCenterView: View {
                         )
                         .padding(.vertical, DesignTokens.Spacing.giant)
                     } else {
-                        ForEach(filtered) { p in
-                            let isSelected = isWideCanvas && (selectedMarketPluginID ?? filtered.first?.id) == p.id
+                        let cards = ForEach(filtered) { p in
+                            let isSelected = isWideCanvas && selectedMarketPluginID == p.id
                             let card = PluginCard(
                                 name: p.name,
                                 version: p.version,
@@ -358,7 +388,15 @@ struct PluginCenterView: View {
                                 }
                             }
                         }
-                        .padding(.horizontal)
+                        if isWideCanvas && !hasWideSelection {
+                            LazyVGrid(columns: wideGridColumns, spacing: DesignTokens.Spacing.standardPadding) {
+                                cards
+                            }
+                            .padding(.horizontal)
+                        } else {
+                            cards
+                                .padding(.horizontal)
+                        }
                     }
                 }
             }
