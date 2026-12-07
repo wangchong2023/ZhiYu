@@ -41,11 +41,15 @@ public final class MaintenanceService {
     /// 生成演示数据
     @discardableResult
 
-    /// 生成初始笔记本
-    /// - Returns: 数值
+    private enum PreseedConfig {
+        static let maxVaultLoadWaitAttempts = 20
+        static let vaultLoadPollIntervalMs = 50
+    }
+
     /// 冷启动后台预播种内置演示笔记本，使笔记本广场首屏直接显示真实页数而非 0 页
     public func preseedBuiltInDemoVaultsIfNeeded() async {
-        guard !isGeneratingInitialNotebooks, vaultService.selectedVaultID == nil else { return }
+        guard !isGeneratingInitialNotebooks else { return }
+        await waitForVaultsIfNeeded()
         let builtInNames: Set<String> = [
             BuiltinVaultEnglishName.personalKM,
             BuiltinVaultEnglishName.projectResearch
@@ -56,31 +60,50 @@ public final class MaintenanceService {
         isGeneratingInitialNotebooks = true
         defer { isGeneratingInitialNotebooks = false }
 
-        for vault in targets {
-            guard !Task.isCancelled, vaultService.selectedVaultID == nil else { break }
-            let seedKey = "\(AppConstants.Keys.Storage.seededVaultPrefix)\(vault.id.uuidString)"
-            let dbURL = ApplicationStorageLocation.applicationSupport
-                .appendingPathComponent(AppConstants.Storage.vaultsDirectoryName)
-                .appendingPathComponent(vault.id.uuidString)
-                .appendingPathComponent(AppConstants.Storage.vaultDatabaseName)
+        let previousSelectedVaultID = vaultService.selectedVaultID
+        let previousDBURL = await DatabaseManager.shared.dbURL
+        var didSwitchDatabase = false
 
-            do {
-                let dbExists = FileManager.default.fileExists(atPath: dbURL.path)
-                if !dbExists && keyStore?.bool(forKey: seedKey) != true {
-                    keyStore?.set(true, forKey: seedKey)
-                    try await DatabaseManager.shared.switchDatabase(to: vault.id, at: dbURL)
-                    guard !Task.isCancelled, vaultService.selectedVaultID == nil else { break }
-                    _ = try await generateDemoPages(for: vault)
-                } else if dbExists {
-                    try await DatabaseManager.shared.switchDatabase(to: vault.id, at: dbURL)
-                } else {
-                    continue
-                }
-                guard !Task.isCancelled, vaultService.selectedVaultID == nil else { break }
-                await vaultService.refreshPageCount(for: vault.id)
-            } catch {
-                activeLogger.addLog(action: .error, target: vault.name, details: StorageConstants.LogDetails.initialNotebookFailed, module: StorageConstants.LogModule.maintenance)
+        for vault in targets where !Task.isCancelled {
+            if await preseedSingleDemoVault(vault) {
+                didSwitchDatabase = true
             }
+        }
+
+        if didSwitchDatabase,
+           let previousSelectedVaultID,
+           let previousDBURL,
+           vaultService.selectedVaultID == previousSelectedVaultID {
+            try? await DatabaseManager.shared.switchDatabase(to: previousSelectedVaultID, at: previousDBURL)
+        }
+        await vaultService.refreshAllPageCounts()
+    }
+
+    private func waitForVaultsIfNeeded() async {
+        for _ in 0..<PreseedConfig.maxVaultLoadWaitAttempts where vaultService.vaults.isEmpty {
+            guard !Task.isCancelled else { return }
+            try? await Task.sleep(for: .milliseconds(PreseedConfig.vaultLoadPollIntervalMs))
+        }
+    }
+
+    private func preseedSingleDemoVault(_ vault: Vault) async -> Bool {
+        let seedKey = "\(AppConstants.Keys.Storage.seededVaultPrefix)\(vault.id.uuidString)"
+        guard keyStore?.bool(forKey: seedKey) != true else { return false }
+
+        let dbURL = ApplicationStorageLocation.applicationSupport
+            .appendingPathComponent(AppConstants.Storage.vaultsDirectoryName)
+            .appendingPathComponent(vault.id.uuidString)
+            .appendingPathComponent(AppConstants.Storage.vaultDatabaseName)
+
+        do {
+            keyStore?.set(true, forKey: seedKey)
+            try await DatabaseManager.shared.switchDatabase(to: vault.id, at: dbURL)
+            guard !Task.isCancelled else { return true }
+            _ = try await generateDemoPages(for: vault)
+            return true
+        } catch {
+            activeLogger.addLog(action: .error, target: vault.name, details: StorageConstants.LogDetails.initialNotebookFailed, module: StorageConstants.LogModule.maintenance)
+            return false
         }
     }
 
@@ -147,7 +170,8 @@ public final class MaintenanceService {
     }
 
     private func generateDemoPages(for vault: Vault) async throws -> Int {
-        if vault.name == L10n.Vault.researchName
+        if vault.englishName == BuiltinVaultEnglishName.projectResearch
+            || vault.name == L10n.Vault.researchName
             || vault.name == L10n.Vault.researchNameZh
             || vault.name == L10n.Vault.researchNameEn
             || vault.name == L10n.InitialNotebook.Log.projectResearch {

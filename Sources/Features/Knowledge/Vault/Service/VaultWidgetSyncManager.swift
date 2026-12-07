@@ -103,7 +103,7 @@ extension VaultService {
     }
 
     /// 启动后刷新全部笔记本的页面计数（直接读取各 vault 数据库 file，支持取消早退）
-    func refreshAllPageCounts() async {
+    public func refreshAllPageCounts() async {
         guard let databaseSwitcher = databaseSwitcher,
               let vaultRepository = vaultRepository else {
             Logger.shared.warning(" [VaultService] refreshAllPageCounts 被跳过，因为数据库依赖未在 DI 注册")
