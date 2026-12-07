@@ -40,8 +40,11 @@ struct CreatePageView: View {
         ) {
             Form {
                 basicInfoSection
+                    .appListRowBackground()
                 templateSection
+                    .appListRowBackground()
                 contentSection
+                    .appListRowBackground()
             }
             .appGroupedFormStyle()
             .scrollContentBackground(.hidden)

@@ -75,9 +75,13 @@ struct PDFIngestSheet: View {
         ) {
             Form {
                 targetSection
+                    .appListRowBackground()
                 rangeSection
+                    .appListRowBackground()
                 highlightsSection
+                    .appListRowBackground()
                 previewSection
+                    .appListRowBackground()
             }
             .appGroupedFormStyle()
             .scrollContentBackground(.hidden)

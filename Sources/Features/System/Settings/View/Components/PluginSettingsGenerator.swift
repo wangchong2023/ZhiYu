@@ -30,6 +30,7 @@ struct PluginCustomSettingsView: View {
                     Text(L10n.Plugin.settings.noSettings)
                         .foregroundStyle(.secondary)
                 }
+                .appListRowBackground()
             } else {
                 ForEach(schemaItems) { item in
                     renderItem(item)
@@ -50,6 +51,7 @@ struct PluginCustomSettingsView: View {
                     .buttonStyle(.borderedProminent)
                 }
             }
+            .appListRowBackground()
         }
         .appGroupedFormStyle()
         .scrollContentBackground(.hidden)
@@ -109,6 +111,7 @@ struct PluginCustomSettingsView: View {
                 EmptyView()
             }
         }
+        .appListRowBackground()
     }
 }
 

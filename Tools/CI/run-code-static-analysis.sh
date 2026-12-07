@@ -101,6 +101,7 @@ run_parallel_task "Design Token Budget" "token_budget" "$PYTHON3 Tools/ios/audit
 run_parallel_task "Platform Macro Distribution" "platform_macro_dist" "$PYTHON3 Tools/ios/audit-platform-macro-distribution.py" & pid42=$!
 run_parallel_task "Absolute Paths Guard" "absolute_paths" "$PYTHON3 Tools/ios/check-code-absolute-paths.py" & pid43=$!
 run_parallel_task "Storage Directory Guard" "storage_directory" "$PYTHON3 Tools/ios/check-code-storage-directory.py" & pid44=$!
+run_parallel_task "HIG & Form Theme Compliance" "hig_compliance" "$PYTHON3 Tools/ios/check-design-hig.py" & pid45=$!
 
 # 等待所有后台任务，并收拢退出状态
 wait $pid1 || EXIT_CODE=1
@@ -146,6 +147,7 @@ wait $pid41 || EXIT_CODE=1
 wait $pid42 || EXIT_CODE=1
 wait $pid43 || EXIT_CODE=1
 wait $pid44 || EXIT_CODE=1
+wait $pid45 || EXIT_CODE=1
 
 
 echo ""

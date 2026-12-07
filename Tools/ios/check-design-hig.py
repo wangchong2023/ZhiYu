@@ -197,13 +197,18 @@ def check_swift_line(line_content, line_no, file_path):
     return issues
 
 
-def _check_file_form_theme(file_path, content, warnings_list):
-    """检查 Swift 视图中使用的 Form 是否配置了 .scrollContentBackground(.hidden) 与 DesignSystem 主题染色"""
+def _check_file_form_theme(content, errors_list, warnings_list):
+    """检查 Swift 视图中使用的 Form 是否配置了 .scrollContentBackground(.hidden) 与 .appListRowBackground() 主题染色"""
     if "Form {" in content:
         if ".scrollContentBackground(.hidden)" not in content and "scrollContentBackground" not in content:
-            warnings_list.append({
+            errors_list.append({
                 "line": 1,
-                "message": "检测到视图中使用原生 Form 但未配置 .scrollContentBackground(.hidden)，可能导致深色模式背景呈现退化灰色。建议配置 DesignSystem 沉浸式背景。"
+                "message": "检测到视图中使用原生 Form 但未配置 .scrollContentBackground(.hidden)，会导致深色模式背景呈现退化灰色。"
+            })
+        if ".appListRowBackground(" not in content and ".listRowBackground(" not in content:
+            errors_list.append({
+                "line": 1,
+                "message": "检测到视图中使用原生 Form 但未配置 .appListRowBackground() 或 .listRowBackground(...)，深色模式下卡片会退化为系统默认灰色。"
             })
         if "Color.app" not in content and ".tint(" not in content and "Color.theme" not in content:
             warnings_list.append({
@@ -228,8 +233,13 @@ def _audit_file_hig(file_path):
         print(f"{file_path}:1: error: [HIG Compliance] 无法读取文件进行静态审计: {str(e)}", file=sys.stderr)
         return 1, 0
 
+    file_errors = []
     file_warnings = []
-    _check_file_form_theme(file_path, full_content, file_warnings)
+    _check_file_form_theme(full_content, file_errors, file_warnings)
+    for fe in file_errors:
+        log_msg = f"{file_path}:{fe['line']}: error: [HIG Compliance] {fe['message']}"
+        print(log_msg, file=sys.stderr)
+        errors += 1
     for fw in file_warnings:
         log_msg = f"{file_path}:{fw['line']}: warning: [HIG Compliance] {fw['message']}"
         print(log_msg)
