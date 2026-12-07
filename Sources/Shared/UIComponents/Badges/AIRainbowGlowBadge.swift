@@ -23,6 +23,7 @@ public struct AIRainbowGlowBadge: View {
     
     @Environment(Router.self) private var router
     @Environment(\.interfaceIdiom) private var idiom
+    @Environment(\.isWideCanvas) private var isWideCanvas
     
     // MARK: - 动画与浮窗状态
     
@@ -238,9 +239,9 @@ public struct AIRainbowGlowBadge: View {
 
     // MARK: - 平台适配宽度
 
-    /// AI 控制中枢弹窗宽度，按照不同平台与屏幕尺寸自适应
+    /// AI 控制中枢弹窗宽度，按当前画布宽屏/紧凑状态自适应
     private var controlCenterWidth: CGFloat {
-        idiom == .iPad ? 320 : 300
+        isWideCanvas ? 320 : 300
     }
     
     // MARK: - 辅助计算

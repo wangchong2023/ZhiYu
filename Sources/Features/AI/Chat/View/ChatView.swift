@@ -100,17 +100,12 @@ struct ChatViewContent: View {
                 chatMenu
             }
         }
-        .inspector(isPresented: Binding(
-            get: { isWideCanvas && showMacContextInspector },
-            set: { showMacContextInspector = $0 }
-        )) {
-            macContextInspectorPane
-                .inspectorColumnWidth(
-                    min: DesignTokens.Metrics.macSidebarWidth,
-                    ideal: DesignTokens.Metrics.snapshotSidebarWidth,
-                    max: DesignTokens.Spacing.Sidebar.popoverDefaultWidth
-                )
-        }
+        .modifier(ChatContextInspectorModifier(
+            idiom: idiom,
+            isWideCanvas: isWideCanvas,
+            isPresented: $showMacContextInspector,
+            inspectorContent: { macContextInspectorPane }
+        ))
         .onReceive(NotificationCenter.default.publisher(for: .toggleInspector)) { _ in
             if isWideCanvas {
                 withAnimation(.appStandard) { showMacContextInspector.toggle() }
@@ -500,6 +495,40 @@ struct ChatViewContent: View {
     func sendQuestion(_ question: String) {
         Task {
             await coordinator.sendMessage(query: question, pages: store.pages)
+        }
+    }
+}
+
+/// 跨端上下文检查器：macOS 挂载原生 .inspector，iOS/iPhone Duo 使用自适应 Sheet 避免 UIKit inspector 黑底容器
+private struct ChatContextInspectorModifier<InspectorContent: View>: ViewModifier {
+    let idiom: InterfaceIdiom
+    let isWideCanvas: Bool
+    @Binding var isPresented: Bool
+    @ViewBuilder let inspectorContent: () -> InspectorContent
+
+    func body(content: Content) -> some View {
+        if idiom == .mac {
+            content.inspector(isPresented: Binding(
+                get: { isWideCanvas && isPresented },
+                set: { isPresented = $0 }
+            )) {
+                inspectorContent()
+                    .inspectorColumnWidth(
+                        min: DesignTokens.Metrics.macSidebarWidth,
+                        ideal: DesignTokens.Metrics.snapshotSidebarWidth,
+                        max: DesignTokens.Spacing.Sidebar.popoverDefaultWidth
+                    )
+            }
+        } else {
+            content.appAdaptiveSheet(
+                isPresented: Binding(
+                    get: { isWideCanvas && isPresented },
+                    set: { isPresented = $0 }
+                ),
+                preset: .standard
+            ) {
+                inspectorContent()
+            }
         }
     }
 }

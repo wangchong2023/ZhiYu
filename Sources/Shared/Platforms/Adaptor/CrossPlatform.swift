@@ -49,10 +49,15 @@ public typealias AppColor = UIColor
 public typealias AppFont = UIFont
 
 public extension CrossPlatformConstants {
-    /// 个人中心悬浮弹窗标准宽度（iPad 300pt，iPhone 280pt）
+    /// 个人中心悬浮弹窗标准宽度（宽画布 .regular 300pt，紧凑态 .compact 280pt）
     @MainActor
     static var profilePopoverMenuWidth: CGFloat {
-        UIDevice.current.userInterfaceIdiom == .pad ? 300 : 280
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+        if let scene = activeScene {
+            return scene.traitCollection.horizontalSizeClass == .regular ? 300 : 280
+        }
+        return UIDevice.current.userInterfaceIdiom == .pad ? 300 : 280
     }
 }
 
