@@ -63,7 +63,7 @@ struct PluginExtensionsDetailView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .appAdaptiveSheet(isPresented: $showPluginCenter, preset: .large) {
-                    NavigationStack {
+                    AppSheetContainer(title: L10n.Plugin.title, mode: .inspector(dismissTitle: L10n.Common.close)) {
                         PluginCenterView()
                     }
                 }

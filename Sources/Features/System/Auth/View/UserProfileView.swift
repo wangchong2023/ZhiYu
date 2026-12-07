@@ -109,7 +109,7 @@ public struct UserProfileView: View {
         .appNavigationBarTitleDisplayMode(.inline)
         .toolbar {
             if idiom != .mac {
-                ToolbarItem(placement: .cancellationAction) {
+                appToolbarLeading {
                     Button(L10n.Common.cancel) {
                         dismiss()
                     }
