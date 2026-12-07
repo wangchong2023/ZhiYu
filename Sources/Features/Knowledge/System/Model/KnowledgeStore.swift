@@ -181,6 +181,12 @@ public final class KnowledgeStore {
 
     /// 填充默认内容
     public func seedDefaultContent(vaultName: String? = nil) async {
+        if vaultName == nil {
+            await maintenanceService.preseedBuiltInDemoVaultsIfNeeded()
+            if VaultService.shared.selectedVaultID == nil {
+                return
+            }
+        }
         await maintenanceService.seedDefaultContent(pages: pages, vaultName: vaultName)
         await refresh()
     }

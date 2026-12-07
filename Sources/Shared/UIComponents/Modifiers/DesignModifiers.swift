@@ -203,6 +203,21 @@ public extension View {
     func appToolbarBackgroundMaterial(_ material: Material) -> some View {
         appToolbarBackgroundInternal(nil, material: material)
     }
+
+    /// 沉浸式页面统一导航修饰符（将 PageBackgroundView、标题、inline 模式与隐藏导航栏背景绑定为单一入口，防止漏配黑条）
+    func appImmersiveNavigation(
+        title: String,
+        accentColor: Color = .appAccent
+    ) -> some View {
+        ZStack {
+            PageBackgroundView(accentColor: accentColor)
+                .ignoresSafeArea()
+            self
+        }
+        .navigationTitle(title)
+        .appNavigationBarTitleDisplayMode(.inline)
+        .appToolbarBackgroundHidden()
+    }
 }
 
 // MARK: - 跨平台输入配置（键盘类型 / 自动大写）

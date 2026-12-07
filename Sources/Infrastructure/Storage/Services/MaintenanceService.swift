@@ -25,6 +25,7 @@ public final class MaintenanceService {
     @ObservationIgnored @Dependency(\.backupService) private var backupService: BackupService
     @ObservationIgnored @Dependency(\.logger) private var logger: any LoggerProtocol
     @ObservationIgnored @Dependency(\.undoService) private var undoService: UndoService?
+    @ObservationIgnored @Dependency(\.keyStore) private var keyStore: (any KeyStoreProtocol)?
 
     /// 防重入标志：防止并发重复触发初始笔记本生成导致多 Vault 交替切库串写
     private var isGeneratingInitialNotebooks = false
@@ -37,11 +38,72 @@ public final class MaintenanceService {
     
     // MARK: - 演示数据与种子
 
-    /// 生成演示数据
-    @discardableResult
+    private enum PreseedConfig {
+        static let maxVaultLoadWaitAttempts = 20
+        static let vaultLoadPollIntervalMs = 50
+    }
 
-    /// 生成初始笔记本
-    /// - Returns: 数值
+    /// 冷启动后台预播种内置演示笔记本，使笔记本广场首屏直接显示真实页数而非 0 页
+    public func preseedBuiltInDemoVaultsIfNeeded() async {
+        guard !isGeneratingInitialNotebooks else { return }
+        await waitForVaultsIfNeeded()
+        let builtInNames: Set<String> = [
+            BuiltinVaultEnglishName.personalKM,
+            BuiltinVaultEnglishName.projectResearch
+        ]
+        let targets = vaultService.vaults.filter { builtInNames.contains($0.englishName) && $0.pageCount == 0 }
+        guard !targets.isEmpty else { return }
+
+        isGeneratingInitialNotebooks = true
+        defer { isGeneratingInitialNotebooks = false }
+
+        let previousSelectedVaultID = vaultService.selectedVaultID
+        let previousDBURL = DatabaseManager.shared.dbURL
+        var didSwitchDatabase = false
+
+        for vault in targets where !Task.isCancelled {
+            if await preseedSingleDemoVault(vault) {
+                didSwitchDatabase = true
+            }
+        }
+
+        if didSwitchDatabase,
+           let previousSelectedVaultID,
+           let previousDBURL,
+           vaultService.selectedVaultID == previousSelectedVaultID {
+            try? await DatabaseManager.shared.switchDatabase(to: previousSelectedVaultID, at: previousDBURL)
+        }
+        await vaultService.refreshAllPageCounts()
+    }
+
+    private func waitForVaultsIfNeeded() async {
+        for _ in 0..<PreseedConfig.maxVaultLoadWaitAttempts where vaultService.vaults.isEmpty {
+            guard !Task.isCancelled else { return }
+            try? await Task.sleep(for: .milliseconds(PreseedConfig.vaultLoadPollIntervalMs))
+        }
+    }
+
+    private func preseedSingleDemoVault(_ vault: Vault) async -> Bool {
+        let seedKey = "\(AppConstants.Keys.Storage.seededVaultPrefix)\(vault.id.uuidString)"
+        guard keyStore?.bool(forKey: seedKey) != true else { return false }
+
+        let dbURL = ApplicationStorageLocation.applicationSupport
+            .appendingPathComponent(AppConstants.Storage.vaultsDirectoryName)
+            .appendingPathComponent(vault.id.uuidString)
+            .appendingPathComponent(AppConstants.Storage.vaultDatabaseName)
+
+        do {
+            keyStore?.set(true, forKey: seedKey)
+            try await DatabaseManager.shared.switchDatabase(to: vault.id, at: dbURL)
+            guard !Task.isCancelled else { return true }
+            _ = try await generateDemoPages(for: vault)
+            return true
+        } catch {
+            activeLogger.addLog(action: .error, target: vault.name, details: StorageConstants.LogDetails.initialNotebookFailed, module: StorageConstants.LogModule.maintenance)
+            return false
+        }
+    }
+
     /// 生成演示数据，返回总数和每个笔记本的注入详情（带并发重入守卫、取消检查与原选中 Vault 恢复）
     public func generateInitialNotebooks() async -> (total: Int, details: [(name: String, count: Int)]) {
         guard !isGeneratingInitialNotebooks else {
@@ -105,7 +167,8 @@ public final class MaintenanceService {
     }
 
     private func generateDemoPages(for vault: Vault) async throws -> Int {
-        if vault.name == L10n.Vault.researchName
+        if vault.englishName == BuiltinVaultEnglishName.projectResearch
+            || vault.name == L10n.Vault.researchName
             || vault.name == L10n.Vault.researchNameZh
             || vault.name == L10n.Vault.researchNameEn
             || vault.name == L10n.InitialNotebook.Log.projectResearch {

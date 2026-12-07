@@ -31,7 +31,7 @@ struct DeveloperSettingsView: View {
     @State private var stressTestCount: Int?
 
     var body: some View {
-        Form {
+        AppThemedForm {
 
             // MARK: - 性能测试 (Performance Testing)
             Section {
@@ -158,9 +158,6 @@ struct DeveloperSettingsView: View {
             }
             .appListRowBackground()
         }
-            .appGroupedFormStyle()
-            .scrollContentBackground(.hidden)
-            .tint(Color.appAccent)
             .background {
                 if !isEmbedded {
                     PageBackgroundView(accentColor: Color.theme.blue)

@@ -24,12 +24,13 @@ struct PluginCustomSettingsView: View {
     @State private var schemaItems: [PluginUISchemaItem] = []
     
     var body: some View {
-        Form {
+        AppThemedForm {
             if schemaItems.isEmpty {
                 Section {
                     Text(L10n.Plugin.settings.noSettings)
                         .foregroundStyle(.secondary)
                 }
+                .appListRowBackground()
             } else {
                 ForEach(schemaItems) { item in
                     renderItem(item)
@@ -50,11 +51,9 @@ struct PluginCustomSettingsView: View {
                     .buttonStyle(.borderedProminent)
                 }
             }
+            .appListRowBackground()
         }
-        .appGroupedFormStyle()
-        .scrollContentBackground(.hidden)
         .background(Color.appBackground)
-        .tint(Color.appAccent)
         .navigationTitle(tab.name)
         .onAppear {
             loadInitialData()
@@ -109,6 +108,7 @@ struct PluginCustomSettingsView: View {
                 EmptyView()
             }
         }
+        .appListRowBackground()
     }
 }
 

@@ -73,14 +73,16 @@ struct PDFIngestSheet: View {
                 }
             )
         ) {
-            Form {
+            AppThemedForm {
                 targetSection
+                    .appListRowBackground()
                 rangeSection
+                    .appListRowBackground()
                 highlightsSection
+                    .appListRowBackground()
                 previewSection
+                    .appListRowBackground()
             }
-            .appGroupedFormStyle()
-            .scrollContentBackground(.hidden)
             .onAppear {
                 targetTitle = documentInfo.title
                 pageEnd = documentInfo.pageCount

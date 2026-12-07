@@ -117,7 +117,9 @@ extension TagCloudViewContent {
                     .font(.system(size: actionBtnIconFontSize, weight: .bold))
                 Text(title)
                     .font(.system(size: viewModeFontSize - 1, weight: .semibold))
+                    .lineLimit(1)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(foregroundColor)
             .padding(.horizontal, DesignTokens.SystemSpacing.medium)
             .frame(height: actionBtnDiameter)
@@ -133,16 +135,19 @@ extension TagCloudViewContent {
 
     private var tagCloudSection: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
-            HStack(spacing: DesignTokens.Spacing.small) {
-                AppSectionHeader(
-                    title: L10n.Tag.allTags,
-                    icon: DesignTokens.Icons.tag,
-                    iconColor: .appAccent
-                )
-                Text(L10n.Tag.tagCount(coordinator.filteredTags.count))
-                    .font(.caption2)
-                    .foregroundStyle(.appSecondary)
-                Spacer()
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
+                HStack(spacing: DesignTokens.Spacing.small) {
+                    AppSectionHeader(
+                        title: L10n.Tag.allTags,
+                        icon: DesignTokens.Icons.tag,
+                        iconColor: .appAccent
+                    )
+                    Spacer()
+                    Text(L10n.Tag.tagCount(coordinator.filteredTags.count))
+                        .font(.caption2)
+                        .foregroundStyle(.appSecondary)
+                        .lineLimit(1)
+                }
                 if isWideCanvas {
                     wideHeaderActionButtons
                 }

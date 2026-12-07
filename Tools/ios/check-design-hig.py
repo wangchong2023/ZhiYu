@@ -197,19 +197,61 @@ def check_swift_line(line_content, line_no, file_path):
     return issues
 
 
-def _check_file_form_theme(file_path, content, warnings_list):
-    """检查 Swift 视图中使用的 Form 是否配置了 .scrollContentBackground(.hidden) 与 DesignSystem 主题染色"""
-    if "Form {" in content:
-        if ".scrollContentBackground(.hidden)" not in content and "scrollContentBackground" not in content:
-            warnings_list.append({
-                "line": 1,
-                "message": "检测到视图中使用原生 Form 但未配置 .scrollContentBackground(.hidden)，可能导致深色模式背景呈现退化灰色。建议配置 DesignSystem 沉浸式背景。"
-            })
-        if "Color.app" not in content and ".tint(" not in content and "Color.theme" not in content:
-            warnings_list.append({
-                "line": 1,
-                "message": "检测到视图中使用原生 Form 但未指定 DesignSystem 主题色 (.tint(Color.appAccent) 或 Color.appBackground)，可能导致系统默认蓝色/灰色退化。"
-            })
+def _check_file_form_theme(file_path, content, errors_list):
+    """检查业务视图禁止裸用原生 Form，统一收口至 AppThemedForm + AppFormSection"""
+    if os.path.basename(file_path) == "AppThemedForm.swift":
+        return
+    if re.search(r"\bForm\s*\{", content):
+        errors_list.append({
+            "line": 1,
+            "message": "禁止在业务视图中裸用原生 Form {，请统一改用 AppThemedForm + AppFormSection，防止深色模式背景及卡片底色退化。"
+        })
+
+
+def _check_file_immersive_nav_bar(content, errors_list):
+    """检查使用 PageBackgroundView 且带 inline 导航标题的视图是否配置了 .appToolbarBackgroundHidden()"""
+    if (
+        "PageBackgroundView(" in content
+        and ".navigationTitle(" in content
+        and ".appNavigationBarTitleDisplayMode(.inline)" in content
+        and "AppSheetContainer(" not in content
+        and ".appToolbarBackgroundHidden()" not in content
+        and "toolbarBackground(.hidden" not in content
+    ):
+        errors_list.append({
+            "line": 1,
+            "message": "检测到视图使用 PageBackgroundView 且配置了 inline 导航标题，但未配置 .appToolbarBackgroundHidden()，iOS 端顶部导航栏会退化为纯黑遮挡背景。"
+        })
+
+
+# 匹配 .sheet(...) / .appAdaptiveSheet(...) 闭包内直接裸包 NavigationStack { 的写法
+RAW_SHEET_NAV_STACK_PATTERN = re.compile(
+    r"\.(?:appAdaptiveSheet|sheet)\s*\([^\n]*\)\s*\{\s*(?:[A-Za-z0-9_,\s]+\s+in\s+)?NavigationStack\s*\{",
+    re.MULTILINE,
+)
+
+# 匹配在 AppSheetContainer 之外裸用 ToolbarItem(placement: .cancellationAction)
+RAW_CANCELLATION_ACTION_PATTERN = re.compile(r"ToolbarItem\s*\(\s*placement:\s*\.cancellationAction\b")
+
+
+def _check_file_sheet_container(file_path, content, errors_list):
+    """检查弹窗容器收口规范：禁止裸用 .cancellationAction 与 .sheet/.appAdaptiveSheet 裸包 NavigationStack"""
+    if os.path.basename(file_path) == "AppSheetContainer.swift":
+        return
+
+    for match in RAW_CANCELLATION_ACTION_PATTERN.finditer(content):
+        line_no = content.count("\n", 0, match.start()) + 1
+        errors_list.append({
+            "line": line_no,
+            "message": "禁止在 AppSheetContainer.swift 之外裸用 ToolbarItem(placement: .cancellationAction)，macOS 端会被渲染为与主题割裂的灰色底栏。请统一使用 AppSheetContainer 或 appToolbarLeading。"
+        })
+
+    for match in RAW_SHEET_NAV_STACK_PATTERN.finditer(content):
+        line_no = content.count("\n", 0, match.start()) + 1
+        errors_list.append({
+            "line": line_no,
+            "message": "禁止在 .sheet / .appAdaptiveSheet 内直接裸包 NavigationStack {，请统一改用 AppSheetContainer(title:mode:) 收口以保证跨平台主题与关闭按钮一致。"
+        })
 
 
 def _audit_file_hig(file_path):
@@ -228,8 +270,15 @@ def _audit_file_hig(file_path):
         print(f"{file_path}:1: error: [HIG Compliance] 无法读取文件进行静态审计: {str(e)}", file=sys.stderr)
         return 1, 0
 
+    file_errors = []
     file_warnings = []
-    _check_file_form_theme(file_path, full_content, file_warnings)
+    _check_file_form_theme(file_path, full_content, file_errors)
+    _check_file_immersive_nav_bar(full_content, file_errors)
+    _check_file_sheet_container(file_path, full_content, file_errors)
+    for fe in file_errors:
+        log_msg = f"{file_path}:{fe['line']}: error: [HIG Compliance] {fe['message']}"
+        print(log_msg, file=sys.stderr)
+        errors += 1
     for fw in file_warnings:
         log_msg = f"{file_path}:{fw['line']}: warning: [HIG Compliance] {fw['message']}"
         print(log_msg)

@@ -38,13 +38,14 @@ struct CreatePageView: View {
                 onPrimary: { createPage() }
             )
         ) {
-            Form {
+            AppThemedForm {
                 basicInfoSection
+                    .appListRowBackground()
                 templateSection
+                    .appListRowBackground()
                 contentSection
+                    .appListRowBackground()
             }
-            .appGroupedFormStyle()
-            .scrollContentBackground(.hidden)
         }
     }
 

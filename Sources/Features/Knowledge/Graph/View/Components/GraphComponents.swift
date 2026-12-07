@@ -127,7 +127,6 @@ struct GraphNodeView: View {
                         endPoint: .bottomTrailing
                     )
                 )
-                .matchedGeometryEffectIfAvailable(id: node.id, in: heroNamespace, isSource: true)
                 .frame(width: nodeSize, height: nodeSize)
                 .background {
                     if isSelected {

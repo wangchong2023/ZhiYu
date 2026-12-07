@@ -12,12 +12,23 @@ import SwiftUI
 import Dependencies
 import UFPDesignSystem
 
+/// 合成操作卡片视觉样式
+enum SynthesisActionStyle {
+    /// 紧凑网格瓷砖（iOS / 窄屏默认）
+    case gridTile
+    /// 桌面宽屏工作室卡片（3×2 网格，含图标、标题、说明与快捷定制入口）
+    case studioCard
+    /// 桌面分栏顶部紧凑操作条（已有合成文档时释放阅读区空间）
+    case compactStrip
+}
+
 /// 合成操作启动按钮组件
 /// 负责单个合成任务（如思维导图生成）的触发逻辑、前置校验、生成进度展示及超限状态控制
 struct SynthesisActionButton: View {
     @Dependency(\.toastService) private var toastManager
     let type: SynthesisStore.SynthesisType
     let store: AppStore
+    var style: SynthesisActionStyle = .gridTile
     @Environment(SynthesisStore.self) var synthesisStore
     
     @EnvironmentObject var llmService: LLMService
@@ -30,6 +41,9 @@ struct SynthesisActionButton: View {
     
     @State private var showControlSheet = false
 
+    /// 工作室卡片描述最大行数
+    private static let descriptionLineLimit = 2
+
     /// 标准 spring 动画（消除重复的 .spring(response:dampingFraction:) 链）
     private static let standardSpring = Animation.spring(
         response: DesignTokens.Animation.springResponse,
@@ -40,55 +54,17 @@ struct SynthesisActionButton: View {
         let state = synthesisStore.synthesisStates[type] ?? .idle
         let currentCount = synthesisStore.synthesisResults[type]?.count ?? 0
         let isLimitReached = currentCount >= synthesisStore.maxSynthesisDocsPerType
-        
-        VStack(spacing: DesignTokens.Spacing.tightPadding) {
-            ZStack(alignment: .topTrailing) {
-                Button(action: { 
-                    HapticFeedback.shared.trigger(.selection)
-                    performSynthesis(options: nil)
-                }) {
-                    VStack(spacing: DesignTokens.Spacing.tiny) {
-                        ZStack {
-                            Circle().fill(type.formatColor.opacity(DesignTokens.SystemOpacity.faint)).frame(width: DesignTokens.Metrics.largeIconBoxSize, height: DesignTokens.Metrics.largeIconBoxSize)
-                            Image(systemName: type.icon)
-                                .font(.system(size: DesignTokens.Spacing.iconMedium, weight: .semibold))
-                                .foregroundStyle(type.formatColor)
-                                .opacity(state == .generating ? DesignTokens.Colors.Opacity.dimmedOpacity : DesignTokens.Colors.Opacity.fullOpacity)
-                            
-                            if state == .generating {
-                                ProgressView()
-                                    .scaleEffect(DesignTokens.Animation.pressScale)
-                                    .tint(type.formatColor)
-                            }
-                        }
-                        Text(type.title)
-                            .font(.system(size: DesignTokens.Metrics.dashboardLabelSize, weight: .bold))
-                            .foregroundStyle(.appText)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, DesignTokens.Spacing.standardPadding)
-                    .appMetricCardStyle(color: type.formatColor, cornerRadius: DesignTokens.Spacing.standardRadius)
-                }
-                .buttonStyle(AppCardButtonStyle())
-                .disabled(state == .generating)
 
-                // 🌟 右侧 NotebookLM 风格独立控制/定制按钮
-                Button {
-                    HapticFeedback.shared.trigger(.selection)
-                    showControlSheet = true
-                } label: {
-                    Image(systemName: DesignTokens.Icons.sliderHorizontal)
-                        .font(.system(size: DesignTokens.Spacing.iconTiny, weight: .bold))
-                        .foregroundStyle(type.formatColor)
-                        .padding(DesignTokens.Spacing.tightPadding)
-                        .background(Color.appCard.opacity(DesignTokens.Colors.Opacity.surfaceOpacity))
-                        .clipShape(Circle())
-                        .shadow(radius: DesignTokens.SystemShadow.radiusSmall)
+        VStack(spacing: DesignTokens.Spacing.tightPadding) {
+            Group {
+                switch style {
+                case .gridTile:
+                    gridTileBody(state: state)
+                case .studioCard:
+                    studioCardBody(state: state, currentCount: currentCount)
+                case .compactStrip:
+                    compactStripBody(state: state)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L10n.AI.Synthesis.Control.title)
-                .padding(DesignTokens.Spacing.tiny)
-                .disabled(state == .generating)
             }
             .contextMenu {
                 Button {
@@ -96,7 +72,7 @@ struct SynthesisActionButton: View {
                 } label: {
                     Label(L10n.AI.Status.generating, systemImage: DesignTokens.Icons.boltFill)
                 }
-                
+
                 Button {
                     showControlSheet = true
                 } label: {
@@ -110,7 +86,7 @@ struct SynthesisActionButton: View {
                     performSynthesis(options: options)
                 }
             }
-            
+
             if isLimitReached {
                 Text(L10n.AI.Synthesis.limitReachedWarning)
                     .font(.system(size: DesignTokens.Typography.microFontSize, weight: .medium))
@@ -118,6 +94,194 @@ struct SynthesisActionButton: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+    }
+
+    private func gridTileBody(state: SynthesisStore.SynthesisStatus) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Button(action: {
+                HapticFeedback.shared.trigger(.selection)
+                performSynthesis(options: nil)
+            }) {
+                VStack(spacing: DesignTokens.Spacing.tiny) {
+                    ZStack {
+                        Circle()
+                            .fill(type.formatColor.opacity(DesignTokens.SystemOpacity.faint))
+                            .frame(width: DesignTokens.Metrics.largeIconBoxSize, height: DesignTokens.Metrics.largeIconBoxSize)
+                        Image(systemName: type.icon)
+                            .font(.system(size: DesignTokens.Spacing.iconMedium, weight: .semibold))
+                            .foregroundStyle(type.formatColor)
+                            .opacity(state == .generating ? DesignTokens.Colors.Opacity.dimmedOpacity : DesignTokens.Colors.Opacity.fullOpacity)
+
+                        if state == .generating {
+                            ProgressView()
+                                .scaleEffect(DesignTokens.Animation.pressScale)
+                                .tint(type.formatColor)
+                        }
+                    }
+                    Text(type.title)
+                        .font(.system(size: DesignTokens.Metrics.dashboardLabelSize, weight: .bold))
+                        .foregroundStyle(.appText)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, DesignTokens.Spacing.standardPadding)
+                .appMetricCardStyle(color: type.formatColor, cornerRadius: DesignTokens.Spacing.standardRadius)
+            }
+            .buttonStyle(AppCardButtonStyle())
+            .disabled(state == .generating)
+
+            // 🌟 右侧 NotebookLM 风格独立控制/定制按钮
+            customizeButton(state: state)
+                .padding(DesignTokens.Spacing.tiny)
+        }
+    }
+
+    private func studioCardBody(state: SynthesisStore.SynthesisStatus, currentCount: Int) -> some View {
+        Button(action: {
+            HapticFeedback.shared.trigger(.selection)
+            performSynthesis(options: nil)
+        }) {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+                studioCardHeader(state: state, currentCount: currentCount)
+
+                Text(type.customPromptPlaceholder)
+                    .font(.caption)
+                    .foregroundStyle(.appSecondary)
+                    .lineLimit(Self.descriptionLineLimit)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: DesignTokens.Spacing.tiny) {
+                    Text(state == .generating ? L10n.AI.Status.generating : L10n.AI.Synthesis.Control.startSynthesis)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(type.formatColor)
+                    Spacer()
+                    Image(systemName: DesignTokens.Icons.chevronRight)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(type.formatColor.opacity(DesignTokens.Opacity.prominent))
+                }
+            }
+            .padding(DesignTokens.Spacing.standardPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                LinearGradient(
+                    colors: [
+                        type.formatColor.opacity(DesignTokens.Opacity.subtle),
+                        Color.appCard.opacity(DesignTokens.Opacity.prominent)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Metrics.dashboardRadius))
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Metrics.dashboardRadius)
+                    .strokeBorder(type.formatColor.opacity(DesignTokens.Opacity.glass), lineWidth: DesignTokens.SystemStroke.hairline)
+            )
+        }
+        .buttonStyle(AppCardButtonStyle())
+        .disabled(state == .generating)
+        .overlay(alignment: .topTrailing) {
+            customizeButton(state: state)
+                .padding(DesignTokens.Spacing.standardPadding)
+        }
+    }
+
+    private func studioCardHeader(state: SynthesisStore.SynthesisStatus, currentCount: Int) -> some View {
+        HStack(alignment: .center, spacing: DesignTokens.Spacing.medium) {
+            ZStack {
+                RoundedRectangle(cornerRadius: DesignTokens.Spacing.medium)
+                    .fill(type.formatColor.opacity(DesignTokens.SystemOpacity.faint))
+                    .frame(width: DesignTokens.Metrics.largeIconBoxSize, height: DesignTokens.Metrics.largeIconBoxSize)
+                Image(systemName: type.icon)
+                    .font(.system(size: DesignTokens.Spacing.iconMedium, weight: .semibold))
+                    .foregroundStyle(type.formatColor)
+                    .opacity(state == .generating ? DesignTokens.Colors.Opacity.dimmedOpacity : DesignTokens.Colors.Opacity.fullOpacity)
+
+                if state == .generating {
+                    ProgressView()
+                        .scaleEffect(DesignTokens.Animation.pressScale)
+                        .tint(type.formatColor)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
+                Text(type.title)
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(.appText)
+                    .lineLimit(1)
+                if currentCount > 0 {
+                    Text("\(currentCount)")
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(type.formatColor)
+                }
+            }
+
+            Spacer(minLength: DesignTokens.IconSize.large)
+        }
+    }
+
+    private func compactStripBody(state: SynthesisStore.SynthesisStatus) -> some View {
+        HStack(spacing: DesignTokens.Spacing.small) {
+            Button(action: {
+                HapticFeedback.shared.trigger(.selection)
+                performSynthesis(options: nil)
+            }) {
+                HStack(spacing: DesignTokens.Spacing.small) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: DesignTokens.Spacing.small)
+                            .fill(type.formatColor.opacity(DesignTokens.SystemOpacity.faint))
+                            .frame(width: DesignTokens.IconSize.large, height: DesignTokens.IconSize.large)
+                        if state == .generating {
+                            ProgressView()
+                                .scaleEffect(DesignTokens.Animation.pressScale)
+                                .tint(type.formatColor)
+                        } else {
+                            Image(systemName: type.icon)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(type.formatColor)
+                        }
+                    }
+
+                    Text(type.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.appText)
+                        .lineLimit(1)
+
+                    Spacer(minLength: .zero)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(state == .generating)
+
+            customizeButton(state: state)
+        }
+        .padding(.horizontal, DesignTokens.Spacing.medium)
+        .padding(.vertical, DesignTokens.Spacing.small)
+        .frame(maxWidth: .infinity)
+        .background(Color.appCard.opacity(DesignTokens.Opacity.prominent))
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.standardRadius))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Spacing.standardRadius)
+                .strokeBorder(type.formatColor.opacity(DesignTokens.Opacity.glass), lineWidth: DesignTokens.SystemStroke.hairline)
+        )
+    }
+
+    private func customizeButton(state: SynthesisStore.SynthesisStatus) -> some View {
+        Button {
+            HapticFeedback.shared.trigger(.selection)
+            showControlSheet = true
+        } label: {
+            Image(systemName: DesignTokens.Icons.sliderHorizontal)
+                .font(.system(size: DesignTokens.Spacing.iconTiny, weight: .bold))
+                .foregroundStyle(type.formatColor)
+                .padding(DesignTokens.Spacing.tightPadding)
+                .background(type.formatColor.opacity(DesignTokens.Opacity.subtle))
+                .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.AI.Synthesis.Control.title)
+        .disabled(state == .generating)
     }
 
     private func performSynthesis(options: SynthesisControlOptions?) {

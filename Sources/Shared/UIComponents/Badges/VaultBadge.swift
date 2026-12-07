@@ -77,6 +77,23 @@ struct VaultBadge: View {
                     Label(L10n.Vault.backToHub, systemImage: DesignTokens.Icons.backToHub)
                 }
                 .accessibilityIdentifier("vaultBackToHubButton")
+
+                Divider()
+
+                ForEach(vaultService.vaults) { notebook in
+                    let isCurrent = notebook.id == currentVault.id
+                    Button {
+                        router.openNotebook(notebook, using: vaultService)
+                    } label: {
+                        if isCurrent {
+                            Label("\(notebook.defaultEmojiIcon) \(notebook.name)", systemImage: DesignTokens.Icons.check)
+                        } else {
+                            Text("\(notebook.defaultEmojiIcon) \(notebook.name)")
+                        }
+                    }
+                    .disabled(isCurrent)
+                    .accessibilityIdentifier("vaultChoice_\(notebook.id)")
+                }
             } label: {
                 badgeLabel(currentVault: currentVault)
             }

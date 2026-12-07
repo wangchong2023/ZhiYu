@@ -17,6 +17,7 @@ import UFPDesignSystem
 @MainActor
 struct LocalPluginDetailView: View {
     let manifest: PluginManifest
+    var usesEmbeddedBackground: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.interfaceIdiom) private var idiom
@@ -121,13 +122,19 @@ struct LocalPluginDetailView: View {
             }
             .commonContentPadding(horizontal: DesignTokens.Spacing.standardPadding, vertical: DesignTokens.Spacing.standardPadding)
         }
-        .background(PageBackgroundView(accentColor: .appAccent))
         .task {
             if let url = registry.iconURL(for: manifest.id), let data = try? Data(contentsOf: url) { localIcon = AppImage(data: data) }
             localReadme = registry.localizedReadme(for: manifest.id)
         }
+        .background {
+            if !usesEmbeddedBackground {
+                PageBackgroundView(accentColor: .appAccent)
+                    .ignoresSafeArea()
+            }
+        }
         .navigationTitle(manifest.name)
         .appNavigationBarTitleDisplayMode(.inline)
+        .appToolbarBackgroundHidden()
     }
 
     private func detailRow(icon: String, label: String, value: String) -> some View {

@@ -6,7 +6,7 @@
 //  Copyright © 2026 WangChong. All rights reserved.
 //
 //  系统层级：[L3] 表现层
-//  核心职责：构建 PluginCenter 界面的 UI 视图层组件，支持在插件中心展示各示意插件的独立专属图标。
+//  核心职责：构建 App Store 风格的插件中心视图（精简双层头部、带计数分类条、精选横幅、自适应网格卡片与详情弹窗）。
 //
 
 import SwiftUI
@@ -14,21 +14,32 @@ import UFPCore
 import Dependencies
 import UFPDesignSystem
 
-/// 插件中心 (Stub: 为未来生态预留位置)
+/// 本地插件详情弹窗的可识别包装
+struct IdentifiedPluginManifest: Identifiable {
+    var id: String { manifest.id }
+    let manifest: PluginManifest
+}
+
+/// 插件中心视图（支持插件市场与本地已安装插件管理）
 struct PluginCenterView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.interfaceIdiom) private var idiom
-    @Environment(\.isWideCanvas) private var isWideCanvas
+    @Environment(\.isWideCanvas) var isWideCanvas
     @Environment(Router.self) var router
     @Dependency(\.pluginRegistry) var registry
-    @StateObject private var marketService: PluginMarketService
+    @StateObject var marketService: PluginMarketService
 
-    @State private var selectedTab = 0
-    @State private var searchText = ""
+    @State var selectedTab = 0
+    @State var searchText = ""
     @State private var isSafeModeOn = true
     @State private var showSafeModeWarning = false
     @State private var showFileImporter = false
-    @State private var selectedCategory: String?
+    @State var selectedCategory: String?
+    @State var presentedMarketPlugin: MarketPlugin?
+    @State var presentedLocalManifest: IdentifiedPluginManifest?
+
+    private static let featuredSummaryLineLimit = 2
+    private static let widePickerWidth: CGFloat = DesignTokens.Spacing.Sidebar.macCompactWidth
 
     /// 初始化插件中心视图，注入 PluginMarketService 依赖
     init() {
@@ -37,76 +48,58 @@ struct PluginCenterView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // 1. 高级搜索与筛选头部
-            headerSection
-            
-            // 分类筛选 Chip 药丸栏
-            categoryPillsSection
-                .padding(.top, DesignTokens.Spacing.tiny)
-            
-            if isWideCanvas {
-                Divider()
-                AdaptiveSplitPane(
-                    persistenceKey: FeatureConstants.WorkspaceV2.SplitPersistenceKey.pluginCenter,
-                    minLeadingWidth: FeatureConstants.WorkspaceV2.splitMinWidth,
-                    defaultLeadingWidth: FeatureConstants.WorkspaceV2.splitDefaultWidth,
-                    maxLeadingWidth: FeatureConstants.WorkspaceV2.splitMaxWidth
-                ) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
-                            Text(L10n.Plugin.marketTitle)
-                                .font(.headline)
-                                .foregroundStyle(.appText)
-                                .padding(.horizontal, DesignTokens.Spacing.standardPadding)
-                                .padding(.top, DesignTokens.Spacing.medium)
-                            marketSection
+        VStack(spacing: .zero) {
+            // 1. 顶部精简工具栏（宽屏单行收口，移动端双行紧凑）
+            topHeaderBar
+
+            // 2. 分类胶囊筛选条（仅插件市场展示，带图标与动态计数）
+            if selectedTab == 0 {
+                categoryPillsSection
+            }
+
+            Divider()
+                .opacity(DesignTokens.Opacity.dim)
+
+            // 3. 主内容区（全宽自适应网格 / 单栏居中空态）
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.standardPadding) {
+                    if selectedTab == 0 {
+                        if let featured = featuredPlugin {
+                            featuredBanner(for: featured)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                } trailing: {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
-                            Text(L10n.Plugin.myPlugins)
-                                .font(.headline)
-                                .foregroundStyle(.appText)
-                                .padding(.horizontal, DesignTokens.Spacing.standardPadding)
-                                .padding(.top, DesignTokens.Spacing.medium)
-                            myPluginsSection
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        marketSection
+                    } else {
+                        myPluginsSection
                     }
                 }
-            } else {
-                // 2. 分段切换 (带动效)
-                Picker("", selection: $selectedTab) {
-                    Text(L10n.Plugin.marketTitle).tag(0)
-                    Text(L10n.Plugin.myPlugins).tag(1)
-                }
-                .labelsHidden()
-                .segmentedPickerStyleIfAvailable()
-                .padding(.horizontal)
-                .padding(.vertical, DesignTokens.Spacing.small)
-                
-                // 3. 内容主体
-                ScrollView {
-                    Group {
-                        if selectedTab == 0 {
-                            marketSection
-                        } else {
-                            myPluginsSection
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                .padding(.vertical, DesignTokens.Spacing.standardPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .background(PageBackgroundView(accentColor: .appAccent))
         .id(router.languageForceUpdate)
-        .navigationTitle(L10n.Plugin.centerTitle)
-        .appNavigationBarTitleDisplayMode(.inline)
+        .appImmersiveNavigation(title: L10n.Plugin.centerTitle)
         .task {
             await marketService.fetchPlugins()
+        }
+        .appAdaptiveSheet(item: $presentedMarketPlugin, preset: .standard) { plugin in
+            AppSheetContainer(
+                title: plugin.name,
+                mode: .inspector(dismissTitle: L10n.Common.close, onDismiss: {
+                    presentedMarketPlugin = nil
+                })
+            ) {
+                PluginDetailView(plugin: plugin, marketService: marketService, usesEmbeddedBackground: true)
+            }
+        }
+        .appAdaptiveSheet(item: $presentedLocalManifest, preset: .standard) { item in
+            AppSheetContainer(
+                title: item.manifest.name,
+                mode: .inspector(dismissTitle: L10n.Common.close, onDismiss: {
+                    presentedLocalManifest = nil
+                })
+            ) {
+                LocalPluginDetailView(manifest: item.manifest, usesEmbeddedBackground: true)
+            }
         }
         .skipOnWatch { $0.fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item]) { _ in
             // 处理文件选择结果
@@ -136,244 +129,190 @@ struct PluginCenterView: View {
             }
         }
     }
-    
-    /// 头部筛选栏
-    private var headerSection: some View {
-        VStack(spacing: DesignTokens.Spacing.standardPadding) {
-            // 搜索框：玻璃拟态
-            HStack {
-                Image(systemName: DesignTokens.Icons.search)
-                    .foregroundStyle(.appAccent)
-                TextField(L10n.Plugin.searchPlaceholder, text: $searchText)
-                    .textFieldStyle(.plain)
+
+    // MARK: - 顶部工具栏
+
+    @ViewBuilder
+    private var topHeaderBar: some View {
+        if isWideCanvas {
+            HStack(spacing: DesignTokens.Spacing.medium) {
+                tabSegmentedPicker
+                    .frame(width: Self.widePickerWidth)
+
+                searchField
+
+                safeModeControl
+                mountLocalButton
             }
-            .cardStyle(horizontalPadding: DesignTokens.Spacing.medium, verticalPadding: DesignTokens.Spacing.medium, backgroundOpacity: DesignTokens.Opacity.solid, cornerRadius: DesignTokens.SystemRadius.card)
-            .overlay(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.card).stroke(Color.appBorder.opacity(DesignTokens.SystemOpacity.disabled), lineWidth: DesignTokens.SystemStroke.hairline))
-            
-            // 安全模式与加载按钮
-            HStack(spacing: DesignTokens.Spacing.large) {
-                // 安全模式切换
-                HStack(spacing: DesignTokens.Spacing.small) {
-                    Image(systemName: isSafeModeOn ? DesignTokens.Icons.shieldFill : DesignTokens.Icons.shieldSlash)
-                        .font(.subheadline.bold())
-                        .foregroundStyle(.appAccent)
-                    
-                    Text(L10n.Plugin.safeModeTitle)
-                        .font(.subheadline.bold())
-                        .foregroundStyle(.appText)
-                        .lineLimit(1)
-                    
-                    Toggle("", isOn: Binding(
-                        get: { isSafeModeOn },
-                        set: { newValue in
-                            if !newValue {
-                                showSafeModeWarning = true
-                            } else {
-                                isSafeModeOn = true
-                            }
-                        }
-                    ))
-                    .labelsHidden()
-                    .controlSize(.mini)
-                    .tint(.appAccent)
+            .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+            .padding(.vertical, DesignTokens.Spacing.medium)
+        } else {
+            VStack(spacing: DesignTokens.Spacing.small) {
+                searchField
+                HStack(spacing: DesignTokens.Spacing.medium) {
+                    safeModeControl
+                    Spacer()
+                    mountLocalButton
                 }
-                
-                // 加载本地插件 Action
-                Button(action: {
-                    HapticFeedback.shared.trigger(.selection)
-                    showFileImporter = true
-                }) {
-                    Label(L10n.Plugin.local.mount, systemImage: DesignTokens.Icons.plusCircle)
-                        .font(.subheadline.bold())
-                        .foregroundStyle(.appAccent)
-                }
-                
-                Spacer() // 靠左对齐
+                tabSegmentedPicker
             }
-            .padding(.top, DesignTokens.Spacing.tiny)
-        }
-        .commonContentPadding(horizontal: DesignTokens.Spacing.standardPadding, vertical: DesignTokens.Spacing.standardPadding)
-        .background(Color.clear)
-    }
-    
-    /// 本地已启用/已安装的插件列表区域
-    private var myPluginsSection: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.widePadding) {
-            let filtered = registry.plugins.filter { plugin in
-                matchesSearch(plugin.manifest.name) && matchesCategory(plugin.manifest.category)
-            }
-            
-            if !filtered.isEmpty {
-                Text(L10n.Plugin.Status.enabled)
-                    .font(.caption.bold())
-                    .foregroundStyle(.appSecondary)
-                    .padding(.horizontal)
-                
-                ForEach(filtered, id: \.manifest.id) { plugin in
-                    NavigationLink {
-                        LocalPluginDetailView(manifest: plugin.manifest)
-                    } label: {
-                        // 传入特定本地示意插件的功能性图标名称，避免显示单一的拼图块图标
-                        PluginCard(
-                            name: plugin.manifest.name,
-                            version: plugin.manifest.version,
-                            icon: localIconName(for: plugin.manifest.id),
-                            pluginID: plugin.manifest.id,
-                            source: determineSource(for: plugin.manifest.id),
-                            isLocal: true
-                        )
-                    }
-                }
-                .padding(.horizontal)
-            } else if searchText.isEmpty {
-                if selectedCategory != nil && !registry.plugins.isEmpty {
-                    AppEmptyState.simple(
-                        icon: DesignTokens.Icons.pluginOutline,
-                        title: L10n.Plugin.noPluginsInCategory,
-                        description: L10n.Plugin.noPluginsInCategoryHint
-                    )
-                    .padding(.vertical, DesignTokens.Spacing.giant)
-                } else {
-                    AppEmptyState.simple(
-                        icon: DesignTokens.Icons.pluginOutline,
-                        title: L10n.Plugin.noPlugins,
-                        description: L10n.Plugin.noPluginsHint
-                    )
-                    .padding(.vertical, DesignTokens.Spacing.giant)
-                }
-            } else {
-                AppEmptyState.simple(
-                    icon: DesignTokens.Icons.search,
-                    title: L10n.Plugin.noResults,
-                    description: L10n.Plugin.noResultsHint
-                )
-                .padding(.vertical, DesignTokens.Spacing.giant)
-            }
+            .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+            .padding(.vertical, DesignTokens.Spacing.small)
         }
     }
-    
-    /// 远端/社区插件市场的插件列表区域
-    private var marketSection: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.standardPadding) {
-            if marketService.isLoading {
-                ProgressView()
-                    .padding(.top, DesignSystem.Gallery.splashIconSize - DesignTokens.Spacing.tightPadding)
-                    .frame(maxWidth: .infinity)
-            } else {
-                if let errorMessage = marketService.errorMessage {
-                    AppEmptyState.withAction(
-                        icon: DesignTokens.Icons.wifiSlash,
-                        title: L10n.Plugin.market.connectionError,
-                        description: errorMessage,
-                        actionLabel: L10n.Shared.retryButton,
-                        actionIcon: DesignTokens.Icons.arrowClockwise
-                    ) {
-                        Task {
-                            await marketService.fetchPlugins()
-                        }
-                    }
-                    .padding(.vertical, DesignTokens.Spacing.giant)
-                } else {
-                    let filtered = marketService.availablePlugins.filter { p in
-                        matchesSearch(p.name) && matchesCategory(p.category)
-                    }
-                    
-                    if filtered.isEmpty {
-                        AppEmptyState.simple(
-                            icon: DesignTokens.Icons.storefront,
-                            title: L10n.Plugin.market.empty,
-                            description: L10n.Plugin.market.emptyHint
-                        )
-                        .padding(.vertical, DesignTokens.Spacing.giant)
+
+    private var tabSegmentedPicker: some View {
+        Picker("", selection: $selectedTab) {
+            Text(L10n.Plugin.marketTitle).tag(0)
+            Text(L10n.Plugin.myPlugins).tag(1)
+        }
+        .labelsHidden()
+        .segmentedPickerStyleIfAvailable()
+    }
+
+    private var searchField: some View {
+        HStack(spacing: DesignTokens.Spacing.small) {
+            Image(systemName: DesignTokens.Icons.search)
+                .foregroundStyle(.appAccent)
+            TextField(L10n.Plugin.searchPlaceholder, text: $searchText)
+                .textFieldStyle(.plain)
+        }
+        .cardStyle(
+            horizontalPadding: DesignTokens.Spacing.medium,
+            verticalPadding: DesignTokens.Spacing.tightPadding,
+            backgroundOpacity: DesignTokens.Opacity.solid,
+            cornerRadius: DesignTokens.SystemRadius.card
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.card, style: .continuous)
+                .stroke(Color.appBorder.opacity(DesignTokens.SystemOpacity.disabled), lineWidth: DesignTokens.SystemStroke.hairline)
+        )
+    }
+
+    private var safeModeControl: some View {
+        HStack(spacing: DesignTokens.Spacing.tiny) {
+            Image(systemName: isSafeModeOn ? DesignTokens.Icons.shieldFill : DesignTokens.Icons.shieldSlash)
+                .font(.caption.bold())
+                .foregroundStyle(isSafeModeOn ? Color.appAccent : Color.theme.orange)
+
+            Text(L10n.Plugin.safeModeTitle)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.appText)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+
+            Toggle("", isOn: Binding(
+                get: { isSafeModeOn },
+                set: { newValue in
+                    if !newValue {
+                        showSafeModeWarning = true
                     } else {
-                        ForEach(filtered) { p in
-                            NavigationLink(destination: PluginDetailView(plugin: p, marketService: marketService)) {
-                                PluginCard(
-                                    name: p.name,
-                                    version: p.version,
-                                    author: p.author,
-                                    downloads: p.downloads,
-                                    rating: p.rating,
-                                    icon: p.icon,
-                                    pluginID: p.id,
-                                    source: .community,
-                                    marketPlugin: p,
-                                    marketService: marketService
-                                )
-                            }
-                        }
-                        .padding(.horizontal)
+                        isSafeModeOn = true
                     }
                 }
+            ))
+            .labelsHidden()
+            .controlSize(.mini)
+            .tint(.appAccent)
+        }
+        .padding(.horizontal, DesignTokens.Spacing.small)
+        .padding(.vertical, DesignTokens.Spacing.tiny)
+        .background(Color.appCard.opacity(DesignTokens.Opacity.solid))
+        .clipShape(Capsule())
+        .overlay(
+            Capsule()
+                .stroke(Color.appBorder.opacity(DesignTokens.Opacity.prominent), lineWidth: DesignTokens.SystemStroke.hairline)
+        )
+    }
+
+    private var mountLocalButton: some View {
+        Button {
+            HapticFeedback.shared.trigger(.selection)
+            showFileImporter = true
+        } label: {
+            Label(L10n.Plugin.local.mount, systemImage: DesignTokens.Icons.plusCircle)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.appAccent)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, DesignTokens.Spacing.small)
+                .padding(.vertical, DesignTokens.Spacing.tightPadding)
+                .background(Color.appAccent.opacity(DesignTokens.Opacity.subtle))
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 编辑精选横幅
+
+    private var featuredPlugin: MarketPlugin? {
+        guard selectedTab == 0, selectedCategory == nil, searchText.isEmpty else { return nil }
+        return filteredMarketPlugins.first
+    }
+
+    private func featuredBanner(for plugin: MarketPlugin) -> some View {
+        let bannerContent = HStack(spacing: DesignTokens.Spacing.standardPadding) {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
+                Label(L10n.Plugin.marketTitle, systemImage: DesignTokens.Icons.sparkles)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.appAccent)
+                    .padding(.horizontal, DesignTokens.Spacing.small)
+                    .padding(.vertical, DesignTokens.Spacing.atomic)
+                    .background(Color.appAccent.opacity(DesignTokens.Opacity.subtle))
+                    .clipShape(Capsule())
+
+                Text(plugin.name)
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(.appText)
+                    .lineLimit(1)
+
+                Text(plugin.description)
+                    .font(.caption)
+                    .foregroundStyle(.appSecondary)
+                    .lineLimit(Self.featuredSummaryLineLimit)
+                    .multilineTextAlignment(.leading)
             }
-        }
-    }
 
-    /// 根据本地已安装插件 ID 的特征动态匹配合适的功能性 SF Symbol 图标，保证各示意插件图标各具特色
-    private func localIconName(for id: String) -> String {
-        PluginIconResolver.localIconName(for: id)
-    }
+            Spacer(minLength: DesignTokens.Spacing.small)
 
-    /// 动态研判已安装插件的真实来源属性。
-    /// - 市场列表已加载且匹配到 → `.community`
-    /// - 市场列表已加载但未匹配 → `.local`
-    /// - 市场列表未加载（空且未在加载中）→ `.unknown`，避免误判
-    private func determineSource(for pluginID: String) -> PluginSource {
-        if marketService.availablePlugins.isEmpty && !marketService.isLoading {
-            return .unknown
+            Image(systemName: DesignTokens.Icons.forward)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.appAccent)
+                .frame(width: DesignTokens.IconSize.large, height: DesignTokens.IconSize.large)
+                .background(Color.appAccent.opacity(DesignTokens.Opacity.subtle))
+                .clipShape(Circle())
         }
-        let isMarket = marketService.availablePlugins.contains { marketPlugin in
-            pluginID == marketPlugin.id || pluginID.hasSuffix("." + marketPlugin.id)
-        }
-        return isMarket ? .community : .local
-    }
-
-    /// 通用搜索匹配：空搜索词时返回 true，否则执行大小写不敏感包含匹配
-    private func matchesSearch(_ name: String) -> Bool {
-        searchText.isEmpty || name.localizedCaseInsensitiveContains(searchText)
-    }
-
-    /// 通用分类匹配：无选中分类时返回 true，"other" 分类匹配 nil 和 "other"，其余精确匹配
-    private func matchesCategory(_ category: String?) -> Bool {
-        guard let sel = selectedCategory else { return true }
-        if sel == PluginConstants.Category.other {
-            return category == nil || category == PluginConstants.Category.other
-        }
-        return category == sel
-    }
-
-    private var categoryPillsSection: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: DesignTokens.Spacing.small) {
-                categoryPill(title: L10n.Plugin.Category.all, category: nil)
-                categoryPill(title: L10n.Plugin.Category.efficiency, category: PluginConstants.Category.efficiency)
-                categoryPill(title: L10n.Plugin.Category.social, category: PluginConstants.Category.social)
-                categoryPill(title: L10n.Plugin.Category.reading, category: PluginConstants.Category.reading)
-                categoryPill(title: L10n.Plugin.Category.other, category: PluginConstants.Category.other)
-            }
-            .padding(.horizontal)
-            .padding(.vertical, DesignTokens.Spacing.tiny)
-        }
-    }
-    
-    private func categoryPill(title: String, category: String?) -> some View {
-        let isSelected = selectedCategory == category
-        return Text(title)
-            .font(.caption.bold())
-            .padding(.horizontal, DesignTokens.SystemSpacing.medium)
-            .padding(.vertical, DesignTokens.SystemSpacing.small)
-            .background(isSelected ? Color.appAccent : Color.appCard.opacity(DesignTokens.Opacity.dim))
-            .foregroundColor(isSelected ? .white : .appText)
-            .clipShape(Capsule())
-            .overlay(
-                Capsule()
-                    .stroke(isSelected ? Color.clear : Color.appBorder.opacity(DesignTokens.Opacity.prominent), lineWidth: DesignTokens.SystemStroke.hairline)
+        .padding(DesignTokens.Spacing.standardPadding)
+        .background(
+            LinearGradient(
+                colors: [
+                    Color.appAccent.opacity(DesignTokens.Opacity.subtle),
+                    Color.appCard.opacity(DesignTokens.Opacity.prominent)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
             )
-            .onTapGesture {
-                HapticFeedback.shared.trigger(.selection)
-                withAnimation {
-                    selectedCategory = category
+        )
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.section, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.section, style: .continuous)
+                .stroke(Color.appAccent.opacity(DesignTokens.Opacity.dim), lineWidth: DesignTokens.SystemStroke.hairline)
+        )
+
+        return Group {
+            if isWideCanvas {
+                Button {
+                    presentedMarketPlugin = plugin
+                } label: {
+                    bannerContent
+                }
+                .buttonStyle(.plain)
+            } else {
+                NavigationLink(destination: PluginDetailView(plugin: plugin, marketService: marketService)) {
+                    bannerContent
                 }
             }
+        }
+        .padding(.horizontal, DesignTokens.Spacing.standardPadding)
     }
 }

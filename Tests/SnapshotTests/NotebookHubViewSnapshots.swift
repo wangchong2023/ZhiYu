@@ -82,6 +82,14 @@ final class NotebookHubViewSnapshots: XCTestCase {
         assertSnapshot(of: view, as: .image(precision: SnapshotConfig.defaultPrecision, layout: .fixed(width: DesignTokens.Metrics.snapshotNotebookCardWidth, height: DesignTokens.Metrics.snapshotNotebookCardHeight)))
     }
 
+    /// 测试笔记本卡片 — 窄屏紧凑画布（页数胶囊与编辑时间换行不截断）
+    func testNotebookCard_CompactCanvas_NoTruncation() {
+        let view = NotebookCard(notebook: makeVault(), action: {})
+            .snapshotEnvironment()
+            .frame(width: DesignTokens.Metrics.snapshotNotebookCardWidth, height: DesignTokens.Metrics.snapshotNotebookCardHeight)
+        assertSnapshot(of: view, as: .image(precision: SnapshotConfig.defaultPrecision, layout: .fixed(width: DesignTokens.Metrics.snapshotNotebookCardWidth, height: DesignTokens.Metrics.snapshotNotebookCardHeight)))
+    }
+
     // MARK: - NotebookListRow 快照测试
 
     /// 测试笔记本列表行 — 完整数据

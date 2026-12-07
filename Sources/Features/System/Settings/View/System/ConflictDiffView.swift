@@ -52,37 +52,28 @@ struct ConflictDiffView: View {
     @State private var isApplying = false
     
     var body: some View {
-        NavigationStack {
+        AppSheetContainer(
+            title: L10n.ICloud.Conflict.manualMergeTitle,
+            mode: .form(
+                primaryTitle: L10n.ICloud.Conflict.completeMerge,
+                isPrimaryDisabled: isApplying,
+                onCancel: {
+                    // 如果用户取消，默认走 LWW 合并避免流程卡死
+                    conflictInfo.continuation.resume(returning: .merge)
+                    dismiss()
+                },
+                onPrimary: {
+                    Task {
+                        await applyManualMergeResults()
+                    }
+                }
+            )
+        ) {
             ZStack {
-                // 采用智宇设计系统的背景装饰色，实现磨砂玻璃视觉基调
-                PageBackgroundView(accentColor: .appAccent)
-                    .ignoresSafeArea()
-                
                 if conflicts.isEmpty {
                     emptyConflictStateView
                 } else {
                     mainConflictDiffLayout
-                }
-            }
-            .navigationTitle(L10n.ICloud.Conflict.manualMergeTitle)
-.appNavigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.Common.cancel) {
-                        // 如果用户取消，默认走 LWW 合并避免流程卡死
-                        conflictInfo.continuation.resume(returning: .merge)
-                        dismiss()
-                    }
-                }
-                
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.ICloud.Conflict.completeMerge) {
-                        Task {
-                            await applyManualMergeResults()
-                        }
-                    }
-                    .disabled(isApplying)
-                    .fontWeight(.bold)
                 }
             }
             .onAppear {

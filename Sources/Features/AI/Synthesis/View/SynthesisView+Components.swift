@@ -79,37 +79,72 @@ extension SynthesisView {
         }
     }
 
+    /// 提示词工坊入口按钮（统一胶囊样式）
+    var promptWorkshopButton: some View {
+        Button(action: {
+            HapticFeedback.shared.trigger(.selection)
+            showPromptWorkshop = true
+        }) {
+            HStack(spacing: DesignTokens.Spacing.tiny) {
+                Image(systemName: DesignTokens.Icons.promptWorkshop)
+                Text(L10n.AI.Prompt.Factory.title)
+                    .font(.caption.bold())
+            }
+            .foregroundStyle(Color.appAccent)
+            .padding(.horizontal, DesignTokens.Spacing.medium)
+            .padding(.vertical, DesignTokens.Spacing.tightPadding)
+            .background(Color.appAccent.opacity(DesignTokens.Opacity.subtle))
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.appAccent.opacity(DesignTokens.Opacity.glass), lineWidth: DesignTokens.SystemStroke.hairline)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
     /// 渲染知识合成快捷操作入口网格与提示词工坊弹窗
-    func synthesisEntryView(columns: Int) -> some View {
+    func synthesisEntryView(
+        columns: Int,
+        style: SynthesisActionStyle = .gridTile,
+        wrapsInContainer: Bool = true
+    ) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
             AppSectionHeader(
                 title: L10n.AI.Synthesis.actions,
                 icon: DesignTokens.Icons.wand,
                 trailing: AnyView(
-                    Button(action: {
-                        HapticFeedback.shared.trigger(.selection)
-                        showPromptWorkshop = true
-                    }) {
-                        HStack(spacing: DesignTokens.Spacing.tiny) {
-                            Image(systemName: DesignTokens.Icons.promptWorkshop)
-                            Text(L10n.AI.Prompt.Factory.title)
-                                .font(.caption.bold())
+                    Group {
+                        if style == .gridTile {
+                            Button(action: {
+                                HapticFeedback.shared.trigger(.selection)
+                                showPromptWorkshop = true
+                            }) {
+                                HStack(spacing: DesignTokens.Spacing.tiny) {
+                                    Image(systemName: DesignTokens.Icons.promptWorkshop)
+                                    Text(L10n.AI.Prompt.Factory.title)
+                                        .font(.caption.bold())
+                                }
+                                .foregroundStyle(Color.appAccent)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            promptWorkshopButton
                         }
-                        .foregroundStyle(Color.appAccent)
                     }
-                    .buttonStyle(.plain)
                 )
             )
             .padding(.horizontal, DesignTokens.Spacing.tiny)
 
-            AppAdaptiveGrid(
+            let grid = AppAdaptiveGrid(
                 desktopColumns: columns,
-                spacing: DesignTokens.Spacing.medium
+                spacing: style == .studioCard ? DesignTokens.Spacing.standardPadding : DesignTokens.Spacing.medium
             ) {
                 ForEach(SynthesisStore.SynthesisType.allCases) { type in
                     SynthesisActionButton(
                         type: type,
                         store: store,
+                        style: style,
                         showNoPagesAlert: $showNoPagesAlert,
                         showLimitAlert: $showLimitAlert,
                         showLLMAlert: $showLLMAlert,
@@ -119,7 +154,12 @@ extension SynthesisView {
                     )
                 }
             }
-            .appContainer(padding: true)
+
+            if wrapsInContainer {
+                grid.appContainer(padding: true)
+            } else {
+                grid
+            }
         }
         .appAdaptiveSheet(isPresented: $showPromptWorkshop, preset: .standard) {
             AppSheetContainer(title: L10n.AI.Prompt.Factory.title, mode: .inspector()) {

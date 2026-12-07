@@ -81,9 +81,8 @@ struct UserProfileMenu: View {
         }
         .sheet(isPresented: $showAbout) { aboutStack }
         .sheet(isPresented: $showSettings) {
-            NavigationStack {
+            AppSheetContainer(title: L10n.Common.settings, mode: .inspector(dismissTitle: L10n.Common.close)) {
                 Text(L10n.Common.settings)
-                    .navigationTitle(L10n.Common.settings)
             }
         }
     }

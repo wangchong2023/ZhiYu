@@ -30,14 +30,14 @@ struct SynthesisControlSheet: View {
                 }
             )
         ) {
-            Form {
-                Section(header: Text(L10n.AI.Synthesis.Control.describeSynthesisType(type.title))) {
+            AppThemedForm {
+                AppFormSection(L10n.AI.Synthesis.Control.describeSynthesisType(type.title)) {
                     TextField(type.customPromptPlaceholder, text: $options.customPrompt, axis: .vertical)
                         .lineLimit(3...6)
                         .font(.subheadline)
                 }
 
-                Section(header: Text(L10n.AI.Synthesis.Control.depth)) {
+                AppFormSection(L10n.AI.Synthesis.Control.depth) {
                     segmentedPicker(header: L10n.AI.Synthesis.Control.depth, selection: $options.depth) {
                         Text(L10n.AI.Synthesis.Control.Depth.concise).tag(SynthesisControlOptions.Depth.concise)
                         Text(L10n.AI.Synthesis.Control.Depth.standard).tag(SynthesisControlOptions.Depth.standard)
@@ -45,7 +45,7 @@ struct SynthesisControlSheet: View {
                     }
                 }
 
-                Section(header: Text(L10n.AI.Synthesis.Control.audience)) {
+                AppFormSection(L10n.AI.Synthesis.Control.audience) {
                     segmentedPicker(header: L10n.AI.Synthesis.Control.audience, selection: $options.audience) {
                         Text(L10n.AI.Synthesis.Control.Audience.beginner).tag(SynthesisControlOptions.Audience.beginner)
                         Text(L10n.AI.Synthesis.Control.Audience.professional).tag(SynthesisControlOptions.Audience.professional)
@@ -53,7 +53,7 @@ struct SynthesisControlSheet: View {
                     }
                 }
 
-                Section(header: Text(L10n.AI.Synthesis.Control.tone)) {
+                AppFormSection(L10n.AI.Synthesis.Control.tone) {
                     segmentedPicker(header: L10n.AI.Synthesis.Control.tone, selection: $options.tone) {
                         Text(L10n.AI.Synthesis.Control.Tone.academic).tag(SynthesisControlOptions.Tone.academic)
                         Text(L10n.AI.Synthesis.Control.Tone.professional).tag(SynthesisControlOptions.Tone.professional)
@@ -61,9 +61,6 @@ struct SynthesisControlSheet: View {
                     }
                 }
             }
-            .tint(Color.appAccent)
-            .appGroupedFormStyle()
-            .scrollContentBackground(.hidden)
         }
     }
 
