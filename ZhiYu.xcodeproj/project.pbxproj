@@ -4827,6 +4827,7 @@
 		CFA64DD11F64C7C7A5E1B8D5 /* NotebookHubInteractiveSnapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 238F97B288F693A7AE23935D /* NotebookHubInteractiveSnapshots.swift */; };
 		CFBD0854D369776CF0CF4CBE /* SynthesisSlidesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 283392E7911FC70AC432C463 /* SynthesisSlidesView.swift */; };
 		CFD25F2F86053391751085D7 /* QuizSynthesisStrategy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8507C1D9328F794453226F0F /* QuizSynthesisStrategy.swift */; };
+		CFEA913022EDDCF4C619C1E0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9112DA748F39CA5018D59610 /* Assets.xcassets */; };
 		CFEE8054D3BFD4584383D05C /* L10n+Quiz.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CAC792EBE8755D58910EE16 /* L10n+Quiz.swift */; };
 		CFFD167BB1BF959B65F687F5 /* DoneDismissToolbarModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = B14C24BD463386B57A94B1E0 /* DoneDismissToolbarModifier.swift */; };
 		D0013FA6479074F8E1562231 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EAE1990A7BFB7208B3F6E9E /* ContentView.swift */; };
@@ -13742,6 +13743,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				991752FDED73FEF4130EAF94 /* AI.xcstrings in Resources */,
+				CFEA913022EDDCF4C619C1E0 /* Assets.xcassets in Resources */,
 				EE300FB0C9F882E5BA0BEF9C /* Chat.xcstrings in Resources */,
 				9EB046E4DF8A51C002D9C809 /* Coachmark.xcstrings in Resources */,
 				49C5BC670F964F54C385D840 /* Common.xcstrings in Resources */,

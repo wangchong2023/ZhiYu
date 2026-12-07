@@ -280,6 +280,8 @@ targets:
       - path: Sources/Shared/Platforms/Adaptor/CrossPlatform.swift
       - path: Sources/Shared/Platforms/Adaptor/PlatformTraits.swift
       - path: Sources/Shared/Platforms/Adaptor/WatchFeaturePlaceholderView.swift
+      # 应用图标与资源目录（提供 AppIcon-Watch）
+      - path: Sources/Assets.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: top.izhiyu.app.watch
