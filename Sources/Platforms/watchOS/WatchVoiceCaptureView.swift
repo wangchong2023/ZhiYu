@@ -65,8 +65,10 @@ public struct WatchVoiceCaptureView: View {
         withAnimation(.spring(response: DesignTokens.Animation.springResponse, dampingFraction: DesignTokens.Animation.springDamping)) {
             isRecording.toggle()
             if !isRecording {
-                recordedText = L10n.Widget.sampleVoiceNote
-                watchSync.sendContent(recordedText)
+                let noteToSync = recordedText.trimmingCharacters(in: .whitespacesAndNewlines)
+                let payload = noteToSync.isEmpty ? L10n.Widget.sampleVoiceNote : noteToSync
+                recordedText = payload
+                watchSync.sendContent(payload)
                 #if os(watchOS)
                 WKInterfaceDevice.current().play(.success)
                 #endif

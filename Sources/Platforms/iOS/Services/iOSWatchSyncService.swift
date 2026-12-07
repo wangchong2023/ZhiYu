@@ -20,6 +20,8 @@ final class iOSWatchSyncService: NSObject, WatchSyncProtocol, WCSessionDelegate 
     @Published var lastReceivedText: String = ""
     @Published var latestBriefing: String?
     @Published var isBriefingLoading: Bool = false
+    @Published var recentInsights: [String] = []
+    @Published var todayCaptureCount: Int = 0
     
     /// Factory 风格：可选依赖，DI 未就绪时为 nil
     @Dependency(\.keyStore) private var keyStore: (any KeyStoreProtocol)?
@@ -57,6 +59,18 @@ final class iOSWatchSyncService: NSObject, WatchSyncProtocol, WCSessionDelegate 
     /// 请求DailyBriefing
     func requestDailyBriefing() {
         // iOS 宿主端通常不主动请求，此接口预留
+    }
+
+    func syncDashboardSnapshotToWatch(insights: [String], todayCaptureCount: Int) {
+        self.recentInsights = insights
+        self.todayCaptureCount = todayCaptureCount
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
+        try? session.updateApplicationContext([
+            "recent_insights": insights,
+            "today_capture_count": todayCaptureCount,
+            "updated_at": Date().timeIntervalSince1970
+        ])
     }
     
     /// 处理BriefingResponse

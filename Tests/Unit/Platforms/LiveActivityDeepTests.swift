@@ -127,6 +127,35 @@ final class LiveActivityDeepTests: XCTestCase {
         XCTAssertNotNil(widget.body, "LiveActivityView 必须成功构建 WidgetConfiguration")
     }
 
+    func testAIProcessingAttributes_phaseAndTaskIDRoundTrip() throws {
+        let attrs = AIProcessingAttributes(taskName: "AI 合成", startTime: Date(), taskID: "1234")
+        XCTAssertEqual(attrs.taskID, "1234")
+
+        let failedState = AIProcessingAttributes.ContentState(
+            progress: 0.45,
+            status: "网络中断",
+            kind: .synthesis,
+            sourceCount: 3,
+            currentFileName: "graph.md",
+            estimatedSecondsRemaining: 12,
+            phase: .failed,
+            errorMessage: "超时重试"
+        )
+        let data = try JSONEncoder().encode(failedState)
+        let decoded = try JSONDecoder().decode(AIProcessingAttributes.ContentState.self, from: data)
+        XCTAssertEqual(decoded.phase, .failed)
+        XCTAssertEqual(decoded.errorMessage, "超时重试")
+        XCTAssertEqual(decoded.sourceCount, 3)
+
+        let deepLinkService = DeepLinkService()
+        XCTAssertTrue(deepLinkService.handleURL(URL(string: "zhiyu://task-center")!))
+        if case .taskCenter = deepLinkService.consumeDeepLink() {
+            // 命中预期
+        } else {
+            XCTFail("zhiyu://task-center 应解析为 .taskCenter")
+        }
+    }
+
     func testDailyInsightWidgetView_mountsWithCustomAndDefaultContent() {
         let defaultWidget = DailyInsightWidgetView()
         let defaultController = UIHostingController(rootView: defaultWidget)

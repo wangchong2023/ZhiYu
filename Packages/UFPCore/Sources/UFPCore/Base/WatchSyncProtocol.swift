@@ -23,6 +23,15 @@ public protocol WatchSyncProtocol: ObservableObject, Sendable {
     /// 简报加载状态
     var isBriefingLoading: Bool { get set }
 
+    /// 来自宿主端的最近每日洞察摘要列表
+    var recentInsights: [String] { get set }
+
+    /// 今日捕获/速记条数
+    var todayCaptureCount: Int { get set }
+
+    /// 离线待同步队列条数
+    var pendingSyncCount: Int { get }
+
     /// 向配对设备发送内容
     func sendContent(_ text: String)
 
@@ -34,9 +43,15 @@ public protocol WatchSyncProtocol: ObservableObject, Sendable {
 
     /// 内部调用：处理接收到的简报数据
     func handleBriefingResponse(_ text: String)
+
+    /// [iOS 端] 静默推送最新洞察列表与今日捕获计数到手表
+    func syncDashboardSnapshotToWatch(insights: [String], todayCaptureCount: Int)
 }
 
 extension WatchSyncProtocol {
+    public var pendingSyncCount: Int { 0 }
+
+    public func syncDashboardSnapshotToWatch(insights: [String], todayCaptureCount: Int) {}
 
     /// 发送AudioData
     /// /// - Parameter data: data

@@ -16,6 +16,7 @@ import Foundation
 enum WidgetL10n {
     static var vaultName: String { String(localized: "widget.vaultName", table: "Platform") }
     static var create: String { String(localized: "logAction.create", table: "Common") }
+    static var cancel: String { String(localized: "cancel", table: "Common") }
     static var links: String { String(localized: "accessibility.links", table: "Common") }
     static var tags: String { String(localized: "accessibility.tags", table: "Common") }
     static var aiChat: String { String(localized: "widget.aiChat", table: "Platform") }

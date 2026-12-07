@@ -34,6 +34,12 @@ struct WatchDictationView: View {
                         .transition(.opacity)
                 }
 
+                if watchSync.pendingSyncCount > 0 {
+                    Text("\(watchSync.pendingSyncCount)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+
                 Spacer()
 
                 HStack(spacing: DesignTokens.Spacing.small) {
@@ -48,13 +54,13 @@ struct WatchDictationView: View {
                     Button(L10n.Common.save) {
                         saveAndSync()
                     }
-                    .tint(Color.theme.green)
+                    .tint(Color.appAccent)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .padding(.horizontal, DesignTokens.Spacing.tiny)
             .navigationTitle(L10n.Watch.capture)
-            .containerBackground(Color.appAccent.gradient, for: .tabView)
+            .containerBackground(Color.black.gradient, for: .tabView)
         }
     }
 

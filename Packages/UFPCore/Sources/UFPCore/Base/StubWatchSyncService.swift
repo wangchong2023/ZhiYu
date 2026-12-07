@@ -16,6 +16,8 @@ public final class StubWatchSyncService: NSObject, WatchSyncProtocol {
     @Published public var lastReceivedText: String = ""
     @Published public var latestBriefing: String?
     @Published public var isBriefingLoading: Bool = false
+    @Published public var recentInsights: [String] = []
+    @Published public var todayCaptureCount: Int = 0
 
     public override init() {
         super.init()

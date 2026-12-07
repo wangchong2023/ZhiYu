@@ -389,6 +389,10 @@ extension ContentView {
         case .chat:
             // 🟢 补全：快捷切换到“AI 智能对话” Tab
             router.navigateToTool(.chat)
+
+        case .taskCenter:
+            // 🟢 补全：从灵动岛点击直达“任务中心”
+            router.navigateToTool(.taskCenter)
         }
     }
 }

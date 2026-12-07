@@ -60,20 +60,35 @@ struct Provider: TimelineProvider {
     
     // MARK: - 单元测试可达逻辑
     
+    private static let appGroupSuite = "group.top.izhiyu.app"
+    private static let todayCaptureKey = "watch_today_capture_count"
+    private static let recentInsightsKey = "watch_recent_insights"
+
+    /// 从共享 App Group 读取手表同步快照（无真实数据时回退为 0 与默认引导）
+    func loadLiveEntry() -> SimpleEntry {
+        let defaults = UserDefaults(suiteName: Self.appGroupSuite)
+        let count = defaults?.integer(forKey: Self.todayCaptureKey) ?? 0
+        let firstInsight = defaults?.stringArray(forKey: Self.recentInsightsKey)?.first(where: { !$0.isEmpty })
+        return SimpleEntry(
+            date: Date(),
+            synthesisCount: count,
+            flashQuote: firstInsight ?? L10n.Widget.llmWikiChunking
+        )
+    }
+
     /// 单元测试可直接调用的占位数据生成逻辑
     func makePlaceholder() -> SimpleEntry {
-        SimpleEntry(date: Date(), synthesisCount: 8, flashQuote: L10n.Widget.llmWikiChunking)
+        SimpleEntry(date: Date(), synthesisCount: 0, flashQuote: L10n.Widget.llmWikiChunking)
     }
     
     /// 单元测试可直接调用的快照数据生成逻辑
     func makeSnapshot(completion: @escaping (SimpleEntry) -> Void) {
-        let entry = SimpleEntry(date: Date(), synthesisCount: 8, flashQuote: L10n.Widget.llmWikiChunking)
-        completion(entry)
+        completion(loadLiveEntry())
     }
     
     /// 单元测试可直接调用的时间线生成逻辑
     func makeTimeline(completion: @escaping (Timeline<SimpleEntry>) -> Void) {
-        let timeline = Timeline(entries: [SimpleEntry(date: Date(), synthesisCount: 8, flashQuote: L10n.Widget.llmWikiChunking)], policy: .atEnd)
+        let timeline = Timeline(entries: [loadLiveEntry()], policy: .atEnd)
         completion(timeline)
     }
 }
@@ -94,14 +109,14 @@ struct WatchWidgetView: View {
             case .accessoryRectangular:
                 VStack(alignment: .leading, spacing: DesignTokens.SystemSpacing.atomic) {
                     HStack {
-                        Image(systemName: "sparkles")
+                        Image(systemName: DesignTokens.Icons.sparkles)
                             .foregroundStyle(Color.appAccent)
                         Text(L10n.Widget.dailyInsight)
-                            .font(.caption2.weight(.bold))
+                            .font(.caption2.weight(.semibold))
                         Spacer()
-                        Text("🔥 \(entry.synthesisCount)")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(Color.theme.orange)
+                        Label("\(entry.synthesisCount)", systemImage: DesignTokens.Icons.boltFill)
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Color.appAccent)
                     }
                     Text(entry.flashQuote)
                         .font(.caption2)
@@ -109,8 +124,8 @@ struct WatchWidgetView: View {
                 }
             case .accessoryInline:
                 HStack(spacing: DesignTokens.SystemSpacing.tiny) {
-                    Image(systemName: "flame.fill")
-                        .foregroundStyle(Color.theme.orange)
+                    Image(systemName: DesignTokens.Icons.boltFill)
+                        .foregroundStyle(Color.appAccent)
                     Text("\(entry.synthesisCount) \(L10n.Widget.knowledgeCompile) · \(entry.flashQuote)")
                 }
             case .accessoryCorner:

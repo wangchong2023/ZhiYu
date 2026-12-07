@@ -143,4 +143,5 @@ macOS 原生 App (ZhiYuMac) 在 `Sources/Platforms/macOS/Scenes/` 提供平台�
 ### 4. 四端易用性与指针微交互（V4 抛光）
 - **`AdaptiveSplitPane` 拖拽光标与高亮**：macOS 分隔条悬停切换 `NSCursor.resizeLeftRight`（[PlatformModifiers.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Sources/Shared/UIComponents/Modifiers/PlatformModifiers.swift) `appHorizontalResizeCursor`）并高亮提示可拖拽区域。
 - **`PageRowView` 悬停高亮**：通过 `onHoverIfAvailable` 为桌面与 iPadOS 触控板提供柔和边框与背景提亮反馈。
-- **watchOS 10+ 沉浸渐变**：`WatchDictationView`、`WatchFlashView` 与 `WatchBriefingView` 统一采用 `.containerBackground(..., for: .tabView)` 渐变背景与 `.bottomBar` 悬浮播放控制。
+- **watchOS 10+ OLED 纯黑统一**：`WatchDictationView`、`WatchFlashView` 与 `WatchBriefingView` 统一采用 `Color.black.gradient` OLED 纯黑底座与 `Color.appAccent` 主强调色，`WatchBriefingView` 支持 1.0x/1.25x/1.5x 播报倍速与手动刷新；`WatchWatchSyncService` 与 `WatchCaptureWidget` 通过 App Group 同步真实今日捕获计数与每日洞察，并在断连时提供离线文本队列。
+- **灵动岛与锁屏实时活动**：`AIProcessingActivityWidget` 与 `LiveActivityView` 统一支持 `ActivityKind`、`ActivityPhase`（`.completed` / `.failed` 短暂停留摘要）、`minimal` 环形 `Gauge` 进度、`CancelAIProcessingIntent` 交互取消与 `zhiyu://task-center` 深链直达。
