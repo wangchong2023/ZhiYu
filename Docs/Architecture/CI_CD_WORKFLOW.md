@@ -232,7 +232,7 @@ Xcode Build Phases 中为每个 target 配置的 `preBuildScripts`（定义于 `
 | `check-code-storage-constants.py` | 数据库物理表名/字段名硬编码 | ERROR |
 | `check_magic_numbers_v2.py` | UI 与业务逻辑魔鬼数字检测 | ERROR |
 | `assert-release-hardcoded-secrets.py` | 密钥/Token/内网 IP 扫描 | ERROR |
-| `check-design-hig.py` | Apple HIG 人机交互指南合规性 | ERROR |
+| `check-design-hig.py` | Apple HIG 合规性（含禁裸 `Form`、沉浸式导航栏、禁裸 `.cancellationAction` 与 `.sheet { NavigationStack }`） | ERROR |
 | `ios-check-release-appstore.py` | App Store 提审前上架就绪度 | ERROR |
 | `audit-arch-dependency.py` | L0–L3 分层依赖方向审计 | ERROR |
 | `scripts-audit-quality-scripts.py` | Tools 目录 Python/Shell 脚本质量（含 ShellCheck） | ERROR |

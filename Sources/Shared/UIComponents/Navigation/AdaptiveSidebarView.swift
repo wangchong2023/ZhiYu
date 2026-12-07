@@ -89,11 +89,11 @@ struct AdaptiveSidebarView: View {
             Section(L10n.Common.Sidebar.knowledge) {
                 sidebarRow(for: .knowledge)
                 if idiom == .mac {
-                    knowledgeToolRow(.dashboard, title: L10n.Common.Sidebar.dashboard, icon: DesignTokens.Icons.dashboard, tint: Color.theme.blue)
-                    knowledgeToolRow(.weeklyReport, title: L10n.Common.Sidebar.weeklyInsight, icon: DesignTokens.Icons.weeklyInsight, tint: Color.theme.purple)
-                    knowledgeToolRow(.lint, title: L10n.Common.Sidebar.healthCheck, icon: DesignTokens.Icons.healthCheck, tint: Color.theme.green)
-                    knowledgeToolRow(.tagCloud, title: L10n.Common.Sidebar.tagManager, icon: DesignTokens.Icons.tagFill, tint: Color.theme.orange)
-                    knowledgeToolRow(.collab, title: L10n.Common.Sidebar.collaboration, icon: DesignTokens.Icons.collaborationPeers, tint: Color.theme.teal)
+                    knowledgeToolRow(.dashboard, title: L10n.Common.Sidebar.dashboard, icon: DesignTokens.Icons.dashboard, tint: .secondary)
+                    knowledgeToolRow(.weeklyReport, title: L10n.Common.Sidebar.weeklyInsight, icon: DesignTokens.Icons.weeklyInsight, tint: .secondary)
+                    knowledgeToolRow(.lint, title: L10n.Common.Sidebar.healthCheck, icon: DesignTokens.Icons.healthCheck, tint: .secondary)
+                    knowledgeToolRow(.tagCloud, title: L10n.Common.Sidebar.tagManager, icon: DesignTokens.Icons.tagFill, tint: .secondary)
+                    knowledgeToolRow(.collab, title: L10n.Common.Sidebar.collaboration, icon: DesignTokens.Icons.collaborationPeers, tint: .secondary)
                 }
             }
             
@@ -105,9 +105,11 @@ struct AdaptiveSidebarView: View {
                 
                 // 快捷跳转到任务中心 (作为 Knowledge 模块的子操作)
                 // 挂载 "SidebarTab_taskCenter" 标识符供 UI 自动化测试精准定位
+                let isTaskCenterActive = selectedTab == .knowledge && router.sidebarSelection == .tool(.taskCenter)
                 Button(action: handleTaskCenterClick) {
                     Label(L10n.AI.Task.centerTitle, systemImage: "arrow.triangle.2.circlepath")
-                        .foregroundStyle(.primary)
+                        .font(.subheadline.weight(isTaskCenterActive ? .semibold : .regular))
+                        .foregroundStyle(isTaskCenterActive ? Color.appAccent : .primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -122,7 +124,7 @@ struct AdaptiveSidebarView: View {
             if !pinned.isEmpty {
                 Section(L10n.Common.Sidebar.pinnedPages) {
                     ForEach(pinned) { page in
-                        quickAccessPageRow(page, icon: DesignTokens.Icons.pinFill, tint: Color.theme.orange)
+                        quickAccessPageRow(page, icon: DesignTokens.Icons.pinFill, tint: .secondary)
                     }
                 }
             }
@@ -154,7 +156,7 @@ struct AdaptiveSidebarView: View {
                             HStack(spacing: DesignTokens.Spacing.small) {
                                 Image(systemName: DesignTokens.Icons.tagFill)
                                     .font(.caption)
-                                    .foregroundStyle(Color.appAccent)
+                                    .foregroundStyle(isActive ? Color.appAccent : .secondary)
                                 Text(entry.tag)
                                     .font(.subheadline)
                                     .fontWeight(isActive ? .semibold : .regular)
@@ -211,7 +213,8 @@ struct AdaptiveSidebarView: View {
             selectKnowledgeTool(tool)
         } label: {
             Label(title, systemImage: icon)
-                .foregroundStyle(isActive ? Color.appAccent : tint)
+                .font(.subheadline.weight(isActive ? .semibold : .regular))
+                .foregroundStyle(isActive ? Color.appAccent : .primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
         }
@@ -255,8 +258,10 @@ struct AdaptiveSidebarView: View {
     /// - Parameter tab: 要渲染的 AppTab 类型项
     /// - Returns: 返回挂载了唯一定位测试标识符 "SidebarTab_\(tab.rawValue)" 的视图行
     private func sidebarRow(for tab: AppTab) -> some View {
-        Label(tab.displayTitle, systemImage: tab.icon)
-            .foregroundStyle(selectedTab == tab ? Color.appAccent : .primary)
+        let isActive = selectedTab == tab
+        return Label(tab.displayTitle, systemImage: tab.icon)
+            .font(.subheadline.weight(isActive ? .semibold : .regular))
+            .foregroundStyle(isActive ? Color.appAccent : .primary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             // 在 iOS (iPadOS) 下，List 中的非 NavigationLink 普通行在点击时

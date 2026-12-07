@@ -251,15 +251,38 @@ struct PluginCenterView: View {
     }
 
     private func featuredBanner(for plugin: MarketPlugin) -> some View {
-        let bannerContent = HStack(spacing: DesignTokens.Spacing.standardPadding) {
+        let bannerContent = featuredBannerCard(for: plugin)
+        return Group {
+            if isWideCanvas {
+                Button {
+                    presentedMarketPlugin = plugin
+                } label: {
+                    bannerContent
+                }
+                .buttonStyle(.plain)
+            } else {
+                NavigationLink(destination: PluginDetailView(plugin: plugin, marketService: marketService)) {
+                    bannerContent
+                }
+            }
+        }
+        .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+    }
+
+    private func featuredBannerCard(for plugin: MarketPlugin) -> some View {
+        HStack(spacing: DesignTokens.Spacing.standardPadding) {
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
-                Label(L10n.Plugin.marketTitle, systemImage: DesignTokens.Icons.sparkles)
+                Text(L10n.Plugin.marketTitle)
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.appAccent)
+                    .foregroundStyle(.appSecondary)
                     .padding(.horizontal, DesignTokens.Spacing.small)
                     .padding(.vertical, DesignTokens.Spacing.atomic)
-                    .background(Color.appAccent.opacity(DesignTokens.Opacity.subtle))
+                    .background(Color.appCard)
                     .clipShape(Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color.appBorder.opacity(DesignTokens.Opacity.dim), lineWidth: DesignTokens.SystemStroke.hairline)
+                    )
 
                 Text(plugin.name)
                     .font(.headline.weight(.bold))
@@ -298,21 +321,5 @@ struct PluginCenterView: View {
             RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.section, style: .continuous)
                 .stroke(Color.appAccent.opacity(DesignTokens.Opacity.dim), lineWidth: DesignTokens.SystemStroke.hairline)
         )
-
-        return Group {
-            if isWideCanvas {
-                Button {
-                    presentedMarketPlugin = plugin
-                } label: {
-                    bannerContent
-                }
-                .buttonStyle(.plain)
-            } else {
-                NavigationLink(destination: PluginDetailView(plugin: plugin, marketService: marketService)) {
-                    bannerContent
-                }
-            }
-        }
-        .padding(.horizontal, DesignTokens.Spacing.standardPadding)
     }
 }

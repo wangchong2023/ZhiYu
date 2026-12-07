@@ -47,6 +47,7 @@ struct PluginCard: View {
     }
 
     @Dependency(\.pluginRegistry) var registry
+    @Environment(\.interfaceIdiom) private var idiom
     @State private var localIcon: AppImage?
 
     /// 自适应计算插件的展示版本号，已安装则优先显示真实本地版本号
@@ -110,13 +111,18 @@ struct PluginCard: View {
             // 3. 底行：低饱和度来源胶囊 + 版本号 + 非零统计
             HStack(spacing: DesignTokens.Spacing.small) {
                 if let src = source {
+                    let isQuietMacTag = idiom == .mac
                     Text(sourceLabel(src))
-                        .font(.system(size: DesignTokens.Typography.microFontSize, weight: .semibold))
+                        .font(.system(size: DesignTokens.Typography.microFontSize, weight: .medium))
                         .padding(.horizontal, DesignTokens.SystemSpacing.small)
                         .padding(.vertical, DesignTokens.SystemSpacing.atomic)
-                        .background(sourceColor(src).opacity(DesignTokens.Opacity.subtle))
-                        .foregroundStyle(sourceColor(src))
+                        .background(isQuietMacTag ? Color.appCard : sourceColor(src).opacity(DesignTokens.Opacity.subtle))
+                        .foregroundStyle(isQuietMacTag ? Color.appSecondary : sourceColor(src))
                         .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(isQuietMacTag ? Color.appBorder.opacity(DesignTokens.Opacity.dim) : Color.clear, lineWidth: DesignTokens.SystemStroke.hairline)
+                        )
                         .fixedSize(horizontal: true, vertical: false)
                 }
 

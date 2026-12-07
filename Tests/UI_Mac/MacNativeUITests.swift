@@ -179,4 +179,22 @@ final class MacNativeUITests: MacBaseUITestCase {
         app.typeKey("f", modifierFlags: [.command, .shift])
         XCTAssertTrue(app.windows.firstMatch.exists, "⌘⇧F 聚焦搜索后主窗口应保持响应")
     }
+
+    /// UI-MAC-06: 校验知识合成与任务中心侧边栏入口可正常切换且主窗口保持响应
+    func testSynthesisAndTaskCenterSidebarNavigation() {
+        guard waitForMainWindow() else {
+            XCTFail("前置：主界面应出现")
+            return
+        }
+        let synthesisRow = app.descendants(matching: .any)["SidebarTab_synthesis"]
+        if synthesisRow.waitForExistence(timeout: 5), synthesisRow.isHittable {
+            synthesisRow.tap()
+            XCTAssertTrue(app.windows.firstMatch.exists, "切换至知识合成后主窗口应保持响应")
+        }
+        let taskCenterRow = app.descendants(matching: .any)["SidebarTab_taskCenter"]
+        if taskCenterRow.waitForExistence(timeout: 5), taskCenterRow.isHittable {
+            taskCenterRow.tap()
+            XCTAssertTrue(app.windows.firstMatch.exists, "切换至任务中心后主窗口应保持响应")
+        }
+    }
 }

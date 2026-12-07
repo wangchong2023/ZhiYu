@@ -40,6 +40,7 @@ struct SynthesisActionButton: View {
     @Binding var showOutput: Bool
     
     @State private var showControlSheet = false
+    @State private var isHoveringStudioCard = false
 
     /// 工作室卡片描述最大行数
     private static let descriptionLineLimit = 2
@@ -153,33 +154,30 @@ struct SynthesisActionButton: View {
                 HStack(spacing: DesignTokens.Spacing.tiny) {
                     Text(state == .generating ? L10n.AI.Status.generating : L10n.AI.Synthesis.Control.startSynthesis)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(type.formatColor)
+                        .foregroundStyle((isHoveringStudioCard || state == .generating) ? Color.appAccent : .appSecondary)
                     Spacer()
                     Image(systemName: DesignTokens.Icons.chevronRight)
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(type.formatColor.opacity(DesignTokens.Opacity.prominent))
+                        .foregroundStyle((isHoveringStudioCard || state == .generating) ? Color.appAccent : .appSecondary.opacity(DesignTokens.Opacity.prominent))
                 }
             }
             .padding(DesignTokens.Spacing.standardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                LinearGradient(
-                    colors: [
-                        type.formatColor.opacity(DesignTokens.Opacity.subtle),
-                        Color.appCard.opacity(DesignTokens.Opacity.prominent)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
+            .background(Color.appCard.opacity(isHoveringStudioCard ? DesignTokens.Opacity.prominent : DesignTokens.Opacity.dim))
             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Metrics.dashboardRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: DesignTokens.Metrics.dashboardRadius)
-                    .strokeBorder(type.formatColor.opacity(DesignTokens.Opacity.glass), lineWidth: DesignTokens.SystemStroke.hairline)
+                    .strokeBorder(
+                        (isHoveringStudioCard || state == .generating)
+                            ? Color.appAccent.opacity(DesignTokens.Opacity.prominent)
+                            : Color.appBorder.opacity(DesignTokens.Opacity.dim),
+                        lineWidth: DesignTokens.SystemStroke.hairline
+                    )
             )
         }
         .buttonStyle(AppCardButtonStyle())
         .disabled(state == .generating)
+        .onHoverIfAvailable { isHoveringStudioCard = $0 }
         .overlay(alignment: .topTrailing) {
             customizeButton(state: state)
                 .padding(DesignTokens.Spacing.standardPadding)
@@ -187,20 +185,25 @@ struct SynthesisActionButton: View {
     }
 
     private func studioCardHeader(state: SynthesisStore.SynthesisStatus, currentCount: Int) -> some View {
-        HStack(alignment: .center, spacing: DesignTokens.Spacing.medium) {
+        let iconTint = (isHoveringStudioCard || state == .generating) ? Color.appAccent : .appSecondary
+        return HStack(alignment: .center, spacing: DesignTokens.Spacing.medium) {
             ZStack {
                 RoundedRectangle(cornerRadius: DesignTokens.Spacing.medium)
-                    .fill(type.formatColor.opacity(DesignTokens.SystemOpacity.faint))
+                    .fill(Color.appCard)
                     .frame(width: DesignTokens.Metrics.largeIconBoxSize, height: DesignTokens.Metrics.largeIconBoxSize)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DesignTokens.Spacing.medium)
+                            .strokeBorder(Color.appBorder.opacity(DesignTokens.Opacity.dim), lineWidth: DesignTokens.SystemStroke.hairline)
+                    )
                 Image(systemName: type.icon)
                     .font(.system(size: DesignTokens.Spacing.iconMedium, weight: .semibold))
-                    .foregroundStyle(type.formatColor)
+                    .foregroundStyle(iconTint)
                     .opacity(state == .generating ? DesignTokens.Colors.Opacity.dimmedOpacity : DesignTokens.Colors.Opacity.fullOpacity)
 
                 if state == .generating {
                     ProgressView()
                         .scaleEffect(DesignTokens.Animation.pressScale)
-                        .tint(type.formatColor)
+                        .tint(Color.appAccent)
                 }
             }
 
@@ -212,7 +215,7 @@ struct SynthesisActionButton: View {
                 if currentCount > 0 {
                     Text("\(currentCount)")
                         .font(.caption2.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(type.formatColor)
+                        .foregroundStyle(.appSecondary)
                 }
             }
 
@@ -268,16 +271,24 @@ struct SynthesisActionButton: View {
     }
 
     private func customizeButton(state: SynthesisStore.SynthesisStatus) -> some View {
-        Button {
+        let isNeutralStyle = style == .studioCard || style == .compactStrip
+        return Button {
             HapticFeedback.shared.trigger(.selection)
             showControlSheet = true
         } label: {
             Image(systemName: DesignTokens.Icons.sliderHorizontal)
                 .font(.system(size: DesignTokens.Spacing.iconTiny, weight: .bold))
-                .foregroundStyle(type.formatColor)
+                .foregroundStyle(isNeutralStyle ? .appSecondary : type.formatColor)
                 .padding(DesignTokens.Spacing.tightPadding)
-                .background(type.formatColor.opacity(DesignTokens.Opacity.subtle))
+                .background(isNeutralStyle ? Color.appCard : type.formatColor.opacity(DesignTokens.Opacity.subtle))
                 .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            isNeutralStyle ? Color.appBorder.opacity(DesignTokens.Opacity.dim) : Color.clear,
+                            lineWidth: DesignTokens.SystemStroke.hairline
+                        )
+                )
         }
         .buttonStyle(.plain)
         .accessibilityLabel(L10n.AI.Synthesis.Control.title)

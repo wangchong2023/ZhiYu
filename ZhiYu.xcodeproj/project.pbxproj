@@ -1183,6 +1183,7 @@
 		31C7FBDE09F0033E694FC88D /* InsightSearchBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254AB8F4FB7E623C51C81F45 /* InsightSearchBar.swift */; };
 		31D4690071F4E7FF176D80F8 /* SnapshotTesting in Frameworks */ = {isa = PBXBuildFile; productRef = ED3A71CB97AD5C34FD8F9F06 /* SnapshotTesting */; };
 		31D84EB7707D9194475B9DCE /* WatchModuleRegistrar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04D3C7E1167D76CA66124C5F /* WatchModuleRegistrar.swift */; };
+		31DAD4CA45730DAD32C2DFAD /* testNotebookCard_CompactCanvas_NoTruncation.1.png in Resources */ = {isa = PBXBuildFile; fileRef = 45DB1876FC969FDA0D8EF1F4 /* testNotebookCard_CompactCanvas_NoTruncation.1.png */; };
 		31E2300925FA4F802962DE2D /* PresetSelectorContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68F29709620ECE47FCE90B55 /* PresetSelectorContainer.swift */; };
 		31E47D49930D67FA5BA34E70 /* RegionCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200E06E0088695445022BAF3 /* RegionCapabilities.swift */; };
 		31FD26C83510D107F4E132F1 /* LogViewStatusHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56F69F42BEB93D55E2D20788 /* LogViewStatusHelper.swift */; };
@@ -1210,6 +1211,7 @@
 		32F516033C88067159AAC398 /* FileTextPreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B669A2B18426D9A9E4AA45CF /* FileTextPreviewTests.swift */; };
 		331AA9C792B2165321D571AD /* IOSShareSheetServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75A55401F7122EE90999F4DC /* IOSShareSheetServiceTests.swift */; };
 		332DF61E14F742FFBADAE746 /* L10n+Onboarding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80DA32F892D576087073212F /* L10n+Onboarding.swift */; };
+		33389848B819152995E9C8AB /* PluginCenterView+Sections.swift in Sources */ = {isa = PBXBuildFile; fileRef = A165B252D9034A93E0C4D48B /* PluginCenterView+Sections.swift */; };
 		333D6D5B057026ECD9775C3F /* MockWeChatAuthStrategy.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDB0C568ABA1E5A6452304E0 /* MockWeChatAuthStrategy.swift */; };
 		333DBECD737F59A56798F9D5 /* L10n+AI.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBDBFA5F5E296F45A4029D73 /* L10n+AI.swift */; };
 		335EC3D533704A807559D802 /* PromptSecurityGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52D8E143FC1868EC6ACE6C99 /* PromptSecurityGuard.swift */; };
@@ -1573,6 +1575,7 @@
 		42E5CAF796617F16C1CA2DEA /* AISettingsLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09394FE4F06E8939DD1242A1 /* AISettingsLauncher.swift */; };
 		42EAB55EF89B808FE03A565D /* testOnDeviceTestViewGenerating.1.png in Resources */ = {isa = PBXBuildFile; fileRef = 9666DEDEB246BEAE8158AF11 /* testOnDeviceTestViewGenerating.1.png */; };
 		42EDAB5D8B223B705551D776 /* testQuizView_SingleQuestion_Initial.1.png in Resources */ = {isa = PBXBuildFile; fileRef = B04EF6723DAB8E60F49B51C3 /* testQuizView_SingleQuestion_Initial.1.png */; };
+		430C6CB298AFC7D1A002CAA9 /* PluginCenterView+Sections.swift in Sources */ = {isa = PBXBuildFile; fileRef = A165B252D9034A93E0C4D48B /* PluginCenterView+Sections.swift */; };
 		431054083A317E84ACD15E7A /* SynthesisProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C335CB2DD9CC746E68887C81 /* SynthesisProcessor.swift */; };
 		4310F7F6DB0D46EDEC3BB2AF /* ModelLabMultimodalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC2F2383307797D3A73E63E5 /* ModelLabMultimodalTests.swift */; };
 		4316758AA693AD88013B55AF /* ModelLabSandboxPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13C86BF18E4460295082302D /* ModelLabSandboxPanel.swift */; };
@@ -1801,6 +1804,7 @@
 		4D8CA40FD489E36B403CFEAF /* LocalPluginDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9118C5EBB79C4C7BCEEAAA01 /* LocalPluginDetailView.swift */; };
 		4D921D008D0DC4E4620AFFF6 /* ModelManager.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 57B1A95817AE845F130FBE12 /* ModelManager.xcstrings */; };
 		4D9AF1CCEE7FCB9FB30BADFE /* ViewProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = B49BF73A2BCEC7329D0F3D9D /* ViewProvider.swift */; };
+		4DB06F4702DADBC2EB6F95B0 /* testPluginCenterView_ImmersiveNavigationBar.1.png in Resources */ = {isa = PBXBuildFile; fileRef = CC7B8BD8D79DF3F771B74341 /* testPluginCenterView_ImmersiveNavigationBar.1.png */; };
 		4DBC7AAE1AD6C57CBE5F3446 /* LogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D4CFC46CAC8CEA2EA4183F8 /* LogView.swift */; };
 		4DBE90CEE170666ACC134E67 /* SearchPanelSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FD4A08E5D0C5D69363C99E9 /* SearchPanelSection.swift */; };
 		4DC6E7CBDF600742D5E7FD18 /* DetailBodyFrontmatterHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBD5BF1BC6A01962855732BA /* DetailBodyFrontmatterHelper.swift */; };
@@ -1999,6 +2003,7 @@
 		564D2744D6D1FCBD8B256809 /* testZoomableOCRImageViewDefault.1.png in Resources */ = {isa = PBXBuildFile; fileRef = 73361E6EB0A044EB9DB22C13 /* testZoomableOCRImageViewDefault.1.png */; };
 		5650B3F3DDB1642D792D0B5C /* ZhiYuWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9998E1BE95E800CF1515D41 /* ZhiYuWatchApp.swift */; };
 		565FCA1725DD5DF5883ED47C /* UFPDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = 62374088E1BEB022CCD1D56D /* UFPDesignSystem */; };
+		566FEF6422B03F277A8A2D87 /* PluginCenterView+Sections.swift in Sources */ = {isa = PBXBuildFile; fileRef = A165B252D9034A93E0C4D48B /* PluginCenterView+Sections.swift */; };
 		5675B67A54DF3156CFF5EF10 /* IngestStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0671133E268EB2E7EE0CFE6 /* IngestStore.swift */; };
 		5680742BEAD5F59A72232AA5 /* CollaborationProviderProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2D1DD594A163F34C57837A7 /* CollaborationProviderProtocol.swift */; };
 		56860EAC943BB7A121B76048 /* MermaidWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CEBE188CC30225A4692F171 /* MermaidWebView.swift */; };
@@ -3862,6 +3867,7 @@
 		A4E036FF9822740383DD0A51 /* DesignSystem+Timeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0BAE97AC67CA8A7518F85B6 /* DesignSystem+Timeline.swift */; };
 		A4E50A9379585855732E1570 /* init_schema.sql in Resources */ = {isa = PBXBuildFile; fileRef = 64107641678BEE149996E9B5 /* init_schema.sql */; };
 		A4F0E97183B80D90B78C0B88 /* ContextReranker+PageChunk.swift in Sources */ = {isa = PBXBuildFile; fileRef = B71C1BE2442AA86B8DF50AFA /* ContextReranker+PageChunk.swift */; };
+		A4FF86F082FCB2031F7DF078 /* PluginCenterView+Sections.swift in Sources */ = {isa = PBXBuildFile; fileRef = A165B252D9034A93E0C4D48B /* PluginCenterView+Sections.swift */; };
 		A5100E618AE38AC4FF55CB70 /* ActivityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 166EF168F4E134AB7C8D9393 /* ActivityService.swift */; };
 		A53AAABBF993860E9733C0B4 /* iOSExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E5D6E35BCAAF8D6EA16B0B4 /* iOSExportService.swift */; };
 		A55756AEDBAE867B81C1F878 /* LLMConfigManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F188E1D92F345438EBB106 /* LLMConfigManager.swift */; };
@@ -4988,7 +4994,9 @@
 		D6C58C0EBC91F2ABA2C20303 /* Knowledge.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 05806C670D6DB1EDCDABBBB0 /* Knowledge.xcstrings */; };
 		D6D9BDEDB193B651ADDE3CCC /* PDFConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 868EE675278A6FC8732AB193 /* PDFConstants.swift */; };
 		D6E019040AE47E290F3DDE3A /* IOSSpeechServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D0E10586D7FB1785B9CBB73 /* IOSSpeechServiceTests.swift */; };
+		D6F36059D8277D77BC56FCAE /* PluginCenterView+Sections.swift in Sources */ = {isa = PBXBuildFile; fileRef = A165B252D9034A93E0C4D48B /* PluginCenterView+Sections.swift */; };
 		D70BF12B6FC0204C7936F21B /* AISettingsTabSwitchingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18474C2C76E3C127CADF4E1F /* AISettingsTabSwitchingUITests.swift */; };
+		D7134E0043525EBA0CDCEEFE /* PluginCenterView+Sections.swift in Sources */ = {isa = PBXBuildFile; fileRef = A165B252D9034A93E0C4D48B /* PluginCenterView+Sections.swift */; };
 		D715B2B5E08AC4AAD80730E4 /* AuthLoginOAuthDeepTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 893EE4ADD050C0639B11BD13 /* AuthLoginOAuthDeepTests.swift */; };
 		D71B09DC24C8DE26E1415F2A /* StorageRecords.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6FAC6CD740087B1EEF49559 /* StorageRecords.swift */; };
 		D71BCB67FA604676A700AFFF /* ModelLabManager+Inference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29517327AB600860605FF57C /* ModelLabManager+Inference.swift */; };
@@ -6657,6 +6665,7 @@
 		45C25476B572BCD93284E96F /* AIProcessingActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProcessingActivityWidget.swift; sourceTree = "<group>"; };
 		45C50C16F5C3AC842CCCAD29 /* LinkServiceProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkServiceProtocol.swift; sourceTree = "<group>"; };
 		45CD82409AD548C84FA65FD8 /* Graph3DView+SceneLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Graph3DView+SceneLogic.swift"; sourceTree = "<group>"; };
+		45DB1876FC969FDA0D8EF1F4 /* testNotebookCard_CompactCanvas_NoTruncation.1.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = testNotebookCard_CompactCanvas_NoTruncation.1.png; sourceTree = "<group>"; };
 		45E03DB6100E4D859848969D /* RemoteConfigCapabilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteConfigCapabilities.swift; sourceTree = "<group>"; };
 		45EDFD3F0A7A7A50A87846DD /* LLMContextBuilderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMContextBuilderTests.swift; sourceTree = "<group>"; };
 		45F77CEBF0F27593D4337F89 /* InsightDashboardChartsAndLogExpandTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightDashboardChartsAndLogExpandTests.swift; sourceTree = "<group>"; };
@@ -7351,6 +7360,7 @@
 		A0E38F5B0F8D66661401F840 /* SystemViewProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemViewProvider.swift; sourceTree = "<group>"; };
 		A0F4356A9202B789752B4D03 /* testTaskCenterView_ReadTasks.1.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = testTaskCenterView_ReadTasks.1.png; sourceTree = "<group>"; };
 		A130B83B7FE76FDCAAAC4C6B /* SplashComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplashComponents.swift; sourceTree = "<group>"; };
+		A165B252D9034A93E0C4D48B /* PluginCenterView+Sections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PluginCenterView+Sections.swift"; sourceTree = "<group>"; };
 		A1B3F0CD3A55240F425BDBBC /* CreatePageAndStorageFullDeepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreatePageAndStorageFullDeepTests.swift; sourceTree = "<group>"; };
 		A1BF4D5E54A24F2706A543AE /* ZhiYuMacUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ZhiYuMacUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A218A33EB0408205A74461BD /* testTaskCenterView_EmptyState.1.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = testTaskCenterView_EmptyState.1.png; sourceTree = "<group>"; };
@@ -7705,6 +7715,7 @@
 		CBD5BF1BC6A01962855732BA /* DetailBodyFrontmatterHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailBodyFrontmatterHelper.swift; sourceTree = "<group>"; };
 		CBDBFA5F5E296F45A4029D73 /* L10n+AI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "L10n+AI.swift"; sourceTree = "<group>"; };
 		CC3F6C9E373758C03CD957DA /* IngestServiceEdgeCaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IngestServiceEdgeCaseTests.swift; sourceTree = "<group>"; };
+		CC7B8BD8D79DF3F771B74341 /* testPluginCenterView_ImmersiveNavigationBar.1.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = testPluginCenterView_ImmersiveNavigationBar.1.png; sourceTree = "<group>"; };
 		CC941AB0D64A37658EAA0D57 /* SQLitePluginRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLitePluginRepository.swift; sourceTree = "<group>"; };
 		CC96539FF75285ABB5755AEF /* LintServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LintServiceTests.swift; sourceTree = "<group>"; };
 		CCC2896E488798546522C684 /* StorageDeepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageDeepTests.swift; sourceTree = "<group>"; };
@@ -8915,6 +8926,7 @@
 			isa = PBXGroup;
 			children = (
 				1E914CDC3821DD18D16A6761 /* testAISettingsView_SegmentedTabs_RendersSmartRouting.1.png */,
+				CC7B8BD8D79DF3F771B74341 /* testPluginCenterView_ImmersiveNavigationBar.1.png */,
 				7B49584DE93610E9D48B41CC /* testSettingsView_MainSectionList_RendersAllOptions.1.png */,
 			);
 			path = SettingsAndMarketplaceSnapshots;
@@ -9612,6 +9624,7 @@
 		4C691A079A16B066E893B638 /* NotebookHubViewSnapshots */ = {
 			isa = PBXGroup;
 			children = (
+				45DB1876FC969FDA0D8EF1F4 /* testNotebookCard_CompactCanvas_NoTruncation.1.png */,
 				ACD62D56070949EA1F0F5A0D /* testNotebookCard_FullData.1.png */,
 				E5099E197E567F2A442F221E /* testNotebookCard_MinimalData.1.png */,
 				CE2376000CB641155E431E04 /* testNotebookHubView_Default.1.png */,
@@ -12036,6 +12049,7 @@
 				9118C5EBB79C4C7BCEEAAA01 /* LocalPluginDetailView.swift */,
 				93CACC5DEB19242F15F2A33A /* PluginCardView.swift */,
 				A82D50FBA1BE6AABD87E9ED9 /* PluginCenterView.swift */,
+				A165B252D9034A93E0C4D48B /* PluginCenterView+Sections.swift */,
 				4C93762D0C657A79554C4863 /* PluginDetailActionsSection.swift */,
 				94044968C2BD5EAA3813CC1E /* PluginDetailDescriptionSection.swift */,
 				4D00763753F659AEDB48DEED /* PluginDetailHeaderSection.swift */,
@@ -13342,6 +13356,7 @@
 				8625AE6729BD8B963D801568 /* testModelCardView_Expanded.1.png in Resources */,
 				B851A40D66261F2AF569FFA1 /* testModelCardView_LargeModel.1.png in Resources */,
 				3120C525038106FDAA24F32A /* testModelStoreViewDefaultEmpty.1.png in Resources */,
+				31DAD4CA45730DAD32C2DFAD /* testNotebookCard_CompactCanvas_NoTruncation.1.png in Resources */,
 				AE6DA33E9D9E298213A17F85 /* testNotebookCard_FullData.1.png in Resources */,
 				66A4DB67363AC49310F898DC /* testNotebookCard_MinimalData.1.png in Resources */,
 				E31303CC922EBF03D99D9509 /* testNotebookCard_NormalState_RendersIconAndTitle.1.png in Resources */,
@@ -13385,6 +13400,7 @@
 				3C3AEAF3433CC67532AA087E /* testPluginCardZeroRatingBoundary.1.png in Resources */,
 				BF70172978AF2879C86631FD /* testPluginCenterViewDefaultLoading.1.png in Resources */,
 				5A14AD2FEAD43DCCD1FDB160 /* testPluginCenterViewMyPluginsEmpty.1.png in Resources */,
+				4DB06F4702DADBC2EB6F95B0 /* testPluginCenterView_ImmersiveNavigationBar.1.png in Resources */,
 				54B7E4F0DD53252C829DE147 /* testPluginStatsSectionEmpty.1.png in Resources */,
 				1D3BEA757937CC48B5ADFB83 /* testPotentialLinkRowDefault.1.png in Resources */,
 				1412B772728E6E2664D01685 /* testPromptWorkshopViewDefault.1.png in Resources */,
@@ -14471,6 +14487,7 @@
 				CE1E53C60290962D08E1B6B0 /* PlatformTextEditor.swift in Sources */,
 				870276C1CE7FC0636AB8D6F6 /* PlatformTraits.swift in Sources */,
 				0CB6B9773807F1346DECEA9D /* PluginCardView.swift in Sources */,
+				566FEF6422B03F277A8A2D87 /* PluginCenterView+Sections.swift in Sources */,
 				9291F7F3C6A9A67986A2CDDE /* PluginCenterView.swift in Sources */,
 				030882E64705472C3FCA4DC8 /* PluginConstants.swift in Sources */,
 				98A74B7F4DC8AC887CD8423A /* PluginDataStore.swift in Sources */,
@@ -16026,6 +16043,7 @@
 				F66BBEE48BC527A5C3E9D705 /* PlatformTextEditor.swift in Sources */,
 				58858824CE2C59234B8A9AA4 /* PlatformTraits.swift in Sources */,
 				4E35A712891C41043F84C003 /* PluginCardView.swift in Sources */,
+				D7134E0043525EBA0CDCEEFE /* PluginCenterView+Sections.swift in Sources */,
 				5A8A67A1F263F40F299B5C65 /* PluginCenterView.swift in Sources */,
 				DE2DFC250DB97ED302E30024 /* PluginConstants.swift in Sources */,
 				2E76D73E64D4536496D95FF0 /* PluginDataStore.swift in Sources */,
@@ -16735,6 +16753,7 @@
 				05A1741FD840EC4C5FFA78D3 /* PlatformTextEditor.swift in Sources */,
 				E52D6BEE85CD27E55DEC3E31 /* PlatformTraits.swift in Sources */,
 				5A98022294E3235B2CA193FD /* PluginCardView.swift in Sources */,
+				430C6CB298AFC7D1A002CAA9 /* PluginCenterView+Sections.swift in Sources */,
 				963328CDDA692933E5F8DE1F /* PluginCenterView.swift in Sources */,
 				6D02072B013EBF51ABDCA945 /* PluginConstants.swift in Sources */,
 				1BD81E4112917B3A89720A7D /* PluginDataStore.swift in Sources */,
@@ -17476,6 +17495,7 @@
 				271A1A1F4BA69E0C74006C29 /* PlatformTextEditor.swift in Sources */,
 				F75B6A1004749844C67BB302 /* PlatformTraits.swift in Sources */,
 				DA0A96DFF46DB709619B1E0F /* PluginCardView.swift in Sources */,
+				D6F36059D8277D77BC56FCAE /* PluginCenterView+Sections.swift in Sources */,
 				8B6D70E4BB941C67F12E4C82 /* PluginCenterView.swift in Sources */,
 				2754B9DF3E9B329A98C2580A /* PluginConstants.swift in Sources */,
 				E51D2239951A75121C84EE36 /* PluginDataStore.swift in Sources */,
@@ -18204,6 +18224,7 @@
 				EFDF91CA5C9D856FC4E332AA /* PlatformTextEditor.swift in Sources */,
 				ACEC887C0197E25E06F0ECD0 /* PlatformTraits.swift in Sources */,
 				5004BDC419F62E270609B433 /* PluginCardView.swift in Sources */,
+				33389848B819152995E9C8AB /* PluginCenterView+Sections.swift in Sources */,
 				90DC2D9AFF11140AC35B00A0 /* PluginCenterView.swift in Sources */,
 				8F81990840AEDD871B78422C /* PluginConstants.swift in Sources */,
 				665D321AFFAD0DAB7D921462 /* PluginDataStore.swift in Sources */,
@@ -18961,6 +18982,7 @@
 				01BF4CECD43C806E1231CBD4 /* PlatformTextEditor.swift in Sources */,
 				C479E203CC25AFEACB4AC844 /* PlatformTraits.swift in Sources */,
 				CAB636BF343C02EE49F92E6A /* PluginCardView.swift in Sources */,
+				A4FF86F082FCB2031F7DF078 /* PluginCenterView+Sections.swift in Sources */,
 				E2617DE594276FD151FC7152 /* PluginCenterView.swift in Sources */,
 				96F11ADC3CF7C700136DE06B /* PluginConstants.swift in Sources */,
 				3603E146C4CD6B38D18F9895 /* PluginDataStore.swift in Sources */,

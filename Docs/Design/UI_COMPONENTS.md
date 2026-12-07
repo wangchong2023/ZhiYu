@@ -47,6 +47,14 @@ macOS 原生 App (ZhiYuMac) 在 `Sources/Platforms/macOS/Scenes/` 提供平台�
 - 环境注入统一收敛于 `SceneEnvironmentInjection` ViewModifier，iOS/macOS 共用，避免平台层重复。
 - macOS 不再使用全屏 sheet 弹窗（`ContentView` 中以 `#if !os(macOS)` 关闭），设置走原生 `Settings` 场景、资料/订阅/插件走辅助 `Window` 场景。
 
+#### 3.5.1 macOS 桌面端视觉精修规范（Unslop）
+- **石墨中性画布**：`PageBackgroundView` 在 `interfaceIdiom == .mac` 时使用沉静的 `Color.appBackground` 纯色中性画布，避免大屏 Mesh 渐变产生色带与视觉疲劳（iOS/iPadOS/watchOS 保持原有氛围渐变不变）。
+- **单色侧边栏降噪**：`AdaptiveSidebarView` 中未选中导航项与高频标签图标统一使用次级中性色，仅当前激活项以 `Color.appAccent` 与加粗字重高亮。
+- **数据主图与卡片克制**：
+  - `ConnectionDensityChartView` 在 macOS 下使用主强调色（向外关联）与中性次级灰（向内引用）双段条，并在行尾展示 `monospacedDigit()` 精确合计数；
+  - `SynthesisActionButton` 的 `.studioCard` / `.compactStrip` 与 `TaskCenterView` 摘要卡统一采用中性卡片底面 + 1pt 极细描边，仅在 Hover / 生成中 / 选中态点亮 `Color.appAccent`；
+  - `NotebookCard` 与 `PluginCard` 在 macOS 下收敛为安静等宽数字元信息与中性描边标签，去掉发光彩色胶囊。
+
 ### 3.6 跨平台弹窗（Sheet / Popover）统一规范
 
 所有业务弹窗必须通过 `appAdaptiveSheet(isPresented:preset:)` / `appAdaptiveSheet(item:preset:)` 弹出，内部使用语义化的 `AppSheetContainer(title:mode:)`，禁止裸写无关闭按钮的弹窗或在视图内部重复叠加背景：
