@@ -105,6 +105,7 @@ struct PluginCenterView: View {
         .id(router.languageForceUpdate)
         .navigationTitle(L10n.Plugin.centerTitle)
         .appNavigationBarTitleDisplayMode(.inline)
+        .appToolbarBackgroundHidden()
         .task {
             await marketService.fetchPlugins()
         }
