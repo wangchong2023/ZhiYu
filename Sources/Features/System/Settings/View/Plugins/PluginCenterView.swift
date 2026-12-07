@@ -101,11 +101,8 @@ struct PluginCenterView: View {
                 }
             }
         }
-        .background(PageBackgroundView(accentColor: .appAccent))
         .id(router.languageForceUpdate)
-        .navigationTitle(L10n.Plugin.centerTitle)
-        .appNavigationBarTitleDisplayMode(.inline)
-        .appToolbarBackgroundHidden()
+        .appImmersiveNavigation(title: L10n.Plugin.centerTitle)
         .task {
             await marketService.fetchPlugins()
         }

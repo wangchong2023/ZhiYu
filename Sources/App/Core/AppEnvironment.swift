@@ -256,6 +256,11 @@ final class AppEnvironment {
         // 配置全局 UI 样式 (iOS)
         #if os(iOS)
         UIView.appearance(whenContainedInInstancesOf: [UIAlertController.self]).tintColor = UIColor(Color.appAccent)
+        let navAppearance = UINavigationBarAppearance()
+        navAppearance.configureWithTransparentBackground()
+        UINavigationBar.appearance().standardAppearance = navAppearance
+        UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
+        UINavigationBar.appearance().compactAppearance = navAppearance
         #endif
 
         // 异步触发数据种子化 (确保所有 DI 注册已完成且主线程已释放)

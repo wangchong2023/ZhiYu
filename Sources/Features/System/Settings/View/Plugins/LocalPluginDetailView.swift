@@ -121,14 +121,11 @@ struct LocalPluginDetailView: View {
             }
             .commonContentPadding(horizontal: DesignTokens.Spacing.standardPadding, vertical: DesignTokens.Spacing.standardPadding)
         }
-        .background(PageBackgroundView(accentColor: .appAccent))
         .task {
             if let url = registry.iconURL(for: manifest.id), let data = try? Data(contentsOf: url) { localIcon = AppImage(data: data) }
             localReadme = registry.localizedReadme(for: manifest.id)
         }
-        .navigationTitle(manifest.name)
-        .appNavigationBarTitleDisplayMode(.inline)
-        .appToolbarBackgroundHidden()
+        .appImmersiveNavigation(title: manifest.name)
     }
 
     private func detailRow(icon: String, label: String, value: String) -> some View {

@@ -199,7 +199,7 @@ def check_swift_line(line_content, line_no, file_path):
 
 def _check_file_form_theme(content, errors_list, warnings_list):
     """检查 Swift 视图中使用的 Form 是否配置了 .scrollContentBackground(.hidden) 与 .appListRowBackground() 主题染色"""
-    if "Form {" in content:
+    if re.search(r"\bForm\s*\{", content):
         if ".scrollContentBackground(.hidden)" not in content and "scrollContentBackground" not in content:
             errors_list.append({
                 "line": 1,

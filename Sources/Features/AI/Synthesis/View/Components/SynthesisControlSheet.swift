@@ -30,56 +30,37 @@ struct SynthesisControlSheet: View {
                 }
             )
         ) {
-            Form {
-                Section {
+            AppThemedForm {
+                AppFormSection(L10n.AI.Synthesis.Control.describeSynthesisType(type.title)) {
                     TextField(type.customPromptPlaceholder, text: $options.customPrompt, axis: .vertical)
                         .lineLimit(3...6)
                         .font(.subheadline)
-                } header: {
-                    Text(L10n.AI.Synthesis.Control.describeSynthesisType(type.title))
-                        .foregroundStyle(.appSecondary)
                 }
-                .appListRowBackground()
 
-                Section {
+                AppFormSection(L10n.AI.Synthesis.Control.depth) {
                     segmentedPicker(header: L10n.AI.Synthesis.Control.depth, selection: $options.depth) {
                         Text(L10n.AI.Synthesis.Control.Depth.concise).tag(SynthesisControlOptions.Depth.concise)
                         Text(L10n.AI.Synthesis.Control.Depth.standard).tag(SynthesisControlOptions.Depth.standard)
                         Text(L10n.AI.Synthesis.Control.Depth.detailed).tag(SynthesisControlOptions.Depth.detailed)
                     }
-                } header: {
-                    Text(L10n.AI.Synthesis.Control.depth)
-                        .foregroundStyle(.appSecondary)
                 }
-                .appListRowBackground()
 
-                Section {
+                AppFormSection(L10n.AI.Synthesis.Control.audience) {
                     segmentedPicker(header: L10n.AI.Synthesis.Control.audience, selection: $options.audience) {
                         Text(L10n.AI.Synthesis.Control.Audience.beginner).tag(SynthesisControlOptions.Audience.beginner)
                         Text(L10n.AI.Synthesis.Control.Audience.professional).tag(SynthesisControlOptions.Audience.professional)
                         Text(L10n.AI.Synthesis.Control.Audience.executive).tag(SynthesisControlOptions.Audience.executive)
                     }
-                } header: {
-                    Text(L10n.AI.Synthesis.Control.audience)
-                        .foregroundStyle(.appSecondary)
                 }
-                .appListRowBackground()
 
-                Section {
+                AppFormSection(L10n.AI.Synthesis.Control.tone) {
                     segmentedPicker(header: L10n.AI.Synthesis.Control.tone, selection: $options.tone) {
                         Text(L10n.AI.Synthesis.Control.Tone.academic).tag(SynthesisControlOptions.Tone.academic)
                         Text(L10n.AI.Synthesis.Control.Tone.professional).tag(SynthesisControlOptions.Tone.professional)
                         Text(L10n.AI.Synthesis.Control.Tone.casual).tag(SynthesisControlOptions.Tone.casual)
                     }
-                } header: {
-                    Text(L10n.AI.Synthesis.Control.tone)
-                        .foregroundStyle(.appSecondary)
                 }
-                .appListRowBackground()
             }
-            .tint(Color.appAccent)
-            .appGroupedFormStyle()
-            .scrollContentBackground(.hidden)
         }
     }
 
