@@ -528,6 +528,7 @@ private struct ChatContextInspectorModifier<InspectorContent: View>: ViewModifie
                 preset: .standard
             ) {
                 inspectorContent()
+                    .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
             }
         }
     }

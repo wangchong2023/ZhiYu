@@ -75,13 +75,16 @@ public extension View {
         self.navigationBarTitleDisplayMode(.large)
     }
 
-    /// 为 iOS 18+ / iPadOS / iPhone Duo 展开态启用 `.sidebarAdaptable` TabView 样式，避免横屏下挤压到右侧竖条
+    /// 为 iOS 18+ 折叠屏（iPhone Duo）展开态启用 `.sidebarAdaptable` TabView 样式，避免横屏下挤压到右侧竖条；
+    /// iPadOS 保持原生 `.automatic` 悬浮顶部胶囊（可完整透出页面背景，不产生顶部黑条）。
     @ViewBuilder
     func appTabViewSidebarAdaptable() -> some View {
-        if #available(iOS 18.0, macCatalyst 18.0, *) {
+        if #available(iOS 18.0, macCatalyst 18.0, *),
+           UIDevice.current.userInterfaceIdiom == .phone {
             self.tabViewStyle(.sidebarAdaptable)
+                .toolbarBackground(.hidden, for: .tabBar)
         } else {
-            self
+            self.toolbarBackground(.hidden, for: .tabBar)
         }
     }
 

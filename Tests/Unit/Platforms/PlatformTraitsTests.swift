@@ -141,4 +141,15 @@ final class PlatformTraitsTests: XCTestCase {
         env.prefersTabNavigation = false
         XCTAssertFalse(env.isWideCanvas, "iPhone 折叠态 (.compact) 下 isWideCanvas 应为 false")
     }
+
+    #if os(iOS)
+    @MainActor
+    func testCrossPlatformProfilePopoverWidthAndSidebarAdaptableTabViewModifier() {
+        let width = CrossPlatformConstants.profilePopoverMenuWidth
+        XCTAssertTrue(width == 280 || width == 300, "profilePopoverMenuWidth 应按尺寸类/设备返回 280 或 300")
+
+        let adapted = EmptyView().appTabViewSidebarAdaptable()
+        XCTAssertNotNil(adapted)
+    }
+    #endif
 }

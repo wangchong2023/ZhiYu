@@ -87,6 +87,22 @@ class FoldableLayoutAuditTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("EMBEDDED_DETAIL_BG", violations[0])
 
+    def test_detects_ipad_tabbar_regression_and_chat_inspector_missing_theme_bg(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_modifiers = os.path.join(tmp, "PlatformModifiers.swift")
+            with open(bad_modifiers, "w", encoding="utf-8") as handle:
+                handle.write("func appTabViewSidebarAdaptable() -> some View { self.tabViewStyle(.sidebarAdaptable) }")
+            violations = AUDIT.check_ipad_tabbar_style_guard(bad_modifiers)
+            self.assertEqual(len(violations), 2)
+            self.assertTrue(all("IPAD_TABBAR_STYLE" in v for v in violations))
+
+            bad_chat = os.path.join(tmp, "ChatView.swift")
+            with open(bad_chat, "w", encoding="utf-8") as handle:
+                handle.write("struct ChatView { var body: some View { EmptyView() } }")
+            chat_violations = AUDIT.check_chat_inspector_guard(bad_chat)
+            self.assertEqual(len(chat_violations), 2)
+            self.assertTrue(all("CHAT_INSPECTOR_GUARD" in v for v in chat_violations))
+
 
 if __name__ == "__main__":
     unittest.main()

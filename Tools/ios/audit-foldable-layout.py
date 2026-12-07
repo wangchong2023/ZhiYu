@@ -34,6 +34,12 @@ PAGE_BACKGROUND_PATH = os.path.join(
 PAGE_DETAIL_VIEW_PATH = os.path.join(
     SOURCES_DIR, "Features", "Insight", "Dashboard", "View", "PageDetailView.swift"
 )
+PLATFORM_MODIFIERS_PATH = os.path.join(
+    SOURCES_DIR, "Shared", "UIComponents", "Modifiers", "PlatformModifiers.swift"
+)
+CHAT_VIEW_PATH = os.path.join(
+    SOURCES_DIR, "Features", "AI", "Chat", "View", "ChatView.swift"
+)
 
 BACKGROUND_CALL_PATTERN = re.compile(
     r"\.background\s*\(\s*(?:PageBackgroundView\(|themeManager\.pageBackground\(\)|ThemeManager\(\)\.pageBackground\(\))"
@@ -177,6 +183,52 @@ def check_embedded_detail_background(page_detail_path):
     return []
 
 
+def check_ipad_tabbar_style_guard(platform_modifiers_path):
+    """检查 appTabViewSidebarAdaptable 仅对 .phone 启用 sidebarAdaptable 且隐藏 tabBar 背景，防止 iPad 顶部黑条回归。"""
+    if not os.path.exists(platform_modifiers_path):
+        return [f"{platform_modifiers_path}: [IPAD_TABBAR_STYLE] 文件不存在"]
+    content = read_text(platform_modifiers_path)
+    marker = "func appTabViewSidebarAdaptable()"
+    pos = content.find(marker)
+    if pos == -1:
+        return [
+            "Sources/Shared/UIComponents/Modifiers/PlatformModifiers.swift: "
+            "[IPAD_TABBAR_STYLE] 未找到 appTabViewSidebarAdaptable()"
+        ]
+    section = content[pos:pos + TOOLBAR_MODIFIER_SCAN_WINDOW]
+    violations = []
+    if "userInterfaceIdiom == .phone" not in section:
+        violations.append(
+            "Sources/Shared/UIComponents/Modifiers/PlatformModifiers.swift: "
+            "[IPAD_TABBAR_STYLE] .tabViewStyle(.sidebarAdaptable) 必须仅限 .phone（iPhone Duo）生效，避免 iPad 顶部出现黑条"
+        )
+    if ".toolbarBackground(.hidden, for: .tabBar)" not in section:
+        violations.append(
+            "Sources/Shared/UIComponents/Modifiers/PlatformModifiers.swift: "
+            "[IPAD_TABBAR_STYLE] appTabViewSidebarAdaptable() 必须隐藏 .tabBar 背景"
+        )
+    return violations
+
+
+def check_chat_inspector_guard(chat_view_path):
+    """检查 ChatView 的 .inspector 仅限 macOS 且非 macOS 弹窗分支配备 PageBackgroundView。"""
+    if not os.path.exists(chat_view_path):
+        return [f"{chat_view_path}: [CHAT_INSPECTOR_GUARD] 文件不存在"]
+    content = read_text(chat_view_path)
+    violations = []
+    if "ChatContextInspectorModifier" not in content or "idiom == .mac" not in content:
+        violations.append(
+            "Sources/Features/AI/Chat/View/ChatView.swift: "
+            "[CHAT_INSPECTOR_GUARD] ChatView 检查器必须按 idiom == .mac 隔离 .inspector 与 iOS 自适应 Sheet"
+        )
+    if "PageBackgroundView(accentColor: .appAccent).ignoresSafeArea()" not in content:
+        violations.append(
+            "Sources/Features/AI/Chat/View/ChatView.swift: "
+            "[CHAT_INSPECTOR_GUARD] ChatView 自适应 Sheet 必须配备 PageBackgroundView(...).ignoresSafeArea() 对齐主题色"
+        )
+    return violations
+
+
 def run_audit(
     sources_dir=SOURCES_DIR,
     traits_path=PLATFORM_TRAITS_PATH,
@@ -184,8 +236,10 @@ def run_audit(
     toolbar_path=TOOLBAR_MODIFIER_PATH,
     page_bg_path=PAGE_BACKGROUND_PATH,
     page_detail_path=PAGE_DETAIL_VIEW_PATH,
+    platform_modifiers_path=PLATFORM_MODIFIERS_PATH,
+    chat_view_path=CHAT_VIEW_PATH,
 ):
-    """执行全量折叠屏 / iPhone Duo 布局合规检查。"""
+    """执行全量折叠屏 / iPhone Duo / iPad 布局合规检查。"""
     violations = []
     violations.extend(check_safe_area_backgrounds(sources_dir))
     violations.extend(check_subpage_toolbar_background(toolbar_path))
@@ -194,6 +248,8 @@ def run_audit(
     violations.extend(check_page_background_no_drawing_group(page_bg_path))
     violations.extend(check_text_editor_scroll_background(sources_dir))
     violations.extend(check_embedded_detail_background(page_detail_path))
+    violations.extend(check_ipad_tabbar_style_guard(platform_modifiers_path))
+    violations.extend(check_chat_inspector_guard(chat_view_path))
     return violations
 
 
