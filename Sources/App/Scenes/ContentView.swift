@@ -27,6 +27,7 @@ struct ContentView: View {
     @Environment(SettingsStore.self) var settingsStore
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.interfaceIdiom) internal var idiom
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     
     @StateObject internal var tooltipManager = TooltipManager.shared
     @Namespace internal var heroNamespace
@@ -64,7 +65,7 @@ struct ContentView: View {
             // 主内容层
             mainContainer(tintColor: tintColor)
                 .onToggleSidebar {
-                    if appEnv.screenClass == .compact {
+                    if isCompactLayout {
                         showSidebar.toggle()
                     } else {
                         withAnimation(DesignTokens.Animation.Config.prominentSpring) {
@@ -83,8 +84,8 @@ struct ContentView: View {
                 Spacer()
             }
             
-            // iPhone 侧边栏抽屉层 (Compact Size Class Only)
-            if showSidebar && appEnv.screenClass == .compact {
+            // iPhone / 折叠屏折叠态侧边栏抽屉层 (Compact Size Class Only)
+            if showSidebar && isCompactLayout {
                 sidebarOverlayLayer
             }
             
@@ -111,6 +112,12 @@ struct ContentView: View {
         ))
         .animation(DesignTokens.Animation.Config.prominentSpring, value: authSession.isLoggedIn || authSession.isGuest)
         .animation(.easeOut(duration: DesignTokens.Animation.fastDuration), value: vaultService.selectedVaultID != nil)
+        .onChange(of: horizontalSizeClass) { _, newSizeClass in
+            // 折叠屏展开进入 .regular 宽屏时自动收起紧凑抽屉，避免再次折叠时抽屉残留
+            if newSizeClass == .regular && showSidebar {
+                showSidebar = false
+            }
+        }
         .environmentObject(MedalService.shared)
         .environment(\.locale, router.currentLocale)
         .onReceive(NotificationCenter.default.publisher(for: .databaseStateDidChange)) { _ in
@@ -136,6 +143,13 @@ struct ContentView: View {
     }
     
     // MARK: - Sub-layers
+
+    private var isCompactLayout: Bool {
+        if let horizontalSizeClass {
+            return horizontalSizeClass == .compact
+        }
+        return appEnv.screenClass == .compact
+    }
     
     @ViewBuilder
     private var sidebarOverlayLayer: some View {

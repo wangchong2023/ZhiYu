@@ -145,3 +145,4 @@ macOS 原生 App (ZhiYuMac) 在 `Sources/Platforms/macOS/Scenes/` 提供平台�
 - **`PageRowView` 悬停高亮**：通过 `onHoverIfAvailable` 为桌面与 iPadOS 触控板提供柔和边框与背景提亮反馈。
 - **watchOS 10+ OLED 纯黑统一**：`WatchDictationView`、`WatchFlashView` 与 `WatchBriefingView` 统一采用 `Color.theme.black.gradient` OLED 纯黑底座与 `Color.appAccent` 主强调色，`WatchBriefingView` 支持 1.0x/1.25x/1.5x 播报倍速与手动刷新；`WatchWatchSyncService` 与 `WatchCaptureWidget` 通过 App Group 同步真实今日捕获计数与每日洞察，并在断连时提供离线文本队列。
 - **灵动岛与锁屏实时活动**：`AIProcessingActivityWidget` 与 `LiveActivityView` 统一支持 `ActivityKind`、`ActivityPhase`（`.completed` / `.failed` 短暂停留摘要）、`minimal` 环形 `Gauge` 进度、`CancelAIProcessingIntent` 交互取消与 `zhiyu://task-center` 深链直达。
+- **折叠屏 / iPhone Duo 自适应工作台（规划中）**：展开态（`horizontalSizeClass == .regular`）不再受限于 `userInterfaceIdiom == .pad`，自动启用 `isWideCanvas` 与 `AdaptiveSplitPane` 双栏布局；折叠态（`.compact`）与展开态之间通过共享 `Router` 状态保持导航栈、编辑进度与 AI 对话连续性，并避免关键交互控件或悬浮胶囊跨压屏幕中线折痕区。

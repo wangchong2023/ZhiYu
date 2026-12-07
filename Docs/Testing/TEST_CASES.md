@@ -214,3 +214,15 @@
   - `UI-MAC-01` ~ `UI-MAC-06`：全局底部状态栏可见性、`⌘1`~`⌘6` / `⌘⇧F` / `⌥⌘I` 快捷导航与宽画布三栏/双栏无弹窗切换验收。
   - `UT-MAC-11` ~ `UT-MAC-15`：V3 新增双栏持久化 Key 唯一性校验（`lint` / `tagCloud` / `pluginCenter` 等 8 个工作台分栏无冲突）。
   - `UT-MAC-16`：`IngestGridColumnResolver` 三端响应断点（宽画布 6 列 / Regular 竖屏 5 列 / iPhone Compact 3 列）。
+
+## 折叠屏 / iPhone Duo 适配测试用例矩阵
+
+- **单元测试**（[PlatformTraitsTests.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Tests/Unit/Platforms/PlatformTraitsTests.swift) / [WorkspaceV2LayoutTests.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Tests/Unit/Platforms/WorkspaceV2LayoutTests.swift)）：
+  - `UT-DUO-01`：`isWideCanvasLayout(idiom: .iPhone, isCompactWidth: false)` 返回 `true`（展开态启用宽画布），`isCompactWidth: true` 返回 `false`（折叠态保持单栏）。
+  - `UT-DUO-02`：`PrefersTabNavigationKey.read(from:)` 在 `userInterfaceIdiom == .phone` 且 `horizontalSizeClass == .regular` 时返回 `true`，在 `.compact` 时返回 `false`。
+  - `UT-DUO-03`：动态布局策略（`ContentView` 侧边栏/分栏切换逻辑）在 `.compact` 与 `.regular` 间切换时不丢失 `Router` 当前路由与选定知识库。
+  - `UT-DUO-04`：`AdaptiveSplitPane` 在 iPhone 展开态（`.regular`）下使用触控友好固定比例分栏，不渲染 macOS 桌面拖拽热区。
+- **iOS / iPhone Duo 模拟器验收测试**：
+  - `UI-DUO-01`：`iPhone Duo` 模拟器折叠态（`.compact`）下呈现单栏导航与抽屉侧边栏，无内容截断。
+  - `UI-DUO-02`：展开/旋转至 `.regular` 宽屏态后自动切换 `AdaptiveSplitPane` 双栏工作台（笔记列表+预览 / AI 对话+引用 / 图谱+详情），且当前打开页面保持连续不重置。
+  - `UI-DUO-03`：展开态下弹窗（Sheet / Popover）与悬浮胶囊避开屏幕中线折痕区，关键按钮可正常点击。

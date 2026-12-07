@@ -13,7 +13,7 @@ import XCTest
 
 final class WorkspaceV2LayoutTests: XCTestCase {
 
-    // MARK: - UT-MAC-10: isWideCanvas 四形态断点判定
+    // MARK: - UT-MAC-10 & UT-DUO-01: isWideCanvas 四形态断点与折叠屏展开态判定
 
     func testWideCanvasLayoutDistributionAcrossDeviceIdioms() {
         XCTAssertTrue(isWideCanvasLayout(idiom: .mac, isCompactWidth: false))
@@ -21,7 +21,8 @@ final class WorkspaceV2LayoutTests: XCTestCase {
         XCTAssertTrue(isWideCanvasLayout(idiom: .macCatalyst, isCompactWidth: false))
         XCTAssertTrue(isWideCanvasLayout(idiom: .iPad, isCompactWidth: false))
         XCTAssertFalse(isWideCanvasLayout(idiom: .iPad, isCompactWidth: true))
-        XCTAssertFalse(isWideCanvasLayout(idiom: .iPhone, isCompactWidth: false))
+        // UT-DUO-01: 折叠屏 iPhone Duo 展开态（non-compact）启用宽画布，折叠态保持单栏
+        XCTAssertTrue(isWideCanvasLayout(idiom: .iPhone, isCompactWidth: false))
         XCTAssertFalse(isWideCanvasLayout(idiom: .iPhone, isCompactWidth: true))
         XCTAssertFalse(isWideCanvasLayout(idiom: .watch, isCompactWidth: false))
     }

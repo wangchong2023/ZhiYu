@@ -66,7 +66,8 @@ internal struct PrefersTabNavigationKey: UITraitBridgedEnvironmentKey {
     static let defaultValue: Bool = false
 
     static func read(from traitCollection: UITraitCollection) -> Bool {
-        traitCollection.userInterfaceIdiom == .pad && traitCollection.horizontalSizeClass != .compact
+        (traitCollection.userInterfaceIdiom == .pad || traitCollection.userInterfaceIdiom == .phone)
+            && traitCollection.horizontalSizeClass == .regular
     }
 
     static func write(to mutableTraits: inout any UIMutableTraits, value: Bool) {
@@ -131,14 +132,14 @@ extension EnvironmentValues {
     }
 }
 
-/// 纯函数判定当前设备与窗口宽度是否启用宽屏工作台（支持单元测试直接验证四形态断点）
+/// 纯函数判定当前设备与窗口宽度是否启用宽屏工作台（支持单元测试直接验证四形态断点与折叠屏展开态）
 public func isWideCanvasLayout(idiom: InterfaceIdiom, isCompactWidth: Bool = false) -> Bool {
     switch idiom {
     case .mac, .macCatalyst:
         return true
-    case .iPad:
+    case .iPad, .iPhone:
         return !isCompactWidth
-    case .iPhone, .watch:
+    case .watch:
         return false
     }
 }
