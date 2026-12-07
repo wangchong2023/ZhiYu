@@ -102,7 +102,7 @@ struct WatchBriefingView: View {
                     }
                 }
             }
-            .containerBackground(Color.black.gradient, for: .tabView)
+            .containerBackground(Color.theme.black.gradient, for: .tabView)
         }
         .onAppear {
             setupAudioSession()

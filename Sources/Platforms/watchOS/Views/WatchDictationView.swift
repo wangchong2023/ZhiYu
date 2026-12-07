@@ -60,7 +60,7 @@ struct WatchDictationView: View {
             }
             .padding(.horizontal, DesignTokens.Spacing.tiny)
             .navigationTitle(L10n.Watch.capture)
-            .containerBackground(Color.black.gradient, for: .tabView)
+            .containerBackground(Color.theme.black.gradient, for: .tabView)
         }
     }
 
