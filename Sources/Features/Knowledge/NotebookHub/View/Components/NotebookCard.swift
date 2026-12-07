@@ -19,6 +19,7 @@ struct NotebookCard: View {
     
     /// 获取当前笔记本工作台的数据和路由视图模型
     @Environment(NotebookHubViewModel.self) var viewModel
+    @Environment(\.isWideCanvas) private var isWideCanvas
     
     /// 当前卡片所绑定的笔记本元数据实体 (Vault)
     let notebook: Vault
@@ -29,7 +30,7 @@ struct NotebookCard: View {
     /// 笔记本卡片的渲染视图布局
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: DesignTokens.Spacing.standardPadding) {
+            VStack(alignment: .leading, spacing: isWideCanvas ? DesignTokens.Spacing.standardPadding : DesignTokens.Spacing.medium) {
                 // 1. 图标展示 (根据卡片哈希色计算出来的彩色发光底座，赋予视觉独特性)
                 NotebookIconView(
                     emoji: notebook.defaultEmojiIcon,
@@ -53,25 +54,18 @@ struct NotebookCard: View {
                 
                 Spacer(minLength: DesignTokens.Spacing.small)
                 
-                // 4. 元数据底部说明（页面数量胶囊 + 强类型相对编辑时间）
-                HStack(spacing: DesignTokens.Spacing.small) {
-                    Label(
-                        "\(notebook.pageCount) \(L10n.Vault.pageCountSuffix)",
-                        systemImage: DesignTokens.Icons.document
-                    )
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(colorForVault)
-                    .padding(.horizontal, DesignTokens.Spacing.small)
-                    .padding(.vertical, DesignTokens.Spacing.atomic)
-                    .background(colorForVault.opacity(DesignTokens.Opacity.subtle))
-                    .clipShape(Capsule())
-
-                    Spacer(minLength: DesignTokens.Spacing.tiny)
-
-                    Text("\(L10n.Vault.lastEdited) \(notebook.updatedAt.formatted(.relative(presentation: .numeric)))")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary.opacity(DesignTokens.Opacity.dim))
-                        .lineLimit(1)
+                // 4. 元数据底部说明（宽屏单行；移动端上下两行，防止窄卡片挤压截断编辑时间）
+                if isWideCanvas {
+                    HStack(spacing: DesignTokens.Spacing.small) {
+                        pageCountBadge
+                        Spacer(minLength: DesignTokens.Spacing.tiny)
+                        lastEditedLabel
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
+                        pageCountBadge
+                        lastEditedLabel
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -102,6 +96,28 @@ struct NotebookCard: View {
         .accessibilityHint("\(L10n.Vault.lastEdited) \(notebook.updatedAt.formatted(.relative(presentation: .numeric)))\(L10n.Accessibility.notebookCardHint)")
     }
     
+    /// 页面数量胶囊徽章
+    private var pageCountBadge: some View {
+        Label(
+            "\(notebook.pageCount) \(L10n.Vault.pageCountSuffix)",
+            systemImage: DesignTokens.Icons.document
+        )
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(colorForVault)
+        .padding(.horizontal, DesignTokens.Spacing.small)
+        .padding(.vertical, DesignTokens.Spacing.atomic)
+        .background(colorForVault.opacity(DesignTokens.Opacity.subtle))
+        .clipShape(Capsule())
+    }
+
+    /// 相对编辑时间标签（去除额外透明度叠加，提升深色卡片对比度）
+    private var lastEditedLabel: some View {
+        Text("\(L10n.Vault.lastEdited) \(notebook.updatedAt.formatted(.relative(presentation: .numeric)))")
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(.appSecondary)
+            .lineLimit(1)
+    }
+
     /// 根据笔记本名称的稳定哈希自动计算底座主色调，确保不同笔记本具有差异化且跨进程一致的颜色
     private var colorForVault: Color {
         let colors: [Color] = [Color.theme.blue, Color.theme.purple, Color.theme.orange, Color.theme.green, Color.theme.pink, Color.theme.teal]

@@ -25,6 +25,7 @@ public final class MaintenanceService {
     @ObservationIgnored @Dependency(\.backupService) private var backupService: BackupService
     @ObservationIgnored @Dependency(\.logger) private var logger: any LoggerProtocol
     @ObservationIgnored @Dependency(\.undoService) private var undoService: UndoService?
+    @ObservationIgnored @Dependency(\.keyStore) private var keyStore: (any KeyStoreProtocol)?
 
     /// 防重入标志：防止并发重复触发初始笔记本生成导致多 Vault 交替切库串写
     private var isGeneratingInitialNotebooks = false
@@ -42,6 +43,47 @@ public final class MaintenanceService {
 
     /// 生成初始笔记本
     /// - Returns: 数值
+    /// 冷启动后台预播种内置演示笔记本，使笔记本广场首屏直接显示真实页数而非 0 页
+    public func preseedBuiltInDemoVaultsIfNeeded() async {
+        guard !isGeneratingInitialNotebooks, vaultService.selectedVaultID == nil else { return }
+        let builtInNames: Set<String> = [
+            BuiltinVaultEnglishName.personalKM,
+            BuiltinVaultEnglishName.projectResearch
+        ]
+        let targets = vaultService.vaults.filter { builtInNames.contains($0.englishName) && $0.pageCount == 0 }
+        guard !targets.isEmpty else { return }
+
+        isGeneratingInitialNotebooks = true
+        defer { isGeneratingInitialNotebooks = false }
+
+        for vault in targets {
+            guard !Task.isCancelled, vaultService.selectedVaultID == nil else { break }
+            let seedKey = "\(AppConstants.Keys.Storage.seededVaultPrefix)\(vault.id.uuidString)"
+            let dbURL = ApplicationStorageLocation.applicationSupport
+                .appendingPathComponent(AppConstants.Storage.vaultsDirectoryName)
+                .appendingPathComponent(vault.id.uuidString)
+                .appendingPathComponent(AppConstants.Storage.vaultDatabaseName)
+
+            do {
+                let dbExists = FileManager.default.fileExists(atPath: dbURL.path)
+                if !dbExists && keyStore?.bool(forKey: seedKey) != true {
+                    keyStore?.set(true, forKey: seedKey)
+                    try await DatabaseManager.shared.switchDatabase(to: vault.id, at: dbURL)
+                    guard !Task.isCancelled, vaultService.selectedVaultID == nil else { break }
+                    _ = try await generateDemoPages(for: vault)
+                } else if dbExists {
+                    try await DatabaseManager.shared.switchDatabase(to: vault.id, at: dbURL)
+                } else {
+                    continue
+                }
+                guard !Task.isCancelled, vaultService.selectedVaultID == nil else { break }
+                await vaultService.refreshPageCount(for: vault.id)
+            } catch {
+                activeLogger.addLog(action: .error, target: vault.name, details: StorageConstants.LogDetails.initialNotebookFailed, module: StorageConstants.LogModule.maintenance)
+            }
+        }
+    }
+
     /// 生成演示数据，返回总数和每个笔记本的注入详情（带并发重入守卫、取消检查与原选中 Vault 恢复）
     public func generateInitialNotebooks() async -> (total: Int, details: [(name: String, count: Int)]) {
         guard !isGeneratingInitialNotebooks else {
