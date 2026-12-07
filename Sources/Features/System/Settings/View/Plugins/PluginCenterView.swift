@@ -82,27 +82,23 @@ struct PluginCenterView: View {
             await marketService.fetchPlugins()
         }
         .appAdaptiveSheet(item: $presentedMarketPlugin, preset: .standard) { plugin in
-            NavigationStack {
-                PluginDetailView(plugin: plugin, marketService: marketService)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button(L10n.Common.close) {
-                                presentedMarketPlugin = nil
-                            }
-                        }
-                    }
+            AppSheetContainer(
+                title: plugin.name,
+                mode: .inspector(dismissTitle: L10n.Common.close, onDismiss: {
+                    presentedMarketPlugin = nil
+                })
+            ) {
+                PluginDetailView(plugin: plugin, marketService: marketService, usesEmbeddedBackground: true)
             }
         }
         .appAdaptiveSheet(item: $presentedLocalManifest, preset: .standard) { item in
-            NavigationStack {
-                LocalPluginDetailView(manifest: item.manifest)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button(L10n.Common.close) {
-                                presentedLocalManifest = nil
-                            }
-                        }
-                    }
+            AppSheetContainer(
+                title: item.manifest.name,
+                mode: .inspector(dismissTitle: L10n.Common.close, onDismiss: {
+                    presentedLocalManifest = nil
+                })
+            ) {
+                LocalPluginDetailView(manifest: item.manifest, usesEmbeddedBackground: true)
             }
         }
         .skipOnWatch { $0.fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item]) { _ in
@@ -335,7 +331,7 @@ struct PluginCenterView: View {
     }
 
     private var wideGridColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: DesignSystem.Vault.gridCardMin, maximum: DesignSystem.Vault.gridCardMax), spacing: DesignTokens.Spacing.standardPadding)]
+        [GridItem(.adaptive(minimum: FeatureConstants.WorkspaceV2.splitMinWidth), spacing: DesignTokens.Spacing.standardPadding)]
     }
 
     /// 本地已启用/已安装的插件列表区域

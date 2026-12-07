@@ -99,102 +99,138 @@ struct SynthesisView: View {
     }
 
     private var macSplitWorkspace: some View {
-        VStack(spacing: .zero) {
-            VStack(spacing: DesignTokens.Spacing.medium) {
-                synthesisEntryView(columns: FeatureConstants.IngestGrid.macColumns)
-                SynthesisTimelineView(taskCenter: taskCenter)
-            }
-            .padding(.horizontal, DesignTokens.Spacing.standardPadding)
-            .padding(.top, DesignTokens.Spacing.standardPadding)
-            .padding(.bottom, DesignTokens.Spacing.medium)
-
-            Divider()
-
+        Group {
             if synthesisStore.allSortedDocuments.isEmpty {
                 macEmptyDocumentsStage
             } else {
-                AdaptiveSplitPane(
-                    persistenceKey: FeatureConstants.WorkspaceV2.SplitPersistenceKey.synthesis,
-                    minLeadingWidth: FeatureConstants.WorkspaceV2.splitMinWidth,
-                    defaultLeadingWidth: FeatureConstants.WorkspaceV2.splitDefaultWidth,
-                    maxLeadingWidth: FeatureConstants.WorkspaceV2.splitMaxWidth
-                ) {
-                    List {
-                        mainContentSection
+                VStack(spacing: .zero) {
+                    VStack(spacing: DesignTokens.Spacing.medium) {
+                        synthesisEntryView(
+                            columns: SynthesisGridConstants.desktopColumns,
+                            style: .compactStrip,
+                            wrapsInContainer: false
+                        )
+                        SynthesisTimelineView(taskCenter: taskCenter)
                     }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                    .scrollIndicators(.hidden)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } trailing: {
-                    macDocumentReaderPane
+                    .padding(.horizontal, DesignTokens.Spacing.wide)
+                    .padding(.top, DesignTokens.Spacing.standardPadding)
+                    .padding(.bottom, DesignTokens.Spacing.medium)
+
+                    Divider()
+
+                    AdaptiveSplitPane(
+                        persistenceKey: FeatureConstants.WorkspaceV2.SplitPersistenceKey.synthesis,
+                        minLeadingWidth: FeatureConstants.WorkspaceV2.splitMinWidth,
+                        defaultLeadingWidth: FeatureConstants.WorkspaceV2.splitDefaultWidth,
+                        maxLeadingWidth: FeatureConstants.WorkspaceV2.splitMaxWidth
+                    ) {
+                        List {
+                            mainContentSection
+                        }
+                        .listStyle(.plain)
+                        .scrollContentBackground(.hidden)
+                        .scrollIndicators(.hidden)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    } trailing: {
+                        macDocumentReaderPane
+                    }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// 宽画布暂无已合成文档时的全宽居中引导舞台（避免左空框 + 右空画布的双空态割裂感）
+    /// 宽画布暂无已合成文档时的桌面工作室启动台（3×2 卡片网格 + 精简文档区空态，消除顶栏拉伸与重复胶囊）
     private var macEmptyDocumentsStage: some View {
         ScrollView {
-            VStack(spacing: DesignTokens.Spacing.wide) {
-                ZStack {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.appAccent.opacity(DesignTokens.Opacity.glass),
-                                    Color.theme.purple.opacity(DesignTokens.Opacity.subtle)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: DesignTokens.IconSize.xxlarge, height: DesignTokens.IconSize.xxlarge)
-                    Image(systemName: DesignTokens.Icons.sparkles)
-                        .font(.title.weight(.semibold))
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [.appAccent, Color.theme.purple],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.wide) {
+                HStack(alignment: .center, spacing: DesignTokens.Spacing.medium) {
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
+                        Text(L10n.AI.Synthesis.title)
+                            .font(.title2.bold())
+                            .foregroundStyle(.appText)
+                        HStack(spacing: DesignTokens.Spacing.tiny) {
+                            Image(systemName: DesignTokens.Icons.docText)
+                                .font(.caption2)
+                                .foregroundStyle(Color.appAccent)
+                            Text("\(store.pages.count) \(L10n.Vault.pageCountSuffix)")
+                                .font(.caption.weight(.medium).monospacedDigit())
+                                .foregroundStyle(.appSecondary)
+                        }
+                    }
+
+                    Spacer()
+
+                    promptWorkshopButton
                 }
 
-                VStack(spacing: DesignTokens.Spacing.small) {
-                    Text(L10n.AI.Synthesis.noDocs)
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(.appText)
-                    Text("\(store.pages.count) \(L10n.Vault.pageCountSuffix)")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.appSecondary)
-                }
+                SynthesisTimelineView(taskCenter: taskCenter)
 
-                HStack(spacing: DesignTokens.Spacing.small) {
+                AppAdaptiveGrid(
+                    desktopColumns: SynthesisGridConstants.desktopColumns,
+                    spacing: DesignTokens.Spacing.standardPadding
+                ) {
                     ForEach(SynthesisStore.SynthesisType.allCases) { type in
-                        Label(type.title, systemImage: type.icon)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(type.formatColor)
-                            .padding(.horizontal, DesignTokens.Spacing.medium)
-                            .padding(.vertical, DesignTokens.Spacing.tiny)
-                            .background(type.formatColor.opacity(DesignTokens.Opacity.subtle))
-                            .clipShape(Capsule())
+                        SynthesisActionButton(
+                            type: type,
+                            store: store,
+                            style: .studioCard,
+                            showNoPagesAlert: $showNoPagesAlert,
+                            showLimitAlert: $showLimitAlert,
+                            showLLMAlert: $showLLMAlert,
+                            selectedFilterType: $selectedFilterType,
+                            selectedDoc: $selectedDoc,
+                            showOutput: $showOutput
+                        )
                     }
                 }
+
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+                    AppSectionHeader(
+                        title: L10n.AI.Synthesis.documentList,
+                        icon: DesignTokens.Icons.docText
+                    )
+
+                    HStack(spacing: DesignTokens.Spacing.medium) {
+                        Image(systemName: DesignTokens.Icons.sparkles)
+                            .font(.title3.weight(.medium))
+                            .foregroundStyle(Color.appAccent.opacity(DesignTokens.Opacity.prominent))
+                            .frame(width: DesignTokens.IconSize.xlarge, height: DesignTokens.IconSize.xlarge)
+                            .background(Color.appAccent.opacity(DesignTokens.Opacity.subtle))
+                            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.medium))
+
+                        VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
+                            Text(L10n.AI.Synthesis.noDocs)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.appText)
+                            Text(L10n.AI.Task.guideSynthesisDesc)
+                                .font(.caption)
+                                .foregroundStyle(.appSecondary)
+                        }
+
+                        Spacer()
+                    }
+                    .padding(DesignTokens.Spacing.standardPadding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.appCard.opacity(DesignTokens.Opacity.dim))
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Metrics.dashboardRadius))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DesignTokens.Metrics.dashboardRadius)
+                            .strokeBorder(Color.appBorder.opacity(DesignTokens.Opacity.dim), lineWidth: DesignTokens.SystemStroke.hairline)
+                    )
+                }
             }
-            .padding(DesignTokens.Spacing.giant)
-            .frame(maxWidth: DesignTokens.Metrics.macReadableContentWidth)
-            .appContainer(
-                background: Color.appCard.opacity(DesignTokens.Opacity.dim),
-                cornerRadius: DesignTokens.Metrics.dashboardRadius,
-                padding: false
-            )
+            .frame(maxWidth: DesignTokens.Metrics.macWideContentWidth, alignment: .leading)
             .padding(.horizontal, DesignTokens.Spacing.wide)
-            .padding(.vertical, DesignTokens.Spacing.giant)
+            .padding(.vertical, DesignTokens.Spacing.wide)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
+        .appAdaptiveSheet(isPresented: $showPromptWorkshop, preset: .standard) {
+            AppSheetContainer(title: L10n.AI.Prompt.Factory.title, mode: .inspector()) {
+                PromptWorkshopView()
+            }
+        }
     }
 
     @ViewBuilder
