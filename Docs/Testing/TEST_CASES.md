@@ -222,6 +222,8 @@
   - `UT-DUO-02`：`PrefersTabNavigationKey.read(from:)` 在 `userInterfaceIdiom == .phone` 且 `horizontalSizeClass == .regular` 时返回 `true`，在 `.compact` 时返回 `false`。
   - `UT-DUO-03`：动态布局策略（`ContentView` 侧边栏/分栏切换逻辑）在 `.compact` 与 `.regular` 间切换时不丢失 `Router` 当前路由与选定知识库。
   - `UT-DUO-04`：`AdaptiveSplitPane` 在 iPhone 展开态（`.regular`）下使用触控友好固定比例分栏，不渲染 macOS 桌面拖拽热区。
+  - `UT-DUO-05`：`SplitPaneWidthStore.resolvedLeadingWidth` 在窄容器（如 `520pt` 三栏并存）下按 `0.44` 上限收敛左栏，防止右栏卡片挤压重叠。
+  - `UT-DUO-06`：`Tools/Tests/test_foldable_layout.py` 覆盖 `audit-foldable-layout.py` 全部 7 条 CI 门禁规则（安全区背景、子页导航底色、`.drawingGroup()` 禁用、`TextEditor` 透明底、嵌入式详情页防双层背景、Trait 解耦与分栏比例）。
 - **iOS / iPhone Duo 模拟器验收测试**：
   - `UI-DUO-01`：`iPhone Duo` 模拟器折叠态（`.compact`）下呈现单栏导航与抽屉侧边栏，无内容截断。
   - `UI-DUO-02`：展开/旋转至 `.regular` 宽屏态后自动切换 `AdaptiveSplitPane` 双栏工作台（笔记列表+预览 / AI 对话+引用 / 图谱+详情），且当前打开页面保持连续不重置。

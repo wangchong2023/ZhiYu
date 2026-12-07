@@ -143,8 +143,8 @@ struct KnowledgePageListContent: View {
                         VStack(spacing: DesignTokens.Spacing.loosePadding) {
                             listView
                         }
-                        // 仅 iPad 悬浮 TabBar 需要 48pt 避让；macOS 已使用原生工具栏，偏移会造成顶部大片空白。
-                        .padding(.top, idiom != .mac && appEnv.screenClass != .compact ? FeatureConstants.TaskCenterLayout.iPadTabBarTopOffset : 0)
+                        // 仅 iPad 悬浮 TabBar 需要 48pt 避让；macOS 与 iPhone Duo 展开态已有系统安全区，偏移会造成顶部留白。
+                        .padding(.top, idiom == .iPad && appEnv.screenClass != .compact ? FeatureConstants.TaskCenterLayout.iPadTabBarTopOffset : 0)
                     }
                     .scrollIndicators(.hidden)
 

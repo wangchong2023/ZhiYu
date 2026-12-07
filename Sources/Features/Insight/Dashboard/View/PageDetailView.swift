@@ -344,8 +344,8 @@ struct PageDetailView: View {
                 .padding(.top, router.navigationHistory.isEmpty ? DesignSystem.Layout.tightPadding : 0)
                 .background(.ultraThinMaterial)
         }
-        // 36pt 是 iPad 悬浮 TabBar 的避让量；macOS 原生工具栏下会增加无谓留白。
-        .padding(.top, idiom != .mac && appEnv.screenClass != .compact ? FeatureConstants.TaskCenterLayout.iPadDetailTopOffset : 0)
+        // 36pt 仅 iPad 悬浮 TabBar 需要避让；macOS 与 iPhone Duo 展开态会增加无谓留白。
+        .padding(.top, idiom == .iPad && appEnv.screenClass != .compact ? FeatureConstants.TaskCenterLayout.iPadDetailTopOffset : 0)
         .frame(maxWidth: idiom == .mac ? .infinity : DesignSystem.Layout.maxReadWidth, alignment: .leading)
         .overlay(
             Divider().background(Color.appBorder),
