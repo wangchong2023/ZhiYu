@@ -297,6 +297,7 @@ extension ModelLabView {
                 .foregroundStyle(.appText)
 
             TextEditor(text: $systemPromptText)
+                .scrollContentBackground(.hidden)
                 .frame(minHeight: DesignSystem.Gallery.modalMaxWidth)
                 .cardStyle(horizontalPadding: DesignTokens.Spacing.standardPadding, verticalPadding: DesignTokens.Spacing.standardPadding, backgroundOpacity: DesignTokens.Opacity.subtle, cornerRadius: DesignTokens.SystemRadius.small)
                 .overlay(

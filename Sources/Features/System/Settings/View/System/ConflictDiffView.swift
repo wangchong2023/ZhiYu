@@ -272,6 +272,7 @@ struct ConflictDiffView: View {
                 get: { mergedContents[item.id] ?? "" },
                 set: { mergedContents[item.id] = $0 }
             ))
+            .scrollContentBackground(.hidden)
             .font(.system(.body, design: .monospaced))
             .frame(minHeight: DesignSystem.Gallery.modalMaxWidth)
             .padding(DesignTokens.Spacing.tiny)

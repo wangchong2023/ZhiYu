@@ -191,7 +191,7 @@ struct PageDetailView: View {
         }
         .frame(maxWidth: idiom == .mac ? .infinity : DesignSystem.Layout.maxReadWidth, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PageBackgroundView(accentColor: Color.fromModelColorName(coordinator.page.pageType.colorName)).ignoresSafeArea())
+        .background { detailBackground(for: coordinator.page.pageType) }
         .safeAreaInset(edge: .top) {
             VStack(spacing: .zero) {
                 if isEmbeddedInSplitPane {
@@ -217,28 +217,13 @@ struct PageDetailView: View {
             )
         }
 
-        applyLifecycle(
-            applySheetsAndModifiers(content, coordinator: coordinator),
+        applyMacInspector(
+            applyLifecycle(
+                applySheetsAndModifiers(content, coordinator: coordinator),
+                coordinator: coordinator
+            ),
             coordinator: coordinator
         )
-        .inspector(isPresented: Binding(
-            get: { idiom == .mac && showMacInspector },
-            set: { showMacInspector = $0 }
-        )) {
-            ScrollView {
-                PageDetailMetadataSection(
-                    page: coordinator.page,
-                    backlinks: coordinator.backlinks,
-                    recommendations: recommendations
-                )
-                .padding(DesignTokens.Spacing.standardPadding)
-            }
-            .inspectorColumnWidth(
-                min: DesignTokens.Metrics.macSidebarWidth,
-                ideal: DesignTokens.Metrics.snapshotSidebarWidth,
-                max: DesignTokens.Spacing.Sidebar.popoverDefaultWidth
-            )
-        }
         .onReceive(NotificationCenter.default.publisher(for: .toggleInspector)) { _ in
             if idiom == .mac {
                 withAnimation(.appStandard) { showMacInspector.toggle() }
@@ -261,6 +246,40 @@ struct PageDetailView: View {
         .padding(.horizontal, DesignTokens.Spacing.standardPadding)
         .padding(.vertical, DesignTokens.Spacing.small)
         .background(Color.appBackground.opacity(DesignTokens.Opacity.prominent))
+    }
+
+    @ViewBuilder
+    private func applyMacInspector<V: View>(_ view: V, coordinator: PageDetailCoordinator) -> some View {
+        if idiom == .mac {
+            view.inspector(isPresented: Binding(
+                get: { showMacInspector },
+                set: { showMacInspector = $0 }
+            )) {
+                ScrollView {
+                    PageDetailMetadataSection(
+                        page: coordinator.page,
+                        backlinks: coordinator.backlinks,
+                        recommendations: recommendations
+                    )
+                    .padding(DesignTokens.Spacing.standardPadding)
+                }
+                .inspectorColumnWidth(
+                    min: DesignTokens.Metrics.macSidebarWidth,
+                    ideal: DesignTokens.Metrics.snapshotSidebarWidth,
+                    max: DesignTokens.Spacing.Sidebar.popoverDefaultWidth
+                )
+            }
+        } else {
+            view
+        }
+    }
+
+    @ViewBuilder
+    private func detailBackground(for pageType: PageType) -> some View {
+        if !isEmbeddedInSplitPane {
+            PageBackgroundView(accentColor: Color.fromModelColorName(pageType.colorName))
+                .ignoresSafeArea()
+        }
     }
 
     private func detailScrollView(coordinator: PageDetailCoordinator) -> some View {

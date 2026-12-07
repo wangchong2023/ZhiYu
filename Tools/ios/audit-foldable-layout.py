@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+#
+#  audit-foldable-layout.py
+#  ZhiYu
+#
+#  Created by Antigravity on 2026/12/07.
+#  Copyright © 2026 WangChong. All rights reserved.
+#
+#  系统层级：[Tools/ios] 守卫网关
+#  核心职责：iPhone Duo 折叠屏与多栏自适应布局 CI 静态门禁，拦截页面背景漏配安全区、
+#           子页面导航栏未隐藏背景、PlatformTraits 静态锁死 iPhone 以及分栏缺少比例保护等回归。
+#
+
+import os
+import re
+import sys
+
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+SOURCES_DIR = os.path.join(PROJECT_ROOT, "Sources")
+
+PLATFORM_TRAITS_PATH = os.path.join(
+    SOURCES_DIR, "Shared", "Platforms", "Adaptor", "PlatformTraits.swift"
+)
+ADAPTIVE_SPLIT_PANE_PATH = os.path.join(
+    SOURCES_DIR, "Shared", "UIComponents", "Layout", "AdaptiveSplitPane.swift"
+)
+TOOLBAR_MODIFIER_PATH = os.path.join(
+    SOURCES_DIR, "Shared", "UIComponents", "Modifiers", "AppToolbarModifier.swift"
+)
+PAGE_BACKGROUND_PATH = os.path.join(
+    SOURCES_DIR, "Shared", "UIComponents", "Backgrounds", "PageBackground.swift"
+)
+PAGE_DETAIL_VIEW_PATH = os.path.join(
+    SOURCES_DIR, "Features", "Insight", "Dashboard", "View", "PageDetailView.swift"
+)
+
+BACKGROUND_CALL_PATTERN = re.compile(
+    r"\.background\s*\(\s*(?:PageBackgroundView\(|themeManager\.pageBackground\(\)|ThemeManager\(\)\.pageBackground\(\))"
+)
+TEXT_EDITOR_PATTERN = re.compile(r"\bTextEditor\s*\(")
+SKIP_FILES = {"ThemeManager.swift"}
+TOOLBAR_MODIFIER_SCAN_WINDOW = 1200
+TEXT_EDITOR_LOOKAHEAD_LINES = 10
+
+
+def read_text(path):
+    """读取 UTF-8 文件内容。"""
+    with open(path, "r", encoding="utf-8") as handle:
+        return handle.read()
+
+
+def check_safe_area_backgrounds(sources_dir):
+    """检查子页面 .background(PageBackgroundView/pageBackground) 是否忽略安全区，防止 iPhone Duo 漏出黑边。"""
+    violations = []
+    for root, _, files in os.walk(sources_dir):
+        for filename in sorted(files):
+            if not filename.endswith(".swift") or filename in SKIP_FILES:
+                continue
+            full_path = os.path.join(root, filename)
+            rel_path = os.path.relpath(full_path, PROJECT_ROOT)
+            lines = read_text(full_path).splitlines()
+            for idx, line in enumerate(lines, start=1):
+                stripped = line.strip()
+                if stripped.startswith("//") or "#Preview" in stripped:
+                    continue
+                if BACKGROUND_CALL_PATTERN.search(stripped) and ".ignoresSafeArea" not in stripped:
+                    violations.append(
+                        f"{rel_path}:{idx}: [SAFE_AREA_BACKGROUND] "
+                        "`.background(PageBackgroundView/pageBackground())` 必须追加 `.ignoresSafeArea()`，避免折叠屏侧边/顶部安全区漏出黑边"
+                    )
+    return violations
+
+
+def check_subpage_toolbar_background(toolbar_path):
+    """检查 AppSubPageToolbarModifier 是否隐藏默认导航栏底色。"""
+    if not os.path.exists(toolbar_path):
+        return [f"{toolbar_path}: [SUBPAGE_TOOLBAR_BG] 文件不存在"]
+    content = read_text(toolbar_path)
+    marker = "struct AppSubPageToolbarModifier"
+    pos = content.find(marker)
+    if pos == -1:
+        return [f"{toolbar_path}: [SUBPAGE_TOOLBAR_BG] 未找到 AppSubPageToolbarModifier"]
+    section = content[pos:pos + TOOLBAR_MODIFIER_SCAN_WINDOW]
+    if ".appToolbarBackgroundHidden()" not in section:
+        return [
+            "Sources/Shared/UIComponents/Modifiers/AppToolbarModifier.swift: "
+            "[SUBPAGE_TOOLBAR_BG] AppSubPageToolbarModifier 缺少 `.appToolbarBackgroundHidden()`"
+        ]
+    return []
+
+
+def check_platform_traits_foldable_support(traits_path):
+    """检查 PlatformTraits 是否允许 iPhone 在 .regular 展开态启用宽画布。"""
+    if not os.path.exists(traits_path):
+        return [f"{traits_path}: [WIDE_CANVAS_PHONE_SUPPORT] 文件不存在"]
+    content = read_text(traits_path)
+    violations = []
+    if ".phone" not in content or "PrefersTabNavigationKey" not in content:
+        violations.append(
+            "Sources/Shared/Platforms/Adaptor/PlatformTraits.swift: "
+            "[WIDE_CANVAS_PHONE_SUPPORT] PrefersTabNavigationKey 必须兼容 `.phone` 展开态"
+        )
+    if "case .iPad, .iPhone:" not in content:
+        violations.append(
+            "Sources/Shared/Platforms/Adaptor/PlatformTraits.swift: "
+            "[WIDE_CANVAS_PHONE_SUPPORT] isWideCanvasLayout 必须支持 `.iPhone` 按 `!isCompactWidth` 启用宽画布"
+        )
+    return violations
+
+
+def check_split_pane_ratio_protection(split_pane_path):
+    """检查 AdaptiveSplitPane 是否按容器宽度比例收敛左栏，防止三栏并存时右栏被挤压。"""
+    if not os.path.exists(split_pane_path):
+        return [f"{split_pane_path}: [SPLIT_PANE_RATIO_CAP] 文件不存在"]
+    content = read_text(split_pane_path)
+    violations = []
+    if "GeometryReader" not in content or "resolvedLeadingWidth" not in content:
+        violations.append(
+            "Sources/Shared/UIComponents/Layout/AdaptiveSplitPane.swift: "
+            "[SPLIT_PANE_RATIO_CAP] 必须使用 GeometryReader 与 resolvedLeadingWidth 按容器比例收敛左栏宽度"
+        )
+    return violations
+
+
+def check_page_background_no_drawing_group(page_bg_path):
+    """检查 PageBackgroundView 不得对 MeshGradient 叠加 .drawingGroup()，避免动态尺寸下出现离屏渲染黑块。"""
+    if not os.path.exists(page_bg_path):
+        return [f"{page_bg_path}: [BACKGROUND_DRAWING_GROUP] 文件不存在"]
+    violations = []
+    for idx, line in enumerate(read_text(page_bg_path).splitlines(), start=1):
+        stripped = line.strip()
+        if stripped.startswith("//"):
+            continue
+        if ".drawingGroup(" in stripped:
+            violations.append(
+                f"Sources/Shared/UIComponents/Backgrounds/PageBackground.swift:{idx}: "
+                "[BACKGROUND_DRAWING_GROUP] 禁止对 MeshGradient/PageBackgroundView 叠加 `.drawingGroup()`，防止折叠屏渲染黑块"
+            )
+    return violations
+
+
+def check_text_editor_scroll_background(sources_dir):
+    """检查 TextEditor 是否隐藏默认不透明滚动背景，避免深色主题/折叠屏出现黑底块。"""
+    violations = []
+    for root, _, files in os.walk(sources_dir):
+        for filename in sorted(files):
+            if not filename.endswith(".swift"):
+                continue
+            full_path = os.path.join(root, filename)
+            rel_path = os.path.relpath(full_path, PROJECT_ROOT)
+            lines = read_text(full_path).splitlines()
+            for idx, line in enumerate(lines, start=1):
+                stripped = line.strip()
+                if stripped.startswith("//"):
+                    continue
+                if TEXT_EDITOR_PATTERN.search(stripped):
+                    window = "\n".join(lines[idx - 1:idx - 1 + TEXT_EDITOR_LOOKAHEAD_LINES])
+                    if ".scrollContentBackground(.hidden)" not in window:
+                        violations.append(
+                            f"{rel_path}:{idx}: [TEXT_EDITOR_OPAQUE_BG] "
+                            "`TextEditor(...)` 必须配置 `.scrollContentBackground(.hidden)`，防止出现黑色底框"
+                        )
+    return violations
+
+
+def check_embedded_detail_background(page_detail_path):
+    """检查 PageDetailView 嵌入分栏时不得重复绘制 PageBackgroundView，防止与外层背景产生接缝黑框。"""
+    if not os.path.exists(page_detail_path):
+        return [f"{page_detail_path}: [EMBEDDED_DETAIL_BG] 文件不存在"]
+    content = read_text(page_detail_path)
+    if "!isEmbeddedInSplitPane" not in content:
+        return [
+            "Sources/Features/Insight/Dashboard/View/PageDetailView.swift: "
+            "[EMBEDDED_DETAIL_BG] 嵌入分栏模式下必须跳过 PageBackgroundView，避免双层背景接缝黑块"
+        ]
+    return []
+
+
+def run_audit(
+    sources_dir=SOURCES_DIR,
+    traits_path=PLATFORM_TRAITS_PATH,
+    split_pane_path=ADAPTIVE_SPLIT_PANE_PATH,
+    toolbar_path=TOOLBAR_MODIFIER_PATH,
+    page_bg_path=PAGE_BACKGROUND_PATH,
+    page_detail_path=PAGE_DETAIL_VIEW_PATH,
+):
+    """执行全量折叠屏 / iPhone Duo 布局合规检查。"""
+    violations = []
+    violations.extend(check_safe_area_backgrounds(sources_dir))
+    violations.extend(check_subpage_toolbar_background(toolbar_path))
+    violations.extend(check_platform_traits_foldable_support(traits_path))
+    violations.extend(check_split_pane_ratio_protection(split_pane_path))
+    violations.extend(check_page_background_no_drawing_group(page_bg_path))
+    violations.extend(check_text_editor_scroll_background(sources_dir))
+    violations.extend(check_embedded_detail_background(page_detail_path))
+    return violations
+
+
+def main():
+    """命令行入口。"""
+    violations = run_audit()
+    if violations:
+        print("❌ [Foldable Layout Audit] 发现 iPhone Duo / 折叠屏布局合规违规：")
+        for item in violations:
+            print(f"   - {item}")
+        return 1
+    print("✅ [Foldable Layout Audit] 审计通过：折叠屏背景安全区、Trait 解耦与分栏比例保护均符合规范。")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

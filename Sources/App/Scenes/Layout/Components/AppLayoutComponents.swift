@@ -245,6 +245,7 @@ extension ContentView {
             }
             .accessibilityIdentifier("Graph")
         }
+        .appTabViewSidebarAdaptable()
         .applyTabViewCommonModifiers(tintColor: tintColor, deepLinkService: deepLinkService, showCommandPalette: $router.showCommandPalette, consumeDeepLink: consumeDeepLink)
     }
     
@@ -291,6 +292,7 @@ extension ContentView {
                 }
                 .tag(AppTab.graph)
         }
+        .appTabViewSidebarAdaptable()
         .applyTabViewCommonModifiers(tintColor: tintColor, deepLinkService: deepLinkService, showCommandPalette: $router.showCommandPalette, consumeDeepLink: consumeDeepLink)
     }
     

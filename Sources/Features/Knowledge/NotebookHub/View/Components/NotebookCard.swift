@@ -91,9 +91,9 @@ struct NotebookCard: View {
         }
         // 绑定 Task 2 微动效交互的核心成果，使用户物理压下卡片时得到即时的 Spring 回弹与下沉反馈
         .buttonStyle(AppCardButtonStyle())
-        // Mac 卡片右上角直接暴露编辑与删除快捷入口（放在 Button 外层避免吞掉点击）
+        // 宽画布（Mac / iPad 横屏 / iPhone Duo 展开态）卡片右上角直接暴露编辑与删除快捷入口（放在 Button 外层避免吞掉点击）
         .overlay(alignment: .topTrailing) {
-            if idiom == .mac {
+            if isWideCanvas {
                 macQuickActions
                     .padding(DesignTokens.Spacing.medium)
             }

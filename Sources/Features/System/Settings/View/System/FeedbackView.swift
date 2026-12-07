@@ -114,6 +114,7 @@ struct FeedbackView: View {
                 
                 Section(L10n.Settings.Feedback.content) {
                     TextEditor(text: $contentText)
+                        .scrollContentBackground(.hidden)
                         .frame(minHeight: DesignSystem.FeedbackMetrics.textEditorHeight)
                         .overlay(alignment: .topLeading) {
                             if contentText.isEmpty {

@@ -146,7 +146,7 @@ public struct PageBackgroundView: View {
                 }
                 .ignoresSafeArea()
                 .background(Color.appBackground)
-                .drawingGroup()
+                // 注意：MeshGradient 本身已由 Metal 直接渲染；外层叠加 .drawingGroup() 在折叠屏/iOS 27 动态尺寸切换下会导致离屏纹理黑块
             }
         }
         .allowsHitTesting(false)

@@ -74,6 +74,7 @@ Tools/
 |------|------|
 | `scripts-check-dev-root-hygiene.py` | 拦截临时文件及根目录非标结构，维护工作区整洁 |
 | `ios-check-design-layout.py` | 检测冲突约束、负 Spacing 及跨平台布局不兼容项 |
+| `audit-foldable-layout.py` | 拦截折叠屏（iPhone Duo）页面背景漏配安全区、Trait 锁死与分栏比例缺失 |
 | `ios-audit-code-swift-quality.py` | 扫描 Swift 强类型、隐式隐患等代码质量缺陷 |
 | `ios-check-code-unsafe-string-index.py` | 扫描 Swift 源码中不安全的 String.Index 偏移调用 |
 

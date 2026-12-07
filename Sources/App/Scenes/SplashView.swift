@@ -63,21 +63,24 @@ struct SplashView: View {
                         .padding(.horizontal, DesignTokens.Metrics.largeIconBoxSize)
                         .opacity(quoteOpacity)
                     
-                    // 署名 (仅保留装饰线)
-                    HStack(spacing: 0) {
-                        Text(" ")
-                            .foregroundStyle(.white.opacity(DesignTokens.Colors.Opacity.secondaryOpacity))
-                        Text(L10n.Common.Splash.author)
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [Color.appAccent.opacity(DesignTokens.Colors.Opacity.secondaryOpacity), Color.appAccent],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
+                    // 署名（当署名与产品名相同时不再重复渲染，避免标语下方出现淡淡的重复产品名称）
+                    if L10n.Common.Splash.author != L10n.Common.Splash.appName,
+                       !L10n.Common.Splash.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        HStack(spacing: 0) {
+                            Text(" ")
+                                .foregroundStyle(.white.opacity(DesignTokens.Colors.Opacity.secondaryOpacity))
+                            Text(L10n.Common.Splash.author)
+                                .foregroundStyle(
+                                    LinearGradient(
+                                        colors: [Color.appAccent.opacity(DesignTokens.Colors.Opacity.secondaryOpacity), Color.appAccent],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
                                 )
-                            )
+                        }
+                        .font(.system(size: DesignTokens.Typography.captionFontSize, weight: .medium, design: .serif))
+                        .opacity(authorOpacity)
                     }
-                    .font(.system(size: DesignTokens.Typography.captionFontSize, weight: .medium, design: .serif))
-                    .opacity(authorOpacity)
                 }
                 
                 Spacer()

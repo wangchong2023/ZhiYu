@@ -80,7 +80,7 @@ struct Graph3DView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .background(PageBackgroundView(accentColor: .appAccent))
+        .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
         .ignoresSafeArea(edges: (isFullScreen && idiom != .mac) ? .all : [])
         .adaptiveFullScreenImmersive(isFullScreen)
         .preferredColorScheme(isFullScreen ? .dark : nil)

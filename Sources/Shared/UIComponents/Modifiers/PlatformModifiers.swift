@@ -75,6 +75,16 @@ public extension View {
         self.navigationBarTitleDisplayMode(.large)
     }
 
+    /// 为 iOS 18+ / iPadOS / iPhone Duo 展开态启用 `.sidebarAdaptable` TabView 样式，避免横屏下挤压到右侧竖条
+    @ViewBuilder
+    func appTabViewSidebarAdaptable() -> some View {
+        if #available(iOS 18.0, macCatalyst 18.0, *) {
+            self.tabViewStyle(.sidebarAdaptable)
+        } else {
+            self
+        }
+    }
+
     /// 仅在 iOS 隐藏 Navigation Bar Back Button
     func hideBackButtonIfIOS(_ hidden: Bool = true) -> some View {
         self.navigationBarBackButtonHidden(hidden)
@@ -137,6 +147,7 @@ public extension View {
         isSource: Bool = true
     ) -> some View { self }
     func keyboardDismissOnTapIfAvailable() -> some View { self }
+    func appTabViewSidebarAdaptable() -> some View { self }
 }
 #endif
 

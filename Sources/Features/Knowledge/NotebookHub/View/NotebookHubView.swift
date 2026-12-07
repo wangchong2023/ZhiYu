@@ -78,16 +78,17 @@ public struct NotebookHubView: View {
         .appToolbarBackgroundVisible()
         .appToolbarBackgroundMaterial(.ultraThinMaterial)
         .toolbar {
-            // 业务操作与头像按钮分置独立 ToolbarItem + 固定间距分隔，避免 macOS 26+ Liquid Glass 将视图切换按钮与头像融合成连体药丸。
-            appToolbarTrailingGroup {
-                sparklesButton
-                if idiom != .watch {
+            // iOS / iPhone Duo 顶栏仅保留单个 UserProfileMenu，避免多按钮在折叠屏右上角状态栏旁拆成多处；
+            // macOS 桌面端继续保留完整工具栏入口。
+            if idiom == .mac {
+                appToolbarTrailingGroup {
+                    sparklesButton
                     sortMenu
+                    displayModeButton
                 }
-                displayModeButton
-            }
-            if #available(iOS 26.0, macOS 26.0, watchOS 26.0, *) {
-                ToolbarSpacer(.fixed)
+                if #available(iOS 26.0, macOS 26.0, watchOS 26.0, *) {
+                    ToolbarSpacer(.fixed)
+                }
             }
             appToolbarTrailing {
                 UserProfileMenu()
@@ -133,32 +134,48 @@ public struct NotebookHubView: View {
     // MARK: - 子视图组件
     
     private func searchBar(bindableViewModel: Bindable<NotebookHubViewModel>) -> some View {
-        HStack {
-            Image(systemName: DesignTokens.Icons.search)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.appAccent)
-            
-            TextField(L10n.Search.base, text: bindableViewModel.searchText)
-                .textFieldStyle(.plain)
-                .font(.subheadline)
-            
-            if !bindableViewModel.searchText.wrappedValue.isEmpty {
-                Button { bindableViewModel.searchText.wrappedValue = "" } label: {
-                    ClearSearchButton()
+        HStack(spacing: DesignTokens.Spacing.small) {
+            HStack {
+                Image(systemName: DesignTokens.Icons.search)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.appAccent)
+
+                TextField(L10n.Search.base, text: bindableViewModel.searchText)
+                    .textFieldStyle(.plain)
+                    .font(.subheadline)
+
+                if !bindableViewModel.searchText.wrappedValue.isEmpty {
+                    Button { bindableViewModel.searchText.wrappedValue = "" } label: {
+                        ClearSearchButton()
+                    }
                 }
             }
+            .commonContentPadding()
+            .borderedCardStyle(
+                horizontalPadding: DesignTokens.Spacing.standardPadding,
+                verticalPadding: DesignTokens.SystemSpacing.elementLarge,
+                backgroundOpacity: DesignTokens.SystemOpacity.glassStrong,
+                cornerRadius: DesignTokens.Spacing.cardRadius
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius, style: .continuous)
+                    .strokeBorder(.appAccent.opacity(DesignTokens.Opacity.glass), lineWidth: 1)
+            )
+
+            HStack(spacing: DesignTokens.Spacing.tiny) {
+                sparklesButton
+                if idiom != .watch {
+                    sortMenu
+                }
+                displayModeButton
+            }
+            .borderedCardStyle(
+                horizontalPadding: DesignTokens.Spacing.small,
+                verticalPadding: DesignTokens.Spacing.small,
+                backgroundOpacity: DesignTokens.SystemOpacity.glassStrong,
+                cornerRadius: DesignTokens.Spacing.cardRadius
+            )
         }
-        .commonContentPadding()
-        .borderedCardStyle(
-            horizontalPadding: DesignTokens.Spacing.standardPadding,
-            verticalPadding: DesignTokens.SystemSpacing.elementLarge,
-            backgroundOpacity: DesignTokens.SystemOpacity.glassStrong,
-            cornerRadius: DesignTokens.Spacing.cardRadius
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius, style: .continuous)
-                .strokeBorder(.appAccent.opacity(DesignTokens.Opacity.glass), lineWidth: 1)
-        )
         .padding(.horizontal, DesignSystem.Vault.homePadding)
         .padding(.top, DesignTokens.Spacing.medium)
     }

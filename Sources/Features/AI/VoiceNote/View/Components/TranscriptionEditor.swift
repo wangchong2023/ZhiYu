@@ -27,6 +27,7 @@ struct TranscriptionEditor: View {
         if idiom != .watch {
             TextEditor(text: text)
                 .font(.body)
+                .scrollContentBackground(.hidden)
                 .foregroundStyle(.appText)
                 .frame(minHeight: minHeight, maxHeight: maxHeight)
                 .padding(padding)

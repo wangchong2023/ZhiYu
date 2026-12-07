@@ -179,7 +179,7 @@ struct GraphInsightsPanel: View {
             }
             .padding()
         }
-        .background(themeManager.pageBackground())
+        .background(themeManager.pageBackground().ignoresSafeArea())
     }
     
     /// 提取 Header view 以缩短函数长度，完美打消 SwiftLint 警告

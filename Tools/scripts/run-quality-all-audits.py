@@ -35,6 +35,7 @@ GATEKEEPER_AUDIT_STEPS = [
     ("L0-L3 单向依赖架构审计", ["python3", "Tools/ios/audit-arch-dependency.py"]),
     ("Tools 脚本静态质量审计", ["python3", "Tools/scripts/audit-quality-scripts.py"]),
     ("跨平台 Layout 布局规范审计", ["python3", "Tools/ios/check-design-layout.py"]),
+    ("iPhone Duo 折叠屏布局合规审计", ["python3", "Tools/ios/audit-foldable-layout.py"]),
     ("DI 注入安全与崩溃风险审计", ["python3", "Tools/ios/check-code-di-crash-risk.py"]),
     ("代码重复率静态检测 (jscpd)", ["python3", "Tools/ios/assert-code-duplication.py", "--local"]),
     ("视图重复启发式提取审计", ["python3", "Tools/ios/audit-arch-view-duplication.py"]),

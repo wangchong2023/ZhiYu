@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+#
+#  test_foldable_layout.py
+#  ZhiYu
+#
+#  Created by Antigravity on 2026/12/07.
+#  Copyright © 2026 WangChong. All rights reserved.
+#
+#  系统层级：[Tools/Tests] 单元测试
+#  核心职责：验证 audit-foldable-layout.py 折叠屏布局合规门禁规则的单元测试。
+#
+
+import importlib.util
+import os
+import tempfile
+import unittest
+
+MODULE_PATH = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "ios", "audit-foldable-layout.py")
+)
+SPEC = importlib.util.spec_from_file_location("audit_foldable_layout", MODULE_PATH)
+AUDIT = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(AUDIT)
+
+
+class FoldableLayoutAuditTests(unittest.TestCase):
+    """验证 iPhone Duo 折叠屏布局门禁的 4 条核心规则。"""
+
+    def test_current_repository_passes(self):
+        self.assertEqual(AUDIT.run_audit(), [])
+
+    def test_detects_background_missing_ignores_safe_area(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_file = os.path.join(tmp, "BadView.swift")
+            with open(bad_file, "w", encoding="utf-8") as handle:
+                handle.write("ScrollView {}\n.background(PageBackgroundView(accentColor: .appAccent))\n")
+            violations = AUDIT.check_safe_area_backgrounds(tmp)
+            self.assertEqual(len(violations), 1)
+            self.assertIn("SAFE_AREA_BACKGROUND", violations[0])
+
+    def test_allows_background_with_ignores_safe_area(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good_file = os.path.join(tmp, "GoodView.swift")
+            with open(good_file, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "ScrollView {}\n.background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())\n"
+                )
+            self.assertEqual(AUDIT.check_safe_area_backgrounds(tmp), [])
+
+    def test_detects_missing_toolbar_hidden_and_split_ratio(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_toolbar = os.path.join(tmp, "Toolbar.swift")
+            with open(bad_toolbar, "w", encoding="utf-8") as handle:
+                handle.write("struct AppSubPageToolbarModifier { func body() {} }")
+            self.assertEqual(len(AUDIT.check_subpage_toolbar_background(bad_toolbar)), 1)
+
+            bad_split = os.path.join(tmp, "Split.swift")
+            with open(bad_split, "w", encoding="utf-8") as handle:
+                handle.write("struct AdaptiveSplitPane { var body: some View { EmptyView() } }")
+            self.assertEqual(len(AUDIT.check_split_pane_ratio_protection(bad_split)), 1)
+
+    def test_detects_drawing_group_on_page_background(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_bg = os.path.join(tmp, "PageBackground.swift")
+            with open(bad_bg, "w", encoding="utf-8") as handle:
+                handle.write("ZStack {}\n.ignoresSafeArea()\n.drawingGroup()\n")
+            violations = AUDIT.check_page_background_no_drawing_group(bad_bg)
+            self.assertEqual(len(violations), 1)
+            self.assertIn("BACKGROUND_DRAWING_GROUP", violations[0])
+
+    def test_detects_text_editor_missing_hidden_scroll_background(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_editor = os.path.join(tmp, "BadEditor.swift")
+            with open(bad_editor, "w", encoding="utf-8") as handle:
+                handle.write("TextEditor(text: $text)\n    .font(.body)\n")
+            violations = AUDIT.check_text_editor_scroll_background(tmp)
+            self.assertEqual(len(violations), 1)
+            self.assertIn("TEXT_EDITOR_OPAQUE_BG", violations[0])
+
+    def test_detects_embedded_detail_missing_split_guard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_detail = os.path.join(tmp, "PageDetailView.swift")
+            with open(bad_detail, "w", encoding="utf-8") as handle:
+                handle.write("struct PageDetailView { var body: some View { EmptyView() } }")
+            violations = AUDIT.check_embedded_detail_background(bad_detail)
+            self.assertEqual(len(violations), 1)
+            self.assertIn("EMBEDDED_DETAIL_BG", violations[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
