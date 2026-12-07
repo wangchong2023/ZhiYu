@@ -105,6 +105,7 @@ struct AppSubPageToolbarModifier<Trailing: View>: ViewModifier {
         content
             .navigationTitle(idiom == .mac ? title : "")
             .appNavigationBarTitleDisplayMode(.inline)
+            .appToolbarBackgroundHidden()
             .toolbar {
                 if idiom == .watch {
                     ToolbarItem(placement: .platformTopBarLeading) {

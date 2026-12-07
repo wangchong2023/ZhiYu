@@ -191,7 +191,7 @@ struct PageDetailView: View {
         }
         .frame(maxWidth: idiom == .mac ? .infinity : DesignSystem.Layout.maxReadWidth, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PageBackgroundView(accentColor: Color.fromModelColorName(coordinator.page.pageType.colorName)))
+        .background(PageBackgroundView(accentColor: Color.fromModelColorName(coordinator.page.pageType.colorName)).ignoresSafeArea())
         .safeAreaInset(edge: .top) {
             VStack(spacing: .zero) {
                 if isEmbeddedInSplitPane {

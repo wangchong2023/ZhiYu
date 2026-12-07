@@ -220,7 +220,7 @@ struct WeeklyReportView: View {
             }
             .padding(DesignTokens.Spacing.loosePadding)
         }
-        .background(PageBackgroundView(accentColor: Color.theme.purple))
+        .background(PageBackgroundView(accentColor: Color.theme.purple).ignoresSafeArea())
         .appSubPageToolbar(title: L10n.Common.Sidebar.weeklyInsight)
     }
 }

@@ -98,7 +98,7 @@ struct CollaborationViewContent: View {
                 .frame(maxWidth: .infinity, alignment: .center)
             }
         }
-        .background(PageBackgroundView(accentColor: .appAccent))
+        .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
         .appSubPageToolbar(title: L10n.Collaboration.title)
         .appAdaptiveSheet(isPresented: $showHostingSheet, preset: .compact) {
             HostingSetupSheet(collabService: collabService, roomName: $roomName)
@@ -163,6 +163,28 @@ struct CollaborationViewContent: View {
     }
 
     private var wideHeroIdentityCard: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: DesignTokens.Spacing.wide) {
+                wideHeroIdentityHeader
+                Spacer(minLength: DesignTokens.Spacing.medium)
+                wideHeroActionButtons
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+                wideHeroIdentityHeader
+                wideHeroActionButtons
+            }
+        }
+        .padding(DesignTokens.Spacing.standardPadding)
+        .appContainer(
+            background: Color.appCard.opacity(DesignTokens.Opacity.prominent),
+            cornerRadius: DesignTokens.Metrics.dashboardRadius,
+            padding: false
+        )
+    }
+
+    private var wideHeroIdentityHeader: some View {
         HStack(alignment: .center, spacing: DesignTokens.Spacing.wide) {
             Image(systemName: DesignTokens.Icons.personCircle)
                 .font(.system(size: CollaborationConstants.avatarIconSize))
@@ -179,6 +201,8 @@ struct CollaborationViewContent: View {
                     Text(L10n.Collaboration.title)
                         .font(.title2.weight(.bold))
                         .foregroundStyle(.appText)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     HStack(spacing: DesignTokens.Spacing.tiny) {
                         Circle()
                             .fill(collabService.isJoined ? Color.theme.green : Color.theme.gray)
@@ -189,6 +213,7 @@ struct CollaborationViewContent: View {
                         Text(collabService.statusMessage)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(collabService.isJoined ? Color.theme.green : .appSecondary)
+                            .lineLimit(1)
                     }
                     .padding(.horizontal, DesignTokens.Spacing.small)
                     .padding(.vertical, DesignTokens.Spacing.atomic)
@@ -218,24 +243,19 @@ struct CollaborationViewContent: View {
                 .background(Color.appBackground.opacity(DesignTokens.Opacity.medium))
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.smallRadius, style: .continuous))
             }
+        }
+    }
 
-            Spacer(minLength: DesignTokens.Spacing.medium)
-
-            if collabService.isJoined {
-                leaveButton
-            } else {
-                HStack(spacing: DesignTokens.Spacing.small) {
-                    joinButton
-                    hostButton
-                }
+    @ViewBuilder
+    private var wideHeroActionButtons: some View {
+        if collabService.isJoined {
+            leaveButton
+        } else {
+            HStack(spacing: DesignTokens.Spacing.small) {
+                joinButton
+                hostButton
             }
         }
-        .padding(DesignTokens.Spacing.standardPadding)
-        .appContainer(
-            background: Color.appCard.opacity(DesignTokens.Opacity.prominent),
-            cornerRadius: DesignTokens.Metrics.dashboardRadius,
-            padding: false
-        )
     }
 
     private var wideCapabilitiesCard: some View {

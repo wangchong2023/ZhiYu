@@ -92,7 +92,7 @@ struct TagCloudViewContent: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
-        .background(PageBackgroundView(accentColor: Color.theme.blue))
+        .background(PageBackgroundView(accentColor: Color.theme.blue).ignoresSafeArea())
         .appSubPageToolbar(title: L10n.Tag.title)
         .task {
             await coordinator.fetchData()
@@ -120,10 +120,9 @@ struct TagCloudViewContent: View {
         } ?? []
 
         if let activeTag {
-            let columns = Array(
-                repeating: GridItem(.flexible(), spacing: DesignTokens.Spacing.medium),
-                count: FeatureConstants.WorkspaceV2.tagPagesGridColumns
-            )
+            let columns = [
+                GridItem(.adaptive(minimum: FeatureConstants.WorkspaceV2.tagPageCardMinWidth), spacing: DesignTokens.Spacing.medium)
+            ]
             ScrollView {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.standardPadding) {
                     wideTagHeaderBar(tag: activeTag, count: matchedPages.count)

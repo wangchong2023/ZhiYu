@@ -310,7 +310,7 @@ struct SearchView: View {
             }
         }
         .appTabToolbar(title: L10n.Search.title)
-        .background(themeManager.pageBackground())
+        .background(themeManager.pageBackground().ignoresSafeArea())
         .appAdaptiveSheet(item: $previewPage, preset: .large) { page in
             PagePreviewSheet(page: page)
         }

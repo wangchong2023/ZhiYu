@@ -125,6 +125,17 @@ final class WorkspaceV2LayoutTests: XCTestCase {
         XCTAssertEqual(SplitPaneWidthStore.load(forKey: "missing.key", defaultWidth: 360, min: 260, max: 640, defaults: defaults), 360)
     }
 
+    func testSplitPaneWidthStoreResolvesTightContainerRatioWithoutStarvingTrailingPane() {
+        XCTAssertEqual(
+            SplitPaneWidthStore.resolvedLeadingWidth(preferred: 340, totalWidth: 1000, min: 240, max: 520),
+            340,
+            accuracy: 0.001
+        )
+        let tightWidth: CGFloat = 520
+        let resolved = SplitPaneWidthStore.resolvedLeadingWidth(preferred: 340, totalWidth: tightWidth, min: 240, max: 520)
+        XCTAssertEqual(resolved, tightWidth * SplitPaneWidthStore.maxLeadingWidthRatio, accuracy: 0.001)
+    }
+
     // MARK: - UT-MAC-09: Mermaid 围栏分段解析与未闭合容错
 
     func testMermaidSegmentParserExtractsFencedBlocksAndDegradesUnclosedFence() {

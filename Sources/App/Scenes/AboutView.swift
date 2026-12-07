@@ -92,6 +92,7 @@ struct AboutView: View {
         .background {
             if !usesEmbeddedBackground {
                 PageBackgroundView(accentColor: .appAccent)
+                    .ignoresSafeArea()
             }
         }
         .navigationTitle(L10n.Settings.Section.about)

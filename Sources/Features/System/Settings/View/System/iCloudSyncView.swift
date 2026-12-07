@@ -81,7 +81,7 @@ struct iCloudSyncView: View {
         }
         .adaptiveListStyle()
         .scrollContentBackground(.hidden)
-        .background(PageBackgroundView(accentColor: .appAccent))
+        .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
         .navigationTitle(L10n.ICloud.title)
         .alert(L10n.ICloud.syncError, isPresented: $coordinator.showError) {
             Button(L10n.Common.ok, role: .cancel) {}

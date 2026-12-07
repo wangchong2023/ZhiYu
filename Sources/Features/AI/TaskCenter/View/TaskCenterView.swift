@@ -125,7 +125,7 @@ struct TaskCenterView: View {
             }
             .appSubPageToolbar(title: L10n.AI.Task.centerTitle)
             .scrollContentBackground(.hidden)
-            .background(PageBackgroundView(accentColor: .appAccent))
+            .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
             .onAppear {
                 taskCenter.markAllAsRead()
             }

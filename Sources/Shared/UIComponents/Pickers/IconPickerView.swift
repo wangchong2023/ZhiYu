@@ -60,7 +60,7 @@ struct IconPickerView: View {
             }
         } else {
             pickerScrollContent
-                .background(PageBackgroundView(accentColor: .appAccent))
+                .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
                 .navigationTitle(L10n.Editor.iconPicker.selectIcon)
                 .appNavigationBarTitleDisplayMode(.inline)
                 .toolbar {

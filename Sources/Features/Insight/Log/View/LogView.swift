@@ -48,7 +48,7 @@ struct LogViewContent: View {
         .frame(maxWidth: isWideCanvas ? DesignTokens.Metrics.macReadableContentWidth : .infinity)
         .frame(maxWidth: .infinity, alignment: .center)
         .scrollContentBackground(.hidden)
-        .background(themeManager.pageBackground())
+        .background(themeManager.pageBackground().ignoresSafeArea())
         .navigationTitle(L10n.Settings.operationLog)
         .appNavigationBarTitleDisplayMode(.inline)
         .appToolbarBackgroundHidden()
@@ -76,7 +76,7 @@ struct LogViewContent: View {
             Text(L10n.Settings.clearAll.message)
         }
         .scrollContentBackground(.hidden)
-        .background(PageBackgroundView(accentColor: .appAccent))
+        .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
     }
 
     // MARK: - 子视图提取
