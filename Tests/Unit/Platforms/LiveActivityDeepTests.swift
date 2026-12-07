@@ -429,7 +429,69 @@ final class LiveActivityDeepTests: XCTestCase {
             estimatedSecondsRemaining: 2
         )
         await dummy.endActivity(id: id)
+        await dummy.endActivity(id: id, phase: .completed, finalMessage: "Done")
+        await dummy.endActivity(id: id, phase: .failed, finalMessage: "Cancelled")
         XCTAssertNotNil(dummy, "Dummy 服务应安全完成空操作")
+    }
+
+    func testAIProcessingAttributes_TaskIDAndPhaseLifecycleCodable() throws {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        let taskID = UUID().uuidString
+        let attr = AIProcessingAttributes(
+            taskName: "深度合成",
+            startTime: Date(),
+            taskID: taskID
+        )
+        XCTAssertEqual(attr.taskID, taskID)
+
+        let failedState = AIProcessingAttributes.ContentState(
+            progress: 0.6,
+            status: "已取消",
+            kind: .synthesis,
+            sourceCount: 4,
+            currentFileName: "Notes.md",
+            estimatedSecondsRemaining: 0,
+            phase: .failed,
+            errorMessage: "用户取消"
+        )
+        let encoded = try JSONEncoder().encode(failedState)
+        let decoded = try JSONDecoder().decode(AIProcessingAttributes.ContentState.self, from: encoded)
+        XCTAssertEqual(decoded.phase, .failed)
+        XCTAssertEqual(decoded.errorMessage, "用户取消")
+        XCTAssertEqual(decoded.kind, .synthesis)
+        XCTAssertEqual(decoded.sourceCount, 4)
+
+        let completedState = AIProcessingAttributes.ContentState(
+            progress: 1.0,
+            status: "已完成",
+            phase: .completed
+        )
+        XCTAssertEqual(completedState.phase, .completed)
+        XCTAssertNil(completedState.errorMessage)
+        #endif
+    }
+
+    func testActivityService_EndActivityWithPhase_CompletedAndFailed() async {
+        let service = ActivityService.shared
+        let missingID = UUID()
+        await service.endActivity(id: missingID, phase: .failed, finalMessage: "未启动即取消")
+
+        let taskID = UUID()
+        service.startActivity(
+            id: taskID,
+            name: "知识导入",
+            target: "1 篇文档",
+            kind: .ingestOCR,
+            sourceCount: 1,
+            currentFileName: "paper.pdf",
+            estimatedSecondsRemaining: 15
+        )
+        await service.endActivity(id: taskID, phase: .completed, finalMessage: "导入完成")
+
+        let failedID = UUID()
+        service.startActivity(id: failedID, name: "语音转写", target: "录音.m4a")
+        await service.endActivity(id: failedID, phase: .failed, finalMessage: "网络超时")
+        XCTAssertNotNil(service, "按生命周期阶段结束实时活动后单例应保持有效")
     }
 
 }

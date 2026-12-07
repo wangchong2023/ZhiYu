@@ -415,4 +415,105 @@ final class TaskCenterTests: XCTestCase {
         }
         XCTAssertLessThanOrEqual(center.tasks.count, limit, "批量失败终态必须触发 trimExcessTasks 防止任务列表无限堆积")
     }
+
+    // MARK: - 灵动岛取消通知与生命周期阶段同步
+
+    func testLiveActivityCancelNotificationCancelsMatchingTaskAndForwardsFailedPhase() async {
+        let spy = SpyLiveActivityService()
+        let observedCenter = TaskCenter(activityService: spy, resolveDefaultActivity: false)
+        let taskID = observedCenter.addTask(type: .ai, name: "灵动岛测试任务", target: "目标页")
+        observedCenter.updateTask(taskID, status: .running(progress: 0.4, stage: .extraction))
+
+        NotificationCenter.default.post(name: .liveActivityCancelRequested, object: taskID)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+
+        guard let updated = observedCenter.tasks.first(where: { $0.id == taskID }) else {
+            XCTFail("任务应保留在任务列表中"); return
+        }
+        if case let .failed(error) = updated.status {
+            XCTAssertEqual(error, L10n.Common.cancel)
+        } else {
+            XCTFail("收到灵动岛取消通知后任务应转为 failed 状态")
+        }
+        XCTAssertEqual(spy.endedActivities.last?.id, taskID)
+        XCTAssertEqual(spy.endedActivities.last?.phase, .failed)
+        XCTAssertEqual(spy.endedActivities.last?.finalMessage, L10n.Common.cancel)
+        observedCenter.reset()
+    }
+
+    func testLiveActivityCancelNotificationIgnoresInvalidOrUnknownPayload() async {
+        let spy = SpyLiveActivityService()
+        let observedCenter = TaskCenter(activityService: spy, resolveDefaultActivity: false)
+        let taskID = observedCenter.addTask(type: .ai, name: "运行任务", target: "目标")
+        observedCenter.updateTask(taskID, status: .running(progress: 0.3, stage: .extraction))
+
+        NotificationCenter.default.post(name: .liveActivityCancelRequested, object: "not-a-uuid")
+        NotificationCenter.default.post(name: .liveActivityCancelRequested, object: UUID())
+        try? await Task.sleep(nanoseconds: 100_000_000)
+
+        if case .running = observedCenter.tasks.first?.status {
+            XCTAssertTrue(spy.endedActivities.isEmpty, "无效或未知 taskID 的取消通知不得结束当前任务")
+        } else {
+            XCTFail("运行中的任务状态不应被无关取消通知改变")
+        }
+        observedCenter.reset()
+    }
+
+    func testCompleteAndFailTaskForwardCorrespondingActivityPhase() async {
+        let spy = SpyLiveActivityService()
+        let observedCenter = TaskCenter(activityService: spy, resolveDefaultActivity: false)
+
+        let completeID = observedCenter.addTask(type: .ai, name: "完成任务", target: "页A")
+        observedCenter.completeTask(id: completeID)
+        let failID = observedCenter.addTask(type: .ingest, name: "失败任务", target: "页B")
+        observedCenter.failTask(id: failID, error: "解析超时")
+
+        try? await Task.sleep(nanoseconds: 100_000_000)
+
+        let completedCall = spy.endedActivities.first(where: { $0.id == completeID })
+        XCTAssertEqual(completedCall?.phase, .completed)
+        XCTAssertFalse(completedCall?.finalMessage?.isEmpty ?? true)
+
+        let failedCall = spy.endedActivities.first(where: { $0.id == failID })
+        XCTAssertEqual(failedCall?.phase, .failed)
+        XCTAssertEqual(failedCall?.finalMessage, "解析超时")
+        observedCenter.reset()
+    }
+}
+
+@MainActor
+private final class SpyLiveActivityService: LiveActivityProtocol, @unchecked Sendable {
+    struct EndedCall: Equatable {
+        let id: UUID
+        let phase: ActivityPhase?
+        let finalMessage: String?
+    }
+
+    private(set) var endedActivities: [EndedCall] = []
+
+    func startActivity(id: UUID, name: String, target: String) {}
+    func startActivity(
+        id: UUID,
+        name: String,
+        target: String,
+        kind: ActivityKind,
+        sourceCount: Int,
+        currentFileName: String,
+        estimatedSecondsRemaining: Int
+    ) {}
+    func updateProgress(id: UUID, progress: Double, message: String) async {}
+    func updateProgress(
+        id: UUID,
+        progress: Double,
+        message: String,
+        sourceCount: Int,
+        currentFileName: String,
+        estimatedSecondsRemaining: Int
+    ) async {}
+    func endActivity(id: UUID) async {
+        endedActivities.append(EndedCall(id: id, phase: nil, finalMessage: nil))
+    }
+    func endActivity(id: UUID, phase: ActivityPhase, finalMessage: String?) async {
+        endedActivities.append(EndedCall(id: id, phase: phase, finalMessage: finalMessage))
+    }
 }
