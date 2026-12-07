@@ -38,9 +38,6 @@ public final class MaintenanceService {
     
     // MARK: - 演示数据与种子
 
-    /// 生成演示数据
-    @discardableResult
-
     private enum PreseedConfig {
         static let maxVaultLoadWaitAttempts = 20
         static let vaultLoadPollIntervalMs = 50
@@ -61,7 +58,7 @@ public final class MaintenanceService {
         defer { isGeneratingInitialNotebooks = false }
 
         let previousSelectedVaultID = vaultService.selectedVaultID
-        let previousDBURL = await DatabaseManager.shared.dbURL
+        let previousDBURL = DatabaseManager.shared.dbURL
         var didSwitchDatabase = false
 
         for vault in targets where !Task.isCancelled {
