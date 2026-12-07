@@ -34,6 +34,7 @@ struct PluginCard: View {
     var pluginID: String?
     var source: PluginSource?
     var isLocal: Bool = false
+    var isSelected: Bool = false
     var marketPlugin: MarketPlugin?
     var marketService: PluginMarketService?
 
@@ -91,11 +92,13 @@ struct PluginCard: View {
                 Text(name)
                     .font(.subheadline.bold())
                     .foregroundStyle(.appText)
+                    .lineLimit(1)
 
                 HStack(spacing: DesignTokens.Spacing.tightPadding) {
                     Text("v\(displayVersion)")
                         .font(.caption2)
                         .foregroundStyle(.appSecondary)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     // 来源类型微缩标签
                     if let src = source {
@@ -106,6 +109,7 @@ struct PluginCard: View {
                             .background(sourceColor(src))
                             .clipShape(Capsule())
                             .foregroundStyle(.white)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
 
                     if let author = author {
@@ -115,6 +119,7 @@ struct PluginCard: View {
                         Text(author)
                             .font(.caption2)
                             .foregroundStyle(.appSecondary)
+                            .lineLimit(1)
                     }
                 }
 
@@ -141,7 +146,13 @@ struct PluginCard: View {
         }
         .padding()
         .background(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.section, style: .continuous).fill(.ultraThinMaterial))
-        .overlay(RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.section, style: .continuous).stroke(Color.theme.white.opacity(DesignTokens.SystemOpacity.glass), lineWidth: DesignTokens.SystemStroke.hairline))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.section, style: .continuous)
+                .stroke(
+                    isSelected ? Color.appAccent : Color.theme.white.opacity(DesignTokens.SystemOpacity.glass),
+                    lineWidth: isSelected ? DesignTokens.SystemStroke.selected : DesignTokens.SystemStroke.hairline
+                )
+        )
         .shadow(color: Color.theme.black.opacity(DesignTokens.SystemOpacity.faint), radius: DesignTokens.SystemShadow.radiusMedium, x: 0, y: DesignTokens.SystemShadow.offsetSmall)
         .task {
             if let id = pluginID {

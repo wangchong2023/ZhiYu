@@ -29,6 +29,8 @@ struct PluginCenterView: View {
     @State private var showSafeModeWarning = false
     @State private var showFileImporter = false
     @State private var selectedCategory: String?
+    @State private var selectedMarketPluginID: String?
+    @State private var selectedLocalPluginID: String?
 
     /// 初始化插件中心视图，注入 PluginMarketService 依赖
     init() {
@@ -44,7 +46,17 @@ struct PluginCenterView: View {
             // 分类筛选 Chip 药丸栏
             categoryPillsSection
                 .padding(.top, DesignTokens.Spacing.tiny)
-            
+
+            // 分段切换：插件市场 / 我的插件
+            Picker("", selection: $selectedTab) {
+                Text(L10n.Plugin.marketTitle).tag(0)
+                Text(L10n.Plugin.myPlugins).tag(1)
+            }
+            .labelsHidden()
+            .segmentedPickerStyleIfAvailable()
+            .padding(.horizontal)
+            .padding(.vertical, DesignTokens.Spacing.small)
+
             if isWideCanvas {
                 Divider()
                 AdaptiveSplitPane(
@@ -54,41 +66,21 @@ struct PluginCenterView: View {
                     maxLeadingWidth: FeatureConstants.WorkspaceV2.splitMaxWidth
                 ) {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
-                            Text(L10n.Plugin.marketTitle)
-                                .font(.headline)
-                                .foregroundStyle(.appText)
-                                .padding(.horizontal, DesignTokens.Spacing.standardPadding)
-                                .padding(.top, DesignTokens.Spacing.medium)
-                            marketSection
+                        Group {
+                            if selectedTab == 0 {
+                                marketSection
+                            } else {
+                                myPluginsSection
+                            }
                         }
+                        .padding(.top, DesignTokens.Spacing.small)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } trailing: {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
-                            Text(L10n.Plugin.myPlugins)
-                                .font(.headline)
-                                .foregroundStyle(.appText)
-                                .padding(.horizontal, DesignTokens.Spacing.standardPadding)
-                                .padding(.top, DesignTokens.Spacing.medium)
-                            myPluginsSection
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    wideDetailPane
                 }
             } else {
-                // 2. 分段切换 (带动效)
-                Picker("", selection: $selectedTab) {
-                    Text(L10n.Plugin.marketTitle).tag(0)
-                    Text(L10n.Plugin.myPlugins).tag(1)
-                }
-                .labelsHidden()
-                .segmentedPickerStyleIfAvailable()
-                .padding(.horizontal)
-                .padding(.vertical, DesignTokens.Spacing.small)
-                
-                // 3. 内容主体
+                // 内容主体
                 ScrollView {
                     Group {
                         if selectedTab == 0 {
@@ -105,6 +97,12 @@ struct PluginCenterView: View {
         .appImmersiveNavigation(title: L10n.Plugin.centerTitle)
         .task {
             await marketService.fetchPlugins()
+            if selectedMarketPluginID == nil {
+                selectedMarketPluginID = filteredMarketPlugins.first?.id
+            }
+            if selectedLocalPluginID == nil {
+                selectedLocalPluginID = filteredLocalPlugins.first?.manifest.id
+            }
         }
         .skipOnWatch { $0.fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item]) { _ in
             // 处理文件选择结果
@@ -194,32 +192,82 @@ struct PluginCenterView: View {
         .background(Color.clear)
     }
     
+    private var filteredLocalPlugins: [any KnowledgePlugin] {
+        registry.plugins.filter { plugin in
+            matchesSearch(plugin.manifest.name) && matchesCategory(plugin.manifest.category)
+        }
+    }
+
+    private var filteredMarketPlugins: [MarketPlugin] {
+        marketService.availablePlugins.filter { plugin in
+            matchesSearch(plugin.name) && matchesCategory(plugin.category)
+        }
+    }
+
+    @ViewBuilder
+    private var wideDetailPane: some View {
+        if selectedTab == 0 {
+            if let plugin = filteredMarketPlugins.first(where: { $0.id == selectedMarketPluginID }) ?? filteredMarketPlugins.first {
+                PluginDetailView(plugin: plugin, marketService: marketService)
+                    .id(plugin.id)
+            } else {
+                AppEmptyState.simple(
+                    icon: DesignTokens.Icons.storefront,
+                    title: L10n.Plugin.marketTitle,
+                    description: L10n.Plugin.market.emptyHint
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else {
+            if let plugin = filteredLocalPlugins.first(where: { $0.manifest.id == selectedLocalPluginID }) ?? filteredLocalPlugins.first {
+                LocalPluginDetailView(manifest: plugin.manifest)
+                    .id(plugin.manifest.id)
+            } else {
+                AppEmptyState.simple(
+                    icon: DesignTokens.Icons.pluginOutline,
+                    title: L10n.Plugin.noPlugins,
+                    description: L10n.Plugin.noPluginsHint
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
     /// 本地已启用/已安装的插件列表区域
     private var myPluginsSection: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.widePadding) {
-            let filtered = registry.plugins.filter { plugin in
-                matchesSearch(plugin.manifest.name) && matchesCategory(plugin.manifest.category)
-            }
-            
+            let filtered = filteredLocalPlugins
+
             if !filtered.isEmpty {
                 Text(L10n.Plugin.Status.enabled)
                     .font(.caption.bold())
                     .foregroundStyle(.appSecondary)
                     .padding(.horizontal)
-                
+
                 ForEach(filtered, id: \.manifest.id) { plugin in
-                    NavigationLink {
-                        LocalPluginDetailView(manifest: plugin.manifest)
-                    } label: {
-                        // 传入特定本地示意插件的功能性图标名称，避免显示单一的拼图块图标
-                        PluginCard(
-                            name: plugin.manifest.name,
-                            version: plugin.manifest.version,
-                            icon: localIconName(for: plugin.manifest.id),
-                            pluginID: plugin.manifest.id,
-                            source: determineSource(for: plugin.manifest.id),
-                            isLocal: true
-                        )
+                    let isSelected = isWideCanvas && (selectedLocalPluginID ?? filtered.first?.manifest.id) == plugin.manifest.id
+                    let card = PluginCard(
+                        name: plugin.manifest.name,
+                        version: plugin.manifest.version,
+                        icon: localIconName(for: plugin.manifest.id),
+                        pluginID: plugin.manifest.id,
+                        source: determineSource(for: plugin.manifest.id),
+                        isLocal: true,
+                        isSelected: isSelected
+                    )
+                    if isWideCanvas {
+                        Button {
+                            selectedLocalPluginID = plugin.manifest.id
+                        } label: {
+                            card
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        NavigationLink {
+                            LocalPluginDetailView(manifest: plugin.manifest)
+                        } label: {
+                            card
+                        }
                     }
                 }
                 .padding(.horizontal)
@@ -272,10 +320,8 @@ struct PluginCenterView: View {
                     }
                     .padding(.vertical, DesignTokens.Spacing.giant)
                 } else {
-                    let filtered = marketService.availablePlugins.filter { p in
-                        matchesSearch(p.name) && matchesCategory(p.category)
-                    }
-                    
+                    let filtered = filteredMarketPlugins
+
                     if filtered.isEmpty {
                         AppEmptyState.simple(
                             icon: DesignTokens.Icons.storefront,
@@ -285,19 +331,31 @@ struct PluginCenterView: View {
                         .padding(.vertical, DesignTokens.Spacing.giant)
                     } else {
                         ForEach(filtered) { p in
-                            NavigationLink(destination: PluginDetailView(plugin: p, marketService: marketService)) {
-                                PluginCard(
-                                    name: p.name,
-                                    version: p.version,
-                                    author: p.author,
-                                    downloads: p.downloads,
-                                    rating: p.rating,
-                                    icon: p.icon,
-                                    pluginID: p.id,
-                                    source: .community,
-                                    marketPlugin: p,
-                                    marketService: marketService
-                                )
+                            let isSelected = isWideCanvas && (selectedMarketPluginID ?? filtered.first?.id) == p.id
+                            let card = PluginCard(
+                                name: p.name,
+                                version: p.version,
+                                author: p.author,
+                                downloads: p.downloads,
+                                rating: p.rating,
+                                icon: p.icon,
+                                pluginID: p.id,
+                                source: .community,
+                                isSelected: isSelected,
+                                marketPlugin: p,
+                                marketService: marketService
+                            )
+                            if isWideCanvas {
+                                Button {
+                                    selectedMarketPluginID = p.id
+                                } label: {
+                                    card
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                NavigationLink(destination: PluginDetailView(plugin: p, marketService: marketService)) {
+                                    card
+                                }
                             }
                         }
                         .padding(.horizontal)
