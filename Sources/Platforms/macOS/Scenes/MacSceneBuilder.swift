@@ -129,7 +129,7 @@ enum MacSceneBuilder {
 
         auxiliaryWindow(
             title: L10n.Settings.Section.ai, id: AuxiliaryWindowID.aiSettings,
-            width: DesignTokens.Metrics.macSettingsWindowWidth,
+            width: DesignTokens.Metrics.macPlanWindowWidth,
             height: DesignTokens.Metrics.macSettingsWindowHeight,
             injection: injection
         ) { AISettingsView(showsDismissButton: false, usesEmbeddedBackground: false) }
@@ -161,8 +161,8 @@ enum MacSceneBuilder {
     ) -> some Scene {
         Window(title, id: id) {
             content()
-                .frame(minWidth: minWidth ?? width, minHeight: height)
-                .modifier(MacAuxiliaryWindowCentering())
+                .frame(minWidth: minWidth ?? width, idealWidth: width, minHeight: height, idealHeight: height)
+                .modifier(MacAuxiliaryWindowCentering(defaultSize: CGSize(width: width, height: height)))
                 .modifier(injection)
                 .background(MacWindowConfigurator(minSize: CGSize(
                     width: minWidth ?? width,
@@ -179,38 +179,46 @@ enum MacSceneBuilder {
 /// 确保 macOS 辅助窗口每次打开时精准居中于主窗口（或屏幕）中央，消除系统级联偏移导致的漂移感。
 private struct MacAuxiliaryWindowCentering: ViewModifier {
     var hidesTitlebarText: Bool = false
+    var defaultSize: CGSize?
 
     func body(content: Content) -> some View {
-        content.background(MacWindowCenteringAnchor(hidesTitlebarText: hidesTitlebarText))
+        content.background(MacWindowCenteringAnchor(hidesTitlebarText: hidesTitlebarText, defaultSize: defaultSize))
     }
 }
 
 private struct MacWindowCenteringAnchor: NSViewRepresentable {
     var hidesTitlebarText: Bool = false
+    var defaultSize: CGSize?
 
     func makeNSView(context: Context) -> CenteringNSView {
         let view = CenteringNSView()
         view.hidesTitlebarText = hidesTitlebarText
+        view.defaultSize = defaultSize
         return view
     }
 
     func updateNSView(_ nsView: CenteringNSView, context: Context) {
         nsView.hidesTitlebarText = hidesTitlebarText
+        nsView.defaultSize = defaultSize
     }
 
     final class CenteringNSView: NSView {
         private var hasCentered = false
         var hidesTitlebarText = false
+        var defaultSize: CGSize?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let targetWindow = window, !hasCentered else { return }
             hasCentered = true
-            DispatchQueue.main.async { [hidesTitlebarText] in
+            DispatchQueue.main.async { [hidesTitlebarText, defaultSize] in
                 targetWindow.toolbarStyle = .unified
                 if hidesTitlebarText {
                     targetWindow.titleVisibility = .hidden
                     targetWindow.titlebarAppearsTransparent = true
+                }
+                if let defaultSize {
+                    targetWindow.setContentSize(defaultSize)
                 }
                 Self.center(window: targetWindow)
             }
