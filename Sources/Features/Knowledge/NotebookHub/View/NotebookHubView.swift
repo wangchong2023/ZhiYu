@@ -164,6 +164,8 @@ public struct NotebookHubView: View {
                 RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius, style: .continuous)
                     .strokeBorder(.appAccent.opacity(DesignTokens.Opacity.glass), lineWidth: DesignTokens.Spacing.borderWidth)
             )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(FeatureConstants.AccessibilityID.notebookHubSearchBar)
 
             HStack(spacing: DesignTokens.Spacing.tiny) {
                 sparklesButton
@@ -180,6 +182,8 @@ public struct NotebookHubView: View {
                 backgroundOpacity: DesignTokens.SystemOpacity.glassStrong,
                 cornerRadius: DesignTokens.Spacing.cardRadius
             )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(FeatureConstants.AccessibilityID.notebookHubActionGroup)
         }
         .padding(.horizontal, DesignSystem.Vault.homePadding)
         .padding(.top, DesignTokens.Spacing.medium)

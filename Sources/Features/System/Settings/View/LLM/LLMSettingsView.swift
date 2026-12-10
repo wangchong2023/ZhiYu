@@ -120,10 +120,13 @@ struct LLMSettingsView: View {
                 }
                 .tint(.appAccent)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .cardStyle(
                 horizontalPadding: DesignTokens.Spacing.standardPadding,
                 verticalPadding: DesignTokens.Spacing.standardPadding
             )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(FeatureConstants.AccessibilityID.llmServiceStatusCard)
         }
     }
 
@@ -202,6 +205,8 @@ struct LLMSettingsView: View {
                 horizontalPadding: DesignTokens.Spacing.standardPadding,
                 verticalPadding: DesignTokens.Spacing.standardPadding
             )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(FeatureConstants.AccessibilityID.llmProviderConfigCard)
 
             Text(L10n.AI.LLM.info.localKey)
                 .font(.caption)

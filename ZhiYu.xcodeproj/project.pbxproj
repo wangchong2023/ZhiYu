@@ -1193,6 +1193,7 @@
 		323360B1074DDBE80FF56169 /* DTOs.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC88E212F5C18CE800EA746A /* DTOs.swift */; };
 		3250A32142268EC0F429A7FB /* GlobalModelManager+BYOM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61C2E5F8369CE4B4D6FB4F4F /* GlobalModelManager+BYOM.swift */; };
 		3252DCF51947C46C5B1FFE63 /* SystemStatsFetchDeepTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4CC68A71B9B63DF30CBE8F3 /* SystemStatsFetchDeepTests.swift */; };
+		3260D1D789855FAD8A228A5E /* MacGraphLayoutUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F65AD39A6516CF2D1CE9A52 /* MacGraphLayoutUITests.swift */; };
 		326652758929916521E18B65 /* OpenAICompatibleAdapterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 916932CE4F06D685FE33A4D8 /* OpenAICompatibleAdapterTests.swift */; };
 		328EA008BCAB96A3E2AC7FD9 /* LogEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44E5C0E3FCF268A2008C1889 /* LogEntry.swift */; };
 		3292889FB7D3DCF5ECE49B20 /* HexSpiralCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 164D3F86A00E50D402BCB9F3 /* HexSpiralCalculator.swift */; };
@@ -4033,6 +4034,7 @@
 		ABE65BB4F868A089030DDBB2 /* CrossPlatform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B6F26341300A6C681D2CD3 /* CrossPlatform.swift */; };
 		ABF5D201A62F7C06E61EAB79 /* testRegionSelectorToggleDefaultChina.1.png in Resources */ = {isa = PBXBuildFile; fileRef = 1A818A929837D9CAAD69EB48 /* testRegionSelectorToggleDefaultChina.1.png */; };
 		ABFCD335CAB2D6D9CD43DFC8 /* SpotlightService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9942F81B14C0062D145574D /* SpotlightService.swift */; };
+		AC0052F4E52DEE0F041A9F11 /* MacAISettingsLayoutUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C771965593F42D4E58B29E8E /* MacAISettingsLayoutUITests.swift */; };
 		AC0340735BD1F3E90908652E /* FileImportFileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFFF4BD4F7694F0BF3B57E3B /* FileImportFileStore.swift */; };
 		AC0BD4A604B7A80794561A98 /* ZhiYuDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 0123656E7510FBF3F953EF56 /* ZhiYuDomain */; };
 		AC1154A13FA2E0686E9F3927 /* global_schema.sql in Resources */ = {isa = PBXBuildFile; fileRef = 79A620414E80D0AC144E21FE /* global_schema.sql */; };
@@ -6617,6 +6619,7 @@
 		3EDA907D30383316760A7727 /* SQLiteStoreSupplementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteStoreSupplementTests.swift; sourceTree = "<group>"; };
 		3F39638948EB15720B1CF596 /* L10n+Coachmark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "L10n+Coachmark.swift"; sourceTree = "<group>"; };
 		3F48C4E48B268496207B4483 /* AccessibilityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityService.swift; sourceTree = "<group>"; };
+		3F65AD39A6516CF2D1CE9A52 /* MacGraphLayoutUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacGraphLayoutUITests.swift; sourceTree = "<group>"; };
 		3F8651D19C274ECBB5839A00 /* InsightViewProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightViewProvider.swift; sourceTree = "<group>"; };
 		3F9CCBC928E5F509DEC8C19F /* L10n+Transfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "L10n+Transfer.swift"; sourceTree = "<group>"; };
 		3FA4050C2E7123D10B45D57E /* AppleAuthStrategyDeepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleAuthStrategyDeepTests.swift; sourceTree = "<group>"; };
@@ -7681,6 +7684,7 @@
 		C705343379AF9B9C755B0E56 /* PluginLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginLoader.swift; sourceTree = "<group>"; };
 		C723C2A67D2D75029D1F1065 /* ServerCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerCardView.swift; sourceTree = "<group>"; };
 		C755F375A0358C5401CE811E /* L10n+ICloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "L10n+ICloud.swift"; sourceTree = "<group>"; };
+		C771965593F42D4E58B29E8E /* MacAISettingsLayoutUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAISettingsLayoutUITests.swift; sourceTree = "<group>"; };
 		C877E9681A09E00CA4EC5136 /* IOSWatchSyncAudioChunkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSWatchSyncAudioChunkTests.swift; sourceTree = "<group>"; };
 		C8BE0D0C37503C6673BD6051 /* SystemViewSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemViewSnapshots.swift; sourceTree = "<group>"; };
 		C8C3FC9606419C5569DE3C37 /* ATAuthSDK_D.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = ATAuthSDK_D.xcframework; path = Frameworks/ATAuthSDK_D.xcframework; sourceTree = "<group>"; };
@@ -12003,7 +12007,9 @@
 		E8D08F51E2B031C299D277C2 /* UI_Mac */ = {
 			isa = PBXGroup;
 			children = (
+				C771965593F42D4E58B29E8E /* MacAISettingsLayoutUITests.swift */,
 				6DFF7F8FDD7074C0E5711B5F /* MacBaseUITestCase.swift */,
+				3F65AD39A6516CF2D1CE9A52 /* MacGraphLayoutUITests.swift */,
 				3CB6D49A2F078B0B07A3D638 /* MacNativeUITests.swift */,
 			);
 			path = UI_Mac;
@@ -19367,7 +19373,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AC0052F4E52DEE0F041A9F11 /* MacAISettingsLayoutUITests.swift in Sources */,
 				E470711E858E6B63E3BE1BF2 /* MacBaseUITestCase.swift in Sources */,
+				3260D1D789855FAD8A228A5E /* MacGraphLayoutUITests.swift in Sources */,
 				87B9E53340FD81E65F8E8F5D /* MacNativeUITests.swift in Sources */,
 				089C1593400E54DB155105E2 /* StorageIsolationUITests.swift in Sources */,
 			);

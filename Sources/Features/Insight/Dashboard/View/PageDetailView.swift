@@ -26,6 +26,7 @@ struct PageDetailView: View {
     @Environment(AIWorkflowStore.self) var aiStore
     @Environment(Router.self) var router
     @Environment(\.interfaceIdiom) private var idiom
+    @Environment(\.isWideCanvas) private var isWideCanvas
     @State private var recommendations: [KnowledgePage] = []
     @State private var copiedUrl: String?
     @State private var showMacInspector: Bool
@@ -184,13 +185,19 @@ struct PageDetailView: View {
         }
     }
     
+    /// 宽画布下阅读列居中，避免左对齐造成左右留白不对称
+    private var readColumnAlignment: Alignment {
+        guard idiom != .mac, isWideCanvas else { return .leading }
+        return .center
+    }
+
     @ViewBuilder
     private func mainDetailView(coordinator: PageDetailCoordinator) -> some View {
         let baseContent = ScrollViewReader { _ in
             detailScrollView(coordinator: coordinator)
         }
         .frame(maxWidth: idiom == .mac ? .infinity : DesignSystem.Layout.maxReadWidth, alignment: .leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: readColumnAlignment)
         .background { detailBackground(for: coordinator.page.pageType) }
         .safeAreaInset(edge: .top) {
             VStack(spacing: .zero) {
@@ -277,8 +284,13 @@ struct PageDetailView: View {
     @ViewBuilder
     private func detailBackground(for pageType: PageType) -> some View {
         if !isEmbeddedInSplitPane {
-            PageBackgroundView(accentColor: Color.fromModelColorName(pageType.colorName))
-                .ignoresSafeArea()
+            // 宽画布（iPad / iPhone Duo 展开态）沿用工作台主强调色，避免页面类型色块与工作台背景割裂
+            PageBackgroundView(
+                accentColor: isWideCanvas && idiom != .mac
+                    ? .appAccent
+                    : Color.fromModelColorName(pageType.colorName)
+            )
+            .ignoresSafeArea()
         }
     }
 
@@ -347,6 +359,7 @@ struct PageDetailView: View {
         // 36pt 仅 iPad 悬浮 TabBar 需要避让；macOS 与 iPhone Duo 展开态会增加无谓留白。
         .padding(.top, idiom == .iPad && appEnv.screenClass != .compact ? FeatureConstants.TaskCenterLayout.iPadDetailTopOffset : 0)
         .frame(maxWidth: idiom == .mac ? .infinity : DesignSystem.Layout.maxReadWidth, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: readColumnAlignment)
         .overlay(
             Divider().background(Color.appBorder),
             alignment: .bottom

@@ -9,7 +9,8 @@
 #
 #  系统层级：[Tools/ios] 守卫网关
 #  核心职责：iPhone Duo 折叠屏与多栏自适应布局 CI 静态门禁，拦截页面背景漏配安全区、
-#           子页面导航栏未隐藏背景、PlatformTraits 静态锁死 iPhone 以及分栏缺少比例保护等回归。
+#           子页面导航栏未隐藏背景、PlatformTraits 静态锁死 iPhone、分栏缺少比例保护、
+#           宽画布阅读列左偏/背景割裂、桌面主 CTA 换行与图谱缩放按钮背景碎片化等回归。
 #
 
 import os
@@ -39,6 +40,27 @@ PLATFORM_MODIFIERS_PATH = os.path.join(
 )
 CHAT_VIEW_PATH = os.path.join(
     SOURCES_DIR, "Features", "AI", "Chat", "View", "ChatView.swift"
+)
+NOTEBOOK_SHARED_COMPONENTS_PATH = os.path.join(
+    SOURCES_DIR,
+    "Features",
+    "Knowledge",
+    "NotebookHub",
+    "View",
+    "Components",
+    "NotebookSharedComponents.swift",
+)
+GRAPH_COMPONENTS_PATH = os.path.join(
+    SOURCES_DIR,
+    "Features",
+    "Knowledge",
+    "Graph",
+    "View",
+    "Components",
+    "GraphComponents.swift",
+)
+GRAPH_VIEW_PATH = os.path.join(
+    SOURCES_DIR, "Features", "Knowledge", "Graph", "View", "GraphView.swift"
 )
 
 BACKGROUND_CALL_PATTERN = re.compile(
@@ -229,6 +251,89 @@ def check_chat_inspector_guard(chat_view_path):
     return violations
 
 
+def check_wide_readable_column_alignment(page_detail_path):
+    """检查宽画布阅读列是否居中且背景统一为主题强调色，防止左右留白不对称与背景割裂。"""
+    if not os.path.exists(page_detail_path):
+        return [f"{page_detail_path}: [WIDE_READABLE_CENTER] 文件不存在"]
+    content = read_text(page_detail_path)
+    violations = []
+    if "private var readColumnAlignment" not in content:
+        violations.append(
+            "Sources/Features/Insight/Dashboard/View/PageDetailView.swift: "
+            "[WIDE_READABLE_CENTER] 必须提供 readColumnAlignment，宽画布下阅读列居中，避免左右留白不对称"
+        )
+    if content.count("alignment: readColumnAlignment") < 2:
+        violations.append(
+            "Sources/Features/Insight/Dashboard/View/PageDetailView.swift: "
+            "[WIDE_READABLE_CENTER] 正文与 safeAreaHeader 外层 frame 必须同时使用 readColumnAlignment 对齐"
+        )
+    if "isWideCanvas" not in content or ".appAccent" not in content:
+        violations.append(
+            "Sources/Features/Insight/Dashboard/View/PageDetailView.swift: "
+            "[WIDE_DETAIL_THEME_BG] 宽画布详情背景必须使用 .appAccent，避免页面类型色块与工作台背景割裂"
+        )
+    return violations
+
+
+def check_hero_cta_single_line(notebook_shared_path):
+    """检查桌面工作台主 CTA 是否使用短文案并单行展示，防止「新建笔记本」换行。"""
+    if not os.path.exists(notebook_shared_path):
+        return [f"{notebook_shared_path}: [HERO_CTA_WRAP] 文件不存在"]
+    content = read_text(notebook_shared_path)
+    marker = "struct NotebookHubDesktopHeroBar"
+    pos = content.find(marker)
+    if pos == -1:
+        return [
+            "Sources/Features/Knowledge/NotebookHub/View/Components/NotebookSharedComponents.swift: "
+            "[HERO_CTA_WRAP] 未找到 NotebookHubDesktopHeroBar"
+        ]
+    section = content[pos:pos + 4000]
+    violations = []
+    if "L10n.Vault.newShort" not in section:
+        violations.append(
+            "Sources/Features/Knowledge/NotebookHub/View/Components/NotebookSharedComponents.swift: "
+            "[HERO_CTA_WRAP] 桌面主 CTA 必须使用 L10n.Vault.newShort 短文案，防止「新建笔记本」换行"
+        )
+    if ".lineLimit(1)" not in section:
+        violations.append(
+            "Sources/Features/Knowledge/NotebookHub/View/Components/NotebookSharedComponents.swift: "
+            "[HERO_CTA_WRAP] 桌面主 CTA 文案必须 .lineLimit(1)，防止布局挤压时换行"
+        )
+    return violations
+
+
+def check_graph_zoom_unified_surface(components_path, graph_view_path):
+    """检查图谱缩放控件是否由容器统一绘制浮层背景，禁止按钮各自叠加卡片底色。"""
+    missing = [
+        path
+        for path in (components_path, graph_view_path)
+        if not os.path.exists(path)
+    ]
+    if missing:
+        return [f"{path}: [GRAPH_ZOOM_FRAGMENTED_BG] 文件不存在" for path in missing]
+    components = read_text(components_path)
+    marker = "struct GraphZoomControls"
+    pos = components.find(marker)
+    if pos == -1:
+        return [
+            "Sources/Features/Knowledge/Graph/View/Components/GraphComponents.swift: "
+            "[GRAPH_ZOOM_FRAGMENTED_BG] 未找到 GraphZoomControls"
+        ]
+    section = components[pos:pos + 8000]
+    violations = []
+    if ".background(Color.appCard)" in section:
+        violations.append(
+            "Sources/Features/Knowledge/Graph/View/Components/GraphComponents.swift: "
+            "[GRAPH_ZOOM_FRAGMENTED_BG] 缩放按钮禁止各自叠加 .background(Color.appCard)，必须由 zoomControls 容器统一绘制浮层背景"
+        )
+    if ".background(.ultraThinMaterial)" not in read_text(graph_view_path):
+        violations.append(
+            "Sources/Features/Knowledge/Graph/View/GraphView.swift: "
+            "[GRAPH_ZOOM_FRAGMENTED_BG] zoomControls 必须由容器统一绘制 .background(.ultraThinMaterial)"
+        )
+    return violations
+
+
 def run_audit(
     sources_dir=SOURCES_DIR,
     traits_path=PLATFORM_TRAITS_PATH,
@@ -238,6 +343,9 @@ def run_audit(
     page_detail_path=PAGE_DETAIL_VIEW_PATH,
     platform_modifiers_path=PLATFORM_MODIFIERS_PATH,
     chat_view_path=CHAT_VIEW_PATH,
+    notebook_shared_path=NOTEBOOK_SHARED_COMPONENTS_PATH,
+    graph_components_path=GRAPH_COMPONENTS_PATH,
+    graph_view_path=GRAPH_VIEW_PATH,
 ):
     """执行全量折叠屏 / iPhone Duo / iPad 布局合规检查。"""
     violations = []
@@ -250,6 +358,9 @@ def run_audit(
     violations.extend(check_embedded_detail_background(page_detail_path))
     violations.extend(check_ipad_tabbar_style_guard(platform_modifiers_path))
     violations.extend(check_chat_inspector_guard(chat_view_path))
+    violations.extend(check_wide_readable_column_alignment(page_detail_path))
+    violations.extend(check_hero_cta_single_line(notebook_shared_path))
+    violations.extend(check_graph_zoom_unified_surface(graph_components_path, graph_view_path))
     return violations
 
 

@@ -103,6 +103,50 @@ class FoldableLayoutAuditTests(unittest.TestCase):
             self.assertEqual(len(chat_violations), 2)
             self.assertTrue(all("CHAT_INSPECTOR_GUARD" in v for v in chat_violations))
 
+    def test_detects_wide_readable_column_left_aligned_and_themed_background(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_detail = os.path.join(tmp, "PageDetailView.swift")
+            with open(bad_detail, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "struct PageDetailView {\n"
+                    "    var readColumnAlignment: Alignment { .leading }\n"
+                    "    var body: some View { EmptyView().frame(maxWidth: .infinity, alignment: .leading) }\n"
+                    "    func detailBackground() { PageBackgroundView(accentColor: Color.fromModelColorName(type)) }\n"
+                    "}\n"
+                )
+            violations = AUDIT.check_wide_readable_column_alignment(bad_detail)
+            tags = {item.split("]")[0].split("[")[-1] for item in violations}
+            self.assertEqual(tags, {"WIDE_READABLE_CENTER", "WIDE_DETAIL_THEME_BG"})
+
+    def test_detects_hero_cta_long_label_and_wrapping(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_components = os.path.join(tmp, "NotebookSharedComponents.swift")
+            with open(bad_components, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "struct NotebookHubDesktopHeroBar {\n"
+                    "    var body: some View { Text(L10n.Vault.new) }\n"
+                    "}\n"
+                )
+            violations = AUDIT.check_hero_cta_single_line(bad_components)
+            self.assertEqual(len(violations), 2)
+            self.assertTrue(all("HERO_CTA_WRAP" in v for v in violations))
+
+    def test_detects_graph_zoom_fragmented_background(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_components = os.path.join(tmp, "GraphComponents.swift")
+            with open(bad_components, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "struct GraphZoomControls {\n"
+                    "    var body: some View { Button {} .background(Color.appCard) }\n"
+                    "}\n"
+                )
+            bad_graph = os.path.join(tmp, "GraphView.swift")
+            with open(bad_graph, "w", encoding="utf-8") as handle:
+                handle.write("var zoomControls: some View { GraphZoomControls() }\n")
+            violations = AUDIT.check_graph_zoom_unified_surface(bad_components, bad_graph)
+            self.assertEqual(len(violations), 2)
+            self.assertTrue(all("GRAPH_ZOOM_FRAGMENTED_BG" in v for v in violations))
+
 
 if __name__ == "__main__":
     unittest.main()

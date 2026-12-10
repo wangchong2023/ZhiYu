@@ -355,7 +355,6 @@ struct GraphZoomControls: View {
                 .font(.body)
                 .foregroundStyle(.appSecondary)
                 .frame(width: DesignSystem.Action.minTouchTarget, height: DesignSystem.Action.minTouchTarget)
-                .background(Color.appCard)
         }
         .accessibilityIdentifier(accessibilityID)
         .accessibilityLabel(accessibilityLabel)

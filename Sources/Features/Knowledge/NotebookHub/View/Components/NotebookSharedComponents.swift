@@ -145,8 +145,9 @@ struct NotebookHubDesktopHeroBar: View {
                         HStack(spacing: DesignTokens.Spacing.small) {
                             Image(systemName: DesignTokens.Icons.plus)
                                 .font(.subheadline.weight(.semibold))
-                            Text(L10n.Vault.new)
+                            Text(L10n.Vault.newShort)
                                 .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, DesignTokens.Spacing.standardPadding)

@@ -36,6 +36,8 @@ extension L10n {
         public static var subtitle: String { Localized.tr("vault.subtitle", table: t) }
         public static var noSelection: String { tr("vault.noSelection") }
         public static var new: String { Localized.tr("vault.new", table: t) }
+        /// 桌面工作台顶部主 CTA 的紧凑文案，避免长文案在窄容器内换行
+        public static var newShort: String { Localized.tr("vault.newShort", table: t) }
 
         public static var create: String { L10n.Common.create }
         public static var rename: String { L10n.Common.rename }

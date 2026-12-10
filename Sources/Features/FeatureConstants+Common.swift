@@ -202,6 +202,14 @@ extension FeatureConstants {
         static let searchPlaceholder = "searchPlaceholder"
         /// 笔记本表单名称输入框标识
         static let notebookNameTextfield = "notebook_name_textfield"
+        /// NotebookHub 搜索框容器（用于校验与右侧操作组等高）
+        static let notebookHubSearchBar = "notebook-hub-search-bar"
+        /// NotebookHub 右侧操作按钮组容器
+        static let notebookHubActionGroup = "notebook-hub-action-group"
+        /// 在线大模型「服务状态」卡片
+        static let llmServiceStatusCard = "llm-service-status-card"
+        /// 在线大模型「模型提供商配置」卡片
+        static let llmProviderConfigCard = "llm-provider-config-card"
     }
 
     // MARK: - 图谱辅助功能标识 (Graph Accessibility ID)
@@ -226,6 +234,8 @@ extension FeatureConstants {
         static let fitToScreen = "fit-to-screen"
         static let relayout = "relayout"
         static let graph3d = "graph-3d"
+        static let insightsToggle = "graph-insights-toggle"
+        static let insightsPanel = "graph-insights-panel"
     }
 
     // MARK: - 聊天评分图标 (Chat Rating Icon)
