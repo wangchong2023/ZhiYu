@@ -40,7 +40,7 @@ macOS 的主要问题不是点击层级，而是栏位堆叠与快捷命令失�
 
 ## 3. macCatalyst 死代码清理（已完成）
 
-> 清理结果：`Sources/`、`Packages/`、`Tests/`、`Tools/`、`Config/` 已无 `macCatalyst` 引用；`InterfaceIdiom.macCatalyst`、`MacCatalystTests`、`Tools/CI/run-test-mac-catalyst.sh` 已删除，SPM 依赖条件已移除 `.macCatalyst`。
+> 清理结果：`Sources/`、`Packages/`、`Tests/`、`Tools/`、`Config/` 已无 `macCatalyst` 引用；`InterfaceIdiom.macCatalyst`、`Tests/UI/ZhiYuPlatformUITests.swift` 中的 Catalyst 专用测试类、`Tools/CI/run-test-mac-catalyst.sh` 已删除，SPM 依赖条件已移除 `.macCatalyst`。
 
 ### 3.1 清理原则
 
@@ -89,7 +89,7 @@ macOS 的主要问题不是点击层级，而是栏位堆叠与快捷命令失�
 | MOD-04 | P1 | 设置/插件/订阅 FullScreenCover → 详情/升级 Sheet | `Sources/App/Scenes/ContentView.swift:380-432`、`Sources/Features/System/Settings/View/Plugins/PluginCenterView.swift:84-103`、`Sources/Features/System/Settings/View/System/SettingsView+Sections.swift:150`、`Sources/Features/System/Settings/View/System/iCloudSyncView.swift:140` | 全局任务 Cover 内继续叠 Sheet | 插件详情优先 inspector；升级/冲突使用短 Sheet 可以保留，但需统一宿主 |
 | MOD-05 | P0 | 合成输出 Sheet → PDF 预览 Sheet | `Sources/Features/AI/Synthesis/View/SynthesisView+Presentations.swift:40-51`、`Sources/Features/AI/Synthesis/View/SynthesisView+Components.swift:56` | 两个 Sheet 挂在同一宿主，iOS 通常只允许一个，导出预览可能被静默忽略 | 将 PDF 预览放入输出 Sheet 内部导航，或先关闭输出 Sheet 再呈现 PDF |
 | MOD-06 | P1 | 模型实验室 FullScreenCover → 配置 Sheet | `Sources/Features/System/ModelManager/View/ModelLabView.swift:119-124`、`Sources/Features/System/ModelManager/View/Sections/ModelLabSandboxPanel.swift:252-254` | 配置 Sheet 与 Cover 同宿主，存在无法呈现风险 | 配置面板改为 Cover 内容内的 inspector/弹层，或将配置状态提升到 Cover 内部 |
-| MOD-07 | P1 | 6 个全局 FullScreenCover 并列 | `Sources/App/Scenes/ContentView.swift:380-432` | 无互斥状态机，多个布尔同时为 true 时只有一个能呈现 | 建立单一 `OverlayRoute` 枚举 + 单一宿主 |
+| MOD-07 | P1 | 6 个全局 FullScreenCover 并列 | `Sources/App/Scenes/ContentView.swift:380-432` | 无互斥状态机，多个布尔同时为 true 时只有一个能呈现 | 建立单一浮层路由枚举 + 单一宿主 |
 | MOD-08 | P2 | 详情页反链按钮 → 反链 Sheet | `Sources/Features/Insight/Dashboard/View/PageDetailView.swift:391-392`、`:335-338` | 反链内容已内联，工具栏按钮又弹一份 | 工具栏按钮改为滚动定位或删除重复入口 |
 
 ---
@@ -143,8 +143,8 @@ macOS 的主要问题不是点击层级，而是栏位堆叠与快捷命令失�
 | 编号 | 问题 | 修复 | 状态 |
 |------|------|------|------|
 | FIX-01 | 图谱工具栏与详情卡间距过大 | `Spacing.swift` 中 `toolbarPaddingBottomExpanded` 由 150 改为 116 | 已修复 |
-| FIX-02 | 图谱概念指南入口二次弹窗层级过深 | `GraphInfoPanel` 改为内联展开 `GraphConceptGuideContent`，移除嵌套 Sheet | 已修复 |
-| FIX-03 | macCatalyst 全仓残留 | 删除 `InterfaceIdiom.macCatalyst`；化简全部运行时分枝；移除 `#available`/`#if` Catalyst 条件与注释；删除 `MacCatalystTests` 与 CI 脚本；移除 SPM `.macCatalyst` 条件 | 已修复 |
+| FIX-02 | 图谱概念指南入口二次弹窗层级过深 | `Sources/Features/Knowledge/Graph/View/Components/GraphInfoPanel.swift` 改为内联展开 `GraphConceptGuideContent`，移除嵌套 Sheet | 已修复 |
+| FIX-03 | macCatalyst 全仓残留 | 删除 `InterfaceIdiom.macCatalyst`；化简全部运行时分枝；移除 `#available`/`#if` Catalyst 条件与注释；删除 `Tests/UI/ZhiYuPlatformUITests.swift` 中的 Catalyst 专用测试类与 CI 脚本；移除 SPM `.macCatalyst` 条件 | 已修复 |
 
 ---
 
