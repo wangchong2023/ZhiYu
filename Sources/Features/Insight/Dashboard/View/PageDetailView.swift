@@ -191,6 +191,17 @@ struct PageDetailView: View {
         return .center
     }
 
+    /// 宽画布（iPad / iPhone Duo 展开态）顶部工具条下方的避让量；macOS 原生工具栏无需
+    private var safeAreaHeaderTopInset: CGFloat {
+        guard idiom != .mac, appEnv.screenClass != .compact else { return 0 }
+        return FeatureConstants.TaskCenterLayout.wideCanvasDetailTopOffset
+    }
+
+    /// 顶部标题分隔线跟随正文内容列左右内缩，避免横跨整个画布
+    private var headerDividerHorizontalInset: CGFloat {
+        idiom == .mac ? 0 : DesignTokens.Spacing.standardPadding
+    }
+
     @ViewBuilder
     private func mainDetailView(coordinator: PageDetailCoordinator) -> some View {
         let baseContent = ScrollViewReader { _ in
@@ -356,14 +367,14 @@ struct PageDetailView: View {
                 .padding(.top, router.navigationHistory.isEmpty ? DesignSystem.Layout.tightPadding : 0)
                 .background(.ultraThinMaterial)
         }
-        // 36pt 仅 iPad 悬浮 TabBar 需要避让；macOS 与 iPhone Duo 展开态会增加无谓留白。
-        .padding(.top, idiom == .iPad && appEnv.screenClass != .compact ? FeatureConstants.TaskCenterLayout.iPadDetailTopOffset : 0)
+        .padding(.top, safeAreaHeaderTopInset)
         .frame(maxWidth: idiom == .mac ? .infinity : DesignSystem.Layout.maxReadWidth, alignment: .leading)
+        .overlay(alignment: .bottom) {
+            Divider()
+                .background(Color.appBorder)
+                .padding(.horizontal, headerDividerHorizontalInset)
+        }
         .frame(maxWidth: .infinity, alignment: readColumnAlignment)
-        .overlay(
-            Divider().background(Color.appBorder),
-            alignment: .bottom
-        )
     }
 
     private func applySheetsAndModifiers<V: View>(_ view: V, coordinator: PageDetailCoordinator) -> some View {

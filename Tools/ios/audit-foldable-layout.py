@@ -10,7 +10,8 @@
 #  系统层级：[Tools/ios] 守卫网关
 #  核心职责：iPhone Duo 折叠屏与多栏自适应布局 CI 静态门禁，拦截页面背景漏配安全区、
 #           子页面导航栏未隐藏背景、PlatformTraits 静态锁死 iPhone、分栏缺少比例保护、
-#           宽画布阅读列左偏/背景割裂、桌面主 CTA 换行与图谱缩放按钮背景碎片化等回归。
+#           宽画布阅读列左偏/背景割裂、桌面主 CTA 换行、图谱缩放按钮背景碎片化与
+#           折叠态 TabBar 悬浮按钮越界等回归。
 #
 
 import os
@@ -208,7 +209,7 @@ def check_embedded_detail_background(page_detail_path):
 
 
 def check_ipad_tabbar_style_guard(platform_modifiers_path):
-    """检查 appTabViewSidebarAdaptable 仅对 .phone 启用 sidebarAdaptable 且隐藏 tabBar 背景，防止 iPad 顶部黑条回归。"""
+    """检查 appTabViewSidebarAdaptable 仅对 .phone 的 regular 宽度启用，且隐藏 tabBar 背景，防止 iPad 顶部黑条与折叠态悬浮按钮越界。"""
     if not os.path.exists(platform_modifiers_path):
         return [f"{platform_modifiers_path}: [IPAD_TABBAR_STYLE] 文件不存在"]
     content = read_text(platform_modifiers_path)
@@ -221,10 +222,10 @@ def check_ipad_tabbar_style_guard(platform_modifiers_path):
         ]
     section = content[pos:pos + TOOLBAR_MODIFIER_SCAN_WINDOW]
     violations = []
-    if "userInterfaceIdiom == .phone" not in section:
+    if "userInterfaceIdiom == .phone" not in content or "horizontalSizeClass == .regular" not in content:
         violations.append(
             "Sources/Shared/UIComponents/Modifiers/PlatformModifiers.swift: "
-            "[IPAD_TABBAR_STYLE] .tabViewStyle(.sidebarAdaptable) 必须仅限 .phone（iPhone Duo）生效，避免 iPad 顶部出现黑条"
+            "[IPAD_TABBAR_STYLE] .tabViewStyle(.sidebarAdaptable) 必须同时限定 .phone 与 regular 宽度，折叠态保持底部 TabBar，避免悬浮侧栏按钮越出安全区"
         )
     if ".toolbarBackground(.hidden, for: .tabBar)" not in section:
         violations.append(
@@ -273,6 +274,38 @@ def check_wide_readable_column_alignment(page_detail_path):
         violations.append(
             "Sources/Features/Insight/Dashboard/View/PageDetailView.swift: "
             "[WIDE_DETAIL_THEME_BG] 宽画布详情背景必须使用 .appAccent，避免页面类型色块与工作台背景割裂"
+        )
+    return violations
+
+
+def check_wide_header_safe_area(page_detail_path):
+    """检查宽画布详情顶部避让与标题分隔线内缩，防止 iPhone Duo 展开态越界与全宽线条。"""
+    if not os.path.exists(page_detail_path):
+        return [f"{page_detail_path}: [WIDE_HEADER_TOP_INSET] 文件不存在"]
+    content = read_text(page_detail_path)
+    violations = []
+    top_inset_ready = (
+        "private var safeAreaHeaderTopInset" in content
+        and "wideCanvasDetailTopOffset" in content
+        and "idiom != .mac" in content
+        and "appEnv.screenClass != .compact" in content
+        and ".padding(.top, safeAreaHeaderTopInset)" in content
+    )
+    if not top_inset_ready:
+        violations.append(
+            "Sources/Features/Insight/Dashboard/View/PageDetailView.swift: "
+            "[WIDE_HEADER_TOP_INSET] 宽画布顶部避让必须同时覆盖 iPad 与 iPhone Duo 展开态，"
+            "并通过 safeAreaHeaderTopInset 应用"
+        )
+    divider_inset_ready = (
+        "private var headerDividerHorizontalInset" in content
+        and ".padding(.horizontal, headerDividerHorizontalInset)" in content
+    )
+    if not divider_inset_ready:
+        violations.append(
+            "Sources/Features/Insight/Dashboard/View/PageDetailView.swift: "
+            "[HEADER_DIVIDER_ALIGNMENT] 标题分隔线必须通过 headerDividerHorizontalInset 跟随内容列内缩，"
+            "禁止横跨整个画布"
         )
     return violations
 
@@ -361,6 +394,7 @@ def run_audit(
     violations.extend(check_ipad_tabbar_style_guard(platform_modifiers_path))
     violations.extend(check_chat_inspector_guard(chat_view_path))
     violations.extend(check_wide_readable_column_alignment(page_detail_path))
+    violations.extend(check_wide_header_safe_area(page_detail_path))
     violations.extend(check_hero_cta_single_line(notebook_shared_path))
     violations.extend(check_graph_zoom_unified_surface(graph_components_path, graph_view_path))
     return violations

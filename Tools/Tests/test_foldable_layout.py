@@ -103,6 +103,21 @@ class FoldableLayoutAuditTests(unittest.TestCase):
             self.assertEqual(len(chat_violations), 2)
             self.assertTrue(all("CHAT_INSPECTOR_GUARD" in v for v in chat_violations))
 
+    def test_detects_sidebar_adaptable_missing_regular_width_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_modifiers = os.path.join(tmp, "PlatformModifiers.swift")
+            with open(bad_modifiers, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "func appTabViewSidebarAdaptable() -> some View { modifier(SidebarAdaptableTabViewModifier()) }\n"
+                    ".toolbarBackground(.hidden, for: .tabBar)\n"
+                    "private struct SidebarAdaptableTabViewModifier: ViewModifier {\n"
+                    "    func body(content: Content) -> some View { content.tabViewStyle(.sidebarAdaptable) }\n"
+                    "}\n"
+                )
+            violations = AUDIT.check_ipad_tabbar_style_guard(bad_modifiers)
+            self.assertEqual(len(violations), 1)
+            self.assertIn("regular 宽度", violations[0])
+
     def test_detects_wide_readable_column_left_aligned_and_themed_background(self):
         with tempfile.TemporaryDirectory() as tmp:
             bad_detail = os.path.join(tmp, "PageDetailView.swift")
@@ -117,6 +132,22 @@ class FoldableLayoutAuditTests(unittest.TestCase):
             violations = AUDIT.check_wide_readable_column_alignment(bad_detail)
             tags = {item.split("]")[0].split("[")[-1] for item in violations}
             self.assertEqual(tags, {"WIDE_READABLE_CENTER", "WIDE_DETAIL_THEME_BG"})
+
+    def test_detects_wide_header_top_inset_and_full_width_divider_regression(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_detail = os.path.join(tmp, "PageDetailView.swift")
+            with open(bad_detail, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "struct PageDetailView {\n"
+                    "    var body: some View {\n"
+                    "        VStack {}.padding(.top, idiom == .iPad ? 36 : 0)\n"
+                    "        .overlay(Divider(), alignment: .bottom)\n"
+                    "    }\n"
+                    "}\n"
+                )
+            violations = AUDIT.check_wide_header_safe_area(bad_detail)
+            tags = {item.split("]")[0].split("[")[-1] for item in violations}
+            self.assertEqual(tags, {"WIDE_HEADER_TOP_INSET", "HEADER_DIVIDER_ALIGNMENT"})
 
     def test_detects_hero_cta_long_label_and_wrapping(self):
         with tempfile.TemporaryDirectory() as tmp:

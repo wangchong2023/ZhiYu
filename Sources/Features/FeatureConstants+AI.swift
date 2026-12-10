@@ -457,7 +457,8 @@ extension FeatureConstants {
         static let conflictSidebarCompact: CGFloat = 180
         static let donutInnerRadiusRatio: CGFloat = 0.65
         static let iPadTabBarTopOffset: CGFloat = 48
-        static let iPadDetailTopOffset: CGFloat = 36
+        /// 宽画布（iPad 悬浮 TabBar / iPhone Duo 展开态）顶部工具条避让量
+        static let wideCanvasDetailTopOffset: CGFloat = 36
     }
 
     enum MedalAnimationScale {
