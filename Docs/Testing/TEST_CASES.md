@@ -218,7 +218,7 @@
   - `UT-MAC-06`：任务中心 4-KPI 状态计数与筛选后选中回退。
   - `UT-MAC-08`：`SplitPaneWidthStore` 过窄/过宽极值持久化钳制与缺失 Key 默认值。
   - `UT-MAC-09`：`MermaidSegmentParser` 多块提取与未闭合围栏优雅降级。
-  - `UT-MAC-10`：`isWideCanvasLayout` 在 macOS / Mac Catalyst / iPadOS（Regular vs Compact）/ iPhone / watchOS 下的全形态分发断言。
+  - `UT-MAC-10`：`isWideCanvasLayout` 在 macOS / iPadOS（Regular vs Compact）/ iPhone / watchOS 下的全形态分发断言。
 - **macOS UI 自动化测试**（[MacNativeUITests.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Tests/UI_Mac/MacNativeUITests.swift)）：
   - `UI-MAC-01` ~ `UI-MAC-06`：全局底部状态栏可见性、`⌘1`~`⌘6` / `⌘⇧F` / `⌥⌘I` 快捷导航与宽画布三栏/双栏无弹窗切换验收。
   - `UT-MAC-11` ~ `UT-MAC-15`：V3 新增双栏持久化 Key 唯一性校验（`lint` / `tagCloud` / `pluginCenter` 等 8 个工作台分栏无冲突）。

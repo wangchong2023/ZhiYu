@@ -66,7 +66,7 @@ struct AdaptiveSidebarView: View {
     @Binding var selectedTab: AppTab
     
     var body: some View {
-        // 在 iOS/Mac Catalyst 平台上，SwiftUI List 的单选绑定（selection）仅支持可选值类型（Optional）。
+        // 在 iOS 平台上，SwiftUI List 的单选绑定（selection）仅支持可选值类型（Optional）。
         // 因此通过自定义 Binding 将 Binding<AppTab> 桥接转换为 Binding<AppTab?>，以通过编译并保持行为一致。
         List(selection: Binding<AppTab?>(
             get: {

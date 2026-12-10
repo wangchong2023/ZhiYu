@@ -127,7 +127,7 @@ struct SettingsView: View {
         @Bindable var router = router
         
         Group {
-            if idiom == .macCatalyst || idiom == .mac {
+            if idiom == .mac {
                 ZStack {
                     themeManager.pageBackground()
                         .ignoresSafeArea()
@@ -355,7 +355,7 @@ struct SettingsView: View {
             .navigationTitle(section.displayName)
             .appNavigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !(idiom == .macCatalyst || idiom == .mac) {
+                if idiom != .mac {
                     ToolbarItem(placement: .confirmationAction) {
                         doneButton(router: router)
                     }

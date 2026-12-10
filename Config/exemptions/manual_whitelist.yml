@@ -981,13 +981,13 @@ swiftui_uikit_supplement:
   category:
   - doc-drift
 - symbol: UIApplication
-  reason: UIKit 应用单例（文档描述 Catalyst 替换前符号）
+  reason: UIKit 应用单例（历史文档兼容说明）
   added: 2026-11-19
   expiry_check: true
   category:
   - doc-drift
 - symbol: UIScreen
-  reason: UIKit 屏幕（文档描述 Catalyst 替换前符号）
+  reason: UIKit 屏幕（历史文档兼容说明）
   added: 2026-11-19
   expiry_check: true
   category:

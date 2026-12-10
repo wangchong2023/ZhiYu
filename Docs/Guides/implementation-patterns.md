@@ -307,19 +307,14 @@ class GoogleAuthStrategy: AuthStrategy { ... }
 #endif
 ```
 
-#### 方案 5：InterfaceIdiom 运行时判断 Mac Catalyst
+#### 方案 5：桌面端统一 `.mac` 运行时判断
 
-适用于 Mac Catalyst 专属逻辑。
+Mac Catalyst 已废弃，`InterfaceIdiom` 不再提供 `.macCatalyst`。桌面端逻辑统一使用原生 macOS 分支。
 
 ```swift
-// ❌ Before — 编译期宏
-#if targetEnvironment(macCatalyst)
-let isCatalyst = true
-#endif
-
-// ✅ After — 运行时 Trait
+// ✅ 统一使用原生 macOS 判断
 @Environment(\.interfaceIdiom) private var idiom
-let isCatalyst = (idiom == .macCatalyst)
+let isDesktop = (idiom == .mac)
 ```
 
 ### 复合条件简化

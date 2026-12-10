@@ -18,7 +18,7 @@ import UFPCore
 import Dependencies
 @testable import ZhiYuUnitTestHost
 
-#if os(iOS) && !targetEnvironment(macCatalyst)
+#if os(iOS)
 import ActivityKit
 #endif
 
@@ -104,7 +104,7 @@ final class IOSPlatformsExhaustiveTests: XCTestCase {
     // MARK: - 3. AIProcessingAttributes 实时活动与灵动岛状态机深测
 
     func testAIProcessingAttributes_LiveActivityContentState() throws {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         let startTime = Date()
         let attributes = AIProcessingAttributes(taskName: "AI 知识深度合成", startTime: startTime)
         XCTAssertEqual(attributes.taskName, "AI 知识深度合成")

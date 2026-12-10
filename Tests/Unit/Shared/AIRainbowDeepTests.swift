@@ -102,16 +102,12 @@ final class AIRainbowDeepTests: XCTestCase {
     }
 
     func testAIRainbowBadgeHelper_ResolveControlCenterWidth() {
-        // Mac Catalyst 自适应宽度
-        let macWidth = AIRainbowBadgeHelper.resolveControlCenterWidth(isPad: false, isMacCatalyst: true)
-        XCTAssertEqual(macWidth, DesignTokens.Spacing.Sidebar.macCompactWidth)
-
         // iPad 自适应宽度
-        let padWidth = AIRainbowBadgeHelper.resolveControlCenterWidth(isPad: true, isMacCatalyst: false)
+        let padWidth = AIRainbowBadgeHelper.resolveControlCenterWidth(isPad: true)
         XCTAssertEqual(padWidth, DesignTokens.Spacing.Sidebar.padSidebarWidth)
 
         // iPhone / 默认浮窗宽度
-        let phoneWidth = AIRainbowBadgeHelper.resolveControlCenterWidth(isPad: false, isMacCatalyst: false)
+        let phoneWidth = AIRainbowBadgeHelper.resolveControlCenterWidth(isPad: false)
         XCTAssertEqual(phoneWidth, DesignTokens.Spacing.Sidebar.popoverDefaultWidth)
     }
 

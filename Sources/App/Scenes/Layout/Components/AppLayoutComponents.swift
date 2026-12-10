@@ -79,7 +79,7 @@ extension ContentView {
             if appEnv.screenClass != .compact {
                 adaptiveSplitView(tintColor: tintColor)
             } else {
-                if #available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *) {
+                if #available(iOS 18.0, macOS 15.0, *) {
                     modernTabView(tintColor: tintColor)
                 } else {
                     legacyTabView(tintColor: tintColor)
@@ -90,13 +90,13 @@ extension ContentView {
             if navigationLayoutPolicy.prefersLegacyTabView {
                 legacyTabView(tintColor: tintColor)
             } else if appEnv.screenClass != .compact {
-                if #available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *) {
+                if #available(iOS 18.0, macOS 15.0, *) {
                     modernTabView(tintColor: tintColor)
                 } else {
                     legacyTabView(tintColor: tintColor)
                 }
             } else {
-                if #available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *) {
+                if #available(iOS 18.0, macOS 15.0, *) {
                     modernTabView(tintColor: tintColor)
                 } else {
                     legacyTabView(tintColor: tintColor)
@@ -211,7 +211,7 @@ extension ContentView {
     
     // MARK: - TabViews
 
-    @available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *)
+    @available(iOS 18.0, macOS 15.0, *)
     @ViewBuilder
 
     /// modernTabView

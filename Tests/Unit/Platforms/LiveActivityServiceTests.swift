@@ -13,7 +13,7 @@ import XCTest
 final class LiveActivityServiceTests: XCTestCase {
 
     func testContentStateCodableContract() throws {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         let originalState = AIProcessingAttributes.ContentState(
             progress: 0.75,
             status: "Synthesis Processing",
@@ -40,7 +40,7 @@ final class LiveActivityServiceTests: XCTestCase {
     }
 
     func testActivityKindEnumRawValues() {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         XCTAssertEqual(ActivityKind.synthesis.rawValue, "synthesis")
         XCTAssertEqual(ActivityKind.ingestOCR.rawValue, "ingestOCR")
         XCTAssertEqual(ActivityKind.voiceNote.rawValue, "voiceNote")

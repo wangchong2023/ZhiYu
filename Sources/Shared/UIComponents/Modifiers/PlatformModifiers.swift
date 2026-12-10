@@ -140,7 +140,7 @@ private struct SidebarAdaptableTabViewModifier: ViewModifier {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, macCatalyst 18.0, *),
+        if #available(iOS 18.0, *),
            UIDevice.current.userInterfaceIdiom == .phone,
            horizontalSizeClass == .regular {
             content.tabViewStyle(.sidebarAdaptable)

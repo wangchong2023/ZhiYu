@@ -30,15 +30,15 @@ final class PlatformTraitsTests: XCTestCase {
     #else
     func testInterfaceIdiomDefaultIsIPhoneOrIPadOnIOS() {
         let idiom = InterfaceIdiomKey.defaultValue
-        XCTAssertTrue(idiom == .iPhone || idiom == .iPad || idiom == .macCatalyst)
+        XCTAssertTrue(idiom == .iPhone || idiom == .iPad)
     }
     #endif
 
     // MARK: - InterfaceIdiom 枚举完整性
 
     func testInterfaceIdiomAllCases() {
-        let allCases: [InterfaceIdiom] = [.iPhone, .iPad, .mac, .macCatalyst, .watch]
-        XCTAssertEqual(allCases.count, 5)
+        let allCases: [InterfaceIdiom] = [.iPhone, .iPad, .mac, .watch]
+        XCTAssertEqual(allCases.count, 4)
     }
 
     // MARK: - supportsTouch 默认值

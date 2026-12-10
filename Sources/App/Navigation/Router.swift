@@ -174,7 +174,7 @@ final class Router: TestStateResettable {
     var sidebarSelection: SidebarSelection? {
         didSet {
             // 每次侧边栏选中项发生变动（无论切换还是置空），均需将导航路径清空。
-            // 这是为了防止在 iPadOS/Mac Catalyst 上，因详情页导航栈（NavigationPath）历史残留
+            // 这是为了防止在 iPadOS 上，因详情页导航栈（NavigationPath）历史残留
             // 导致详情页面被之前的 push 页面盖住，从而表现为"点击菜单右侧无变化"的经典 Bug。
             path = NavigationPath()
             

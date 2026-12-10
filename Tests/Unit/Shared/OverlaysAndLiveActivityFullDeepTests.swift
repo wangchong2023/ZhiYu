@@ -77,7 +77,7 @@ final class OverlaysAndLiveActivityFullDeepTests: XCTestCase {
 
     // MARK: - 4. 灵动岛与跨端小组件视图测试
 
-    #if os(iOS) && !targetEnvironment(macCatalyst)
+    #if os(iOS)
     func testLiveActivityView_WidgetInstantiation() {
         let widget = LiveActivityView()
         XCTAssertNotNil(widget.body)

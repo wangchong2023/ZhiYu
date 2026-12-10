@@ -8,13 +8,13 @@
 //  系统层级：[Shared] 平台适配层 — ZIPFoundation 库适配器
 //  核心职责：ZIPFoundation 开源库唯一适配层。
 //           封装 ZIP 压缩（zip）与解压（extractContents），上层禁止直接 import ZIPFoundation。
-//           由 iOSPlatformRegistrar 注册，适用于 iOS + Mac Catalyst 平台。
+//           由 iOSPlatformRegistrar 注册，适用于 iOS 平台。
 //
 import Foundation
 import UFPCore
 import ZIPFoundation
 
-/// ZIPFoundation 归档适配层（适用于 iOS 和 Mac Catalyst）
+/// ZIPFoundation 归档适配层（适用于 iOS）
 final class ZIPFoundationArchiver: FileArchiverProtocol, Sendable {
 
     private enum ArchiverLimits {

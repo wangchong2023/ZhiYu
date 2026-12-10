@@ -66,9 +66,9 @@ extension DesignTokens {
         public static let welcomeHeroCircleSize: CGFloat = DesignTokens.Spacing.Metrics.welcomeHeroCircleSize
         public static let welcomeHeroIconSize: CGFloat = DesignTokens.Spacing.Metrics.welcomeHeroIconSize
         public static let statCardMinWidth: CGFloat = DesignTokens.Spacing.Metrics.statCardMinWidth
-        /// macOS/Catalyst 最小窗口宽度 (800px)
+        /// macOS 最小窗口宽度 (800px)
         public static let minWindowWidth: CGFloat = DesignTokens.Spacing.Metrics.minWindowWidth
-        /// macOS/Catalyst 最小窗口高度 (600px)
+        /// macOS 最小窗口高度 (600px)
         public static let minWindowHeight: CGFloat = DesignTokens.Spacing.Metrics.minWindowHeight
         /// Mac 主窗口默认宽度 (1200pt)
         public static let macMainWindowWidth: CGFloat = 1200

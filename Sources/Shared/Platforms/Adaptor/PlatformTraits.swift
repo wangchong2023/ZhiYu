@@ -13,14 +13,10 @@ import UFPCore
 // MARK: - InterfaceIdiom 枚举
 
 /// 当前设备形态（运行时读取，替代编译时 #if os()）
-///
-/// - Note: 保留 `macCatalyst` case 以精确区分原生 macOS 与 Mac Catalyst，
-///   消除 `#if targetEnvironment(macCatalyst)` 宏。
 public enum InterfaceIdiom: Sendable, Equatable {
     case iPhone
     case iPad
     case mac
-    case macCatalyst
     case watch
 }
 
@@ -98,7 +94,7 @@ extension EnvironmentValues {
 internal struct SupportsTouchKey: EnvironmentKey {
     static let defaultValue: Bool = {
         let idiom = InterfaceIdiomKey.defaultValue
-        return idiom != .mac && idiom != .macCatalyst
+        return idiom != .mac
     }()
 }
 
@@ -126,16 +122,16 @@ extension EnvironmentValues {
         set { self[SupportsFullScreenImmersiveKey.self] = newValue }
     }
 
-    /// 当前画布是否为宽屏工作台（macOS / Mac Catalyst 恒为 true；iPadOS 非 compact 宽窗为 true；iPhone / watchOS 为 false）
+    /// 当前画布是否为宽屏工作台（macOS 恒为 true；iPadOS 非 compact 宽窗为 true；iPhone / watchOS 为 false）
     public var isWideCanvas: Bool {
         isWideCanvasLayout(idiom: interfaceIdiom, isCompactWidth: !prefersTabNavigation)
     }
 }
 
-/// 纯函数判定当前设备与窗口宽度是否启用宽屏工作台（支持单元测试直接验证四形态断点与折叠屏展开态）
+/// 纯函数判定当前设备与窗口宽度是否启用宽屏工作台（支持单元测试直接验证平台形态断点与折叠屏展开态）
 public func isWideCanvasLayout(idiom: InterfaceIdiom, isCompactWidth: Bool = false) -> Bool {
     switch idiom {
-    case .mac, .macCatalyst:
+    case .mac:
         return true
     case .iPad, .iPhone:
         return !isCompactWidth

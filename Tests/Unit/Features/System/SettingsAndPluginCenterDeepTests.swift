@@ -24,7 +24,7 @@ final class SettingsAndPluginCenterDeepTests: XCTestCase {
         setupFullMockEnvironment()
     }
 
-    // MARK: - 1. SettingsView 紧凑与 Catalyst 模式深度测试
+    // MARK: - 1. SettingsView 紧凑与 macOS 模式深度测试
 
     func testSettingsView_CompactListAndAllSections_RendersAndInteracts() async {
         let rawSettings = SettingsView()

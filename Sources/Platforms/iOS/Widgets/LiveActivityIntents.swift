@@ -12,7 +12,7 @@
 import Foundation
 import AppIntents
 
-#if os(iOS) && !targetEnvironment(macCatalyst)
+#if os(iOS)
 /// 灵动岛展开态「取消任务」交互意图
 struct CancelAIProcessingIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = .init("cancel", table: "Common")

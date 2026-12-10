@@ -11,7 +11,7 @@
 #if os(macOS)
 import AppKit
 
-/// macOS 环境能力实现 (含 Catalyst)
+/// macOS 环境能力实现
 final class MacAppEnvironment: AppEnvironmentProtocol {
     var screenClass: ScreenClass { return .expansive }
     

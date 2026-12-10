@@ -18,7 +18,6 @@ final class WorkspaceV2LayoutTests: XCTestCase {
     func testWideCanvasLayoutDistributionAcrossDeviceIdioms() {
         XCTAssertTrue(isWideCanvasLayout(idiom: .mac, isCompactWidth: false))
         XCTAssertTrue(isWideCanvasLayout(idiom: .mac, isCompactWidth: true))
-        XCTAssertTrue(isWideCanvasLayout(idiom: .macCatalyst, isCompactWidth: false))
         XCTAssertTrue(isWideCanvasLayout(idiom: .iPad, isCompactWidth: false))
         XCTAssertFalse(isWideCanvasLayout(idiom: .iPad, isCompactWidth: true))
         // UT-DUO-01: 折叠屏 iPhone Duo 展开态（non-compact）启用宽画布，折叠态保持单栏

@@ -194,12 +194,12 @@ final class ExtractedAtomicComponentsTests: XCTestCase {
         XCTAssertNotNil(AIRainbowBadgeHelper.resolveGlowColor(isLocalReady: true))
         XCTAssertNotNil(AIRainbowBadgeHelper.resolveGlowColor(isLocalReady: false))
         XCTAssertEqual(
-            AIRainbowBadgeHelper.resolveControlCenterWidth(isPad: false, isMacCatalyst: true),
-            DesignTokens.Spacing.Sidebar.macCompactWidth
+            AIRainbowBadgeHelper.resolveControlCenterWidth(isPad: true),
+            DesignTokens.Spacing.Sidebar.padSidebarWidth
         )
         XCTAssertEqual(
-            AIRainbowBadgeHelper.resolveControlCenterWidth(isPad: true, isMacCatalyst: false),
-            DesignTokens.Spacing.Sidebar.padSidebarWidth
+            AIRainbowBadgeHelper.resolveControlCenterWidth(isPad: false),
+            DesignTokens.Spacing.Sidebar.popoverDefaultWidth
         )
         XCTAssertEqual(
             AIRainbowBadgeHelper.formatMemoryInGB(UInt64(8) * 1024 * 1024 * 1024),

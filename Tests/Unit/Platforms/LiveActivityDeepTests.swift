@@ -23,7 +23,7 @@ final class LiveActivityDeepTests: XCTestCase {
     }
 
     func testAIProcessingAttributesDataFlow() {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         let attr = AIProcessingAttributes(
             taskName: "AI Synthesis Lab",
             startTime: Date()
@@ -435,7 +435,7 @@ final class LiveActivityDeepTests: XCTestCase {
     }
 
     func testAIProcessingAttributes_TaskIDAndPhaseLifecycleCodable() throws {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         let taskID = UUID().uuidString
         let attr = AIProcessingAttributes(
             taskName: "深度合成",

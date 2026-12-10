@@ -200,7 +200,7 @@ struct iOSPlatformRegistrar {
 | ViewBuilder 运行时分支 | 6 | `@Environment(\.interfaceIdiom) private var idiom` + `if idiom == .watch { ... } else { ... }` |
 | 业务逻辑 DI 容器 | 12 | 移除宏包裹，依赖 `WatchPlatformRegistrar` 不注册 watchOS 不支持的服务 |
 | 框架依赖 canImport | 8 | `#if canImport(UIKit)` 替代 `#if !os(watchOS)` |
-| Mac Catalyst 运行时判断 | 1 | `InterfaceIdiom.macCatalyst` 替代 `#if targetEnvironment(macCatalyst)` |
+| Mac Catalyst 运行时判断（已废弃） | 1 | 原生 macOS 升级后删除，桌面端统一 `.mac` 运行时判断 |
 | 复合条件简化 | 1 | `#if canImport(AppAuth)` 替代 `#if canImport(AppAuth) && !os(watchOS)` |
 
 ### 4.3 历史阶段消除明细
@@ -257,17 +257,12 @@ struct AdaptiveNavigationView: View {
 }
 ```
 
-### 5.3 Mac Catalyst 运行时判断
+### 5.3 桌面端运行时判断（Catalyst 已废弃）
 
 ```swift
-// ❌ 旧模式 — 编译期宏
-#if targetEnvironment(macCatalyst)
-let isCatalyst = true
-#endif
-
-// ✅ 新模式 — 运行时 Trait
+// ✅ 原生 macOS 统一判断
 @Environment(\.interfaceIdiom) private var idiom
-let isCatalyst = (idiom == .macCatalyst)
+let isDesktop = (idiom == .mac)
 ```
 
 ---

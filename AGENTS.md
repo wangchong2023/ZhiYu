@@ -34,6 +34,7 @@
 | `Docs/Design/SECURITY_THREAT_MODEL.md` | 安全威胁模型 |
 | `Docs/Design/RAG_GOVERNANCE.md` | RAG 治理（分块策略、召回率、评估闭环） |
 | `Docs/Design/UI_COMPONENTS.md` | 通用 UI 组件库规范 |
+| `Docs/Design/NAVIGATION_DEPTH_AUDIT.md` | 🆕 导航层级与模态嵌套审计（含 macCatalyst 死代码清理清单与分平台问题台账） |
 | `Docs/Design/PLUGIN_SDK.md` | 插件 SDK 接口与沙箱规范 |
 | `Docs/Design/PLUGIN_MARKET_HLD.md` | 插件市场高层设计（变现、StoreKit、沙箱网关） |
 | `Docs/Design/VERSION_MANAGEMENT.md` | 版本管理规范 |

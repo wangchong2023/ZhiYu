@@ -113,7 +113,7 @@ public struct AdaptiveSplitPane<Leading: View, Trailing: View>: View {
                     .frame(maxHeight: .infinity)
                     .clipped()
 
-                if idiom == .mac || idiom == .macCatalyst {
+                if idiom == .mac {
                     draggableDivider
                 } else {
                     Divider()

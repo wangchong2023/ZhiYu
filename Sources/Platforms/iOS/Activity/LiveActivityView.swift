@@ -10,7 +10,7 @@
 //
 
 import SwiftUI
-#if os(iOS) && !targetEnvironment(macCatalyst)
+#if os(iOS)
 import ActivityKit
 import WidgetKit
 import UFPDesignSystem

@@ -190,7 +190,7 @@ extension View {
     /// 在 iPad/Mac 大屏使用 `.form` 级别尺寸（约 540×680pt）
     @ViewBuilder
     func applyPresentationSizing() -> some View {
-        if #available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             self.presentationSizing(.form)
         } else {
             self
@@ -203,7 +203,7 @@ extension View {
     /// 在 iPad/Mac 大屏使用 `.page` 级别尺寸，充分利用可用空间
     @ViewBuilder
     func applyPagePresentationSizing() -> some View {
-        if #available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             // iOS 18+ / macOS 15+ 使用 .page 撑满更大区域，比 .form 更宽更高
             applyPageSizing()
         } else {
@@ -241,7 +241,7 @@ extension View {
 
     /// iOS 18+ `.page` 级别弹窗尺寸适配（内部共享）
     /// 统一封装 `.presentationSizing(.page) + .presentationDetents([.large])` 的重复模式。
-    @available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *)
+    @available(iOS 18.0, macOS 15.0, *)
     @ViewBuilder
     fileprivate func applyPageSizing() -> some View {
         self

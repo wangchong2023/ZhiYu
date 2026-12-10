@@ -54,11 +54,9 @@ public enum AIRainbowBadgeHelper {
         }
     }
 
-    /// 解析控制中枢在不同设备上的自适应宽度
-    public static func resolveControlCenterWidth(isPad: Bool, isMacCatalyst: Bool) -> CGFloat {
-        if isMacCatalyst {
-            return DesignTokens.Spacing.Sidebar.macCompactWidth
-        } else if isPad {
+    /// 解析控制中枢在 iPad 与紧凑布局下的自适应宽度
+    public static func resolveControlCenterWidth(isPad: Bool) -> CGFloat {
+        if isPad {
             return DesignTokens.Spacing.Sidebar.padSidebarWidth
         } else {
             return DesignTokens.Spacing.Sidebar.popoverDefaultWidth

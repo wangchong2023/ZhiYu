@@ -203,7 +203,7 @@ public final class ChatViewModel: ObservableObject {
     2. **ViewBuilder 运行时分支**：`@Environment(\.interfaceIdiom) private var idiom` + `if idiom == .watch { ... } else { ... }`
     3. **业务逻辑 DI 容器**：移除宏包裹，依赖 `WatchPlatformRegistrar` 不注册 watchOS 不支持的服务
     4. **框架依赖 canImport**：`#if canImport(UIKit)` 替代 `#if !os(watchOS)`
-    5. **Mac Catalyst 运行时判断**：`InterfaceIdiom.macCatalyst` 替代 `#if targetEnvironment(macCatalyst)`
+    5. **桌面端运行时判断**：`InterfaceIdiom.mac` 统一原生 macOS 分支，Catalyst 专属分支已删除
 *   **允许的宏形式**：
     - `#if canImport(框架)` — 框架依赖判断（如 Auth Strategy 依赖 UIKit/AuthenticationServices）
     - `#if targetEnvironment(simulator)` — 运行环境判断（模拟器 vs 真机）

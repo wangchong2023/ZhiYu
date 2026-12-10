@@ -9,7 +9,7 @@
 //  核心职责：实现 Activity 模块的核心业务逻辑服务。
 //
 import Foundation
-#if os(iOS) && !targetEnvironment(macCatalyst)
+#if os(iOS)
 @preconcurrency import ActivityKit
 #endif
 
@@ -43,7 +43,7 @@ final class ActivityService: LiveActivityProtocol {
         Int((sanitizedProgress(rawProgress) * ActivityLimits.percentScale).rounded())
     }
 
-    #if os(iOS) && !targetEnvironment(macCatalyst)
+    #if os(iOS)
     /// 任务 ID 与实时活动的映射表，支持多任务并发展示
     /// `Activity` 非 Sendable，但所有访问均在 `@MainActor` 上下文，由类级隔离保证线程安全。
     private var activeActivities: [UUID: Activity<AIProcessingAttributes>] = [:]
@@ -54,7 +54,7 @@ final class ActivityService: LiveActivityProtocol {
     #endif
 
     private init() {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         let center = CFNotificationCenterGetDarwinNotifyCenter()
         let name = CFNotificationName(ActivityLimits.cancelDarwinNotification as CFString)
         CFNotificationCenterAddObserver(
@@ -103,7 +103,7 @@ final class ActivityService: LiveActivityProtocol {
         currentFileName: String = "",
         estimatedSecondsRemaining: Int = 0
     ) {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         cancelledBeforeStartIDs.remove(id)
         
@@ -172,7 +172,7 @@ final class ActivityService: LiveActivityProtocol {
         currentFileName: String = "",
         estimatedSecondsRemaining: Int = 0
     ) async {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         guard let activity = activeActivities[id] else { return }
         
         let safeProgress = Self.sanitizedProgress(progress)
@@ -196,7 +196,7 @@ final class ActivityService: LiveActivityProtocol {
 
     /// 结束指定任务的实时活动（立即收起，适用于取消/清除）
     func endActivity(id: UUID) async {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         guard let activity = activeActivities.removeValue(forKey: id) else {
             cancelledBeforeStartIDs.insert(id)
             return
@@ -212,7 +212,7 @@ final class ActivityService: LiveActivityProtocol {
 
     /// 按生命周期阶段结束实时活动（完成/失败时短暂停留结果摘要，再自动收起）
     func endActivity(id: UUID, phase: ActivityPhase, finalMessage: String?) async {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         guard let activity = activeActivities.removeValue(forKey: id) else {
             cancelledBeforeStartIDs.insert(id)
             return

@@ -60,7 +60,7 @@ final class SplashAndLockOverlayDeepTests: XCTestCase {
     // MARK: - 4. AIProcessingAttributes 灵动岛属性模型测试
 
     func testAIProcessingAttributes_InitAndContentState() {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         let now = Date()
         let attrs = AIProcessingAttributes(taskName: "批量文档向量化", startTime: now)
         XCTAssertEqual(attrs.taskName, "批量文档向量化")

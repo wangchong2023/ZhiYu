@@ -73,8 +73,8 @@ let package = Package(
             dependencies: [
                 .product(name: "UFPCore", package: "UFPCore"),
                 .product(name: "Dependencies", package: "swift-dependencies"),
-                .product(name: "Lottie", package: "lottie-ios", condition: .when(platforms: [.iOS, .macOS, .macCatalyst])),
-                .product(name: "MarkdownUI", package: "swift-markdown-ui", condition: .when(platforms: [.iOS, .macOS, .macCatalyst]))
+                .product(name: "Lottie", package: "lottie-ios", condition: .when(platforms: [.iOS, .macOS])),
+                .product(name: "MarkdownUI", package: "swift-markdown-ui", condition: .when(platforms: [.iOS, .macOS]))
             ],
             resources: [
                 .process("Resources"),

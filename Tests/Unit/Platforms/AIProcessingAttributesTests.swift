@@ -11,7 +11,7 @@
 import XCTest
 @testable import ZhiYuUnitTestHost
 
-#if os(iOS) && !targetEnvironment(macCatalyst)
+#if os(iOS)
 import ActivityKit
 
 final class AIProcessingAttributesTests: XCTestCase {

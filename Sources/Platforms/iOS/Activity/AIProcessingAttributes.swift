@@ -10,7 +10,7 @@
 //
 import Foundation
 
-#if os(iOS) && !targetEnvironment(macCatalyst)
+#if os(iOS)
 import ActivityKit
 
 /// AI 治理/处理任务的实时活动属性
