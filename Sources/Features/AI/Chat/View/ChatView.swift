@@ -48,6 +48,7 @@ struct ChatViewContent: View {
     @State private var selectedPrompt: String?
     @State var showPromptWorkshop = false
     @State private var showMacContextInspector = true
+    @State private var showContextSheet = false
     @State private var showWideHistoryDrawer = false
     @State var scrollTargetMessageID: UUID?
     @State var contextFilterText = ""
@@ -90,7 +91,13 @@ struct ChatViewContent: View {
                     .appToolbarButtonStyle()
 
                     Button {
-                        withAnimation(.appStandard) { showMacContextInspector.toggle() }
+                        withAnimation(.appStandard) {
+                            if idiom == .mac {
+                                showMacContextInspector.toggle()
+                            } else {
+                                showContextSheet.toggle()
+                            }
+                        }
                     } label: {
                         Image(systemName: DesignTokens.Icons.sidebarToggle)
                             .scaleEffect(x: -1, y: 1)
@@ -103,12 +110,18 @@ struct ChatViewContent: View {
         .modifier(ChatContextInspectorModifier(
             idiom: idiom,
             isWideCanvas: isWideCanvas,
-            isPresented: $showMacContextInspector,
+            isPresented: idiom == .mac ? $showMacContextInspector : $showContextSheet,
             inspectorContent: { macContextInspectorPane }
         ))
         .onReceive(NotificationCenter.default.publisher(for: .toggleInspector)) { _ in
             if isWideCanvas {
-                withAnimation(.appStandard) { showMacContextInspector.toggle() }
+                withAnimation(.appStandard) {
+                    if idiom == .mac {
+                        showMacContextInspector.toggle()
+                    } else {
+                        showContextSheet.toggle()
+                    }
+                }
             }
         }
         .onChange(of: coordinator.exportURL?.id) { _, newID in
@@ -215,6 +228,7 @@ struct ChatViewContent: View {
                     .environment(coordinator)
                     .frame(maxWidth: DesignTokens.Metrics.macReadableContentWidth)
                     Spacer(minLength: DesignTokens.Spacing.standardPadding)
+                    Spacer(minLength: DesignTokens.Spacing.huge)
                 }
                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }

@@ -27,7 +27,7 @@ extension ContentView {
                     mainContent(tintColor: tintColor)
                         // 桌面分栏持有原生窗口工具栏，切换笔记本时保留分栏实例。
                         .id(idiom == .mac && appEnv.screenClass != .compact ? nil : vaultID)
-                        .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
+                        .transition(.opacity)
                 } else {
                     NavigationStack {
                         NotebookHubView()
@@ -222,26 +222,31 @@ extension ContentView {
         TabView(selection: $router.selectedTab) {
             Tab(AppTab.knowledge.displayTitle, systemImage: AppTab.knowledge.icon, value: AppTab.knowledge) {
                 knowledgeTabContent
+                    .appHiddenTabBarBackground()
             }
             .accessibilityIdentifier("Knowledge")
 
             Tab(AppTab.chat.displayTitle, systemImage: AppTab.chat.icon, value: AppTab.chat) {
                 chatTabContent
+                    .appHiddenTabBarBackground()
             }
             .accessibilityIdentifier("Chat")
 
             Tab(AppTab.ingest.displayTitle, systemImage: AppTab.ingest.icon, value: AppTab.ingest) {
                 ingestTabContent
+                    .appHiddenTabBarBackground()
             }
             .accessibilityIdentifier("Ingest")
 
             Tab(AppTab.synthesis.displayTitle, systemImage: AppTab.synthesis.icon, value: AppTab.synthesis) {
                 synthesisTabContent
+                    .appHiddenTabBarBackground()
             }
             .accessibilityIdentifier("Synthesis")
 
             Tab(AppTab.graph.displayTitle, systemImage: AppTab.graph.icon, value: AppTab.graph) {
                 graphTabContent
+                    .appHiddenTabBarBackground()
             }
             .accessibilityIdentifier("Graph")
         }

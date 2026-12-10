@@ -82,10 +82,14 @@ public extension View {
         if #available(iOS 18.0, macCatalyst 18.0, *),
            UIDevice.current.userInterfaceIdiom == .phone {
             self.tabViewStyle(.sidebarAdaptable)
-                .toolbarBackground(.hidden, for: .tabBar)
         } else {
-            self.toolbarBackground(.hidden, for: .tabBar)
+            self
         }
+    }
+
+    /// 隐藏 TabBar 默认系统底色（需挂载在 Tab 内容视图上，使外层主题背景透出到顶部悬浮 TabBar 后方）
+    func appHiddenTabBarBackground() -> some View {
+        self.toolbarBackground(.hidden, for: .tabBar)
     }
 
     /// 仅在 iOS 隐藏 Navigation Bar Back Button
@@ -151,6 +155,7 @@ public extension View {
     ) -> some View { self }
     func keyboardDismissOnTapIfAvailable() -> some View { self }
     func appTabViewSidebarAdaptable() -> some View { self }
+    func appHiddenTabBarBackground() -> some View { self }
 }
 #endif
 

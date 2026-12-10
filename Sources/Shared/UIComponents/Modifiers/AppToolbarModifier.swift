@@ -81,6 +81,7 @@ struct AppTabToolbarModifier<Trailing: View>: ViewModifier {
                 }
             }
             .appToolbarBackgroundHidden()
+            .appHiddenTabBarBackground()
     }
 }
 
