@@ -94,7 +94,7 @@ final class WatchPlatformTests: XCTestCase {
     
     /// 测试 WatchPDFService 降级行为
     @MainActor
-    func testWatchPDFServiceStub() async {
+    func testWatchPDFServiceStub() async throws {
         let service = WatchPDFService()
         
         let dummyData = Data()

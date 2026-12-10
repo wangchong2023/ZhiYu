@@ -308,7 +308,7 @@ extension ContentView {
         @Bindable var router = router
         if appEnv.screenClass == .compact {
             NavigationStack(path: $router.path) {
-                SidebarView(heroNamespace: heroNamespace, selection: $router.sidebarSelection)
+                KnowledgePageListView()
                     .id(router.languageForceUpdate)
                     .navigationDestination(for: AppRoute.self) { route in
                         ViewFactory.makeView(for: route)
@@ -318,6 +318,9 @@ extension ContentView {
                     }
                     .navigationDestination(for: KnowledgePage.self) { page in
                         ViewFactory.makeView(for: .pageDetail(id: page.id))
+                    }
+                    .navigationDestination(for: SidebarRootRoute.self) { _ in
+                        SidebarView(heroNamespace: heroNamespace, selection: $router.sidebarSelection)
                     }
             }
         } else {

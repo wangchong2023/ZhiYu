@@ -45,11 +45,6 @@ final class PageDetailCoordinatorTests: XCTestCase {
         XCTAssertFalse(coordinator.isEditing)
     }
 
-    /// 验证初始 showBacklinks 为 false
-    func testInitialShowBacklinksFalse() {
-        XCTAssertFalse(coordinator.showBacklinks)
-    }
-
     /// 验证初始 showDeleteConfirmation 为 false
     func testInitialShowDeleteConfirmationFalse() {
         XCTAssertFalse(coordinator.showDeleteConfirmation)

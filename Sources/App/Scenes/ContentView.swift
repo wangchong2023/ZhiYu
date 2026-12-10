@@ -377,59 +377,77 @@ private struct MainOverlayCoversModifier: ViewModifier {
             content
         } else {
             content
-                .appFullScreenCover(isPresented: $router.isShowingSettingsSheet) {
-                    SettingsView()
-                        .environment(store)
-                        .environment(router)
-                        .environment(appEnvironment)
-                        .environment(settingsStore)
-                        .environmentObject(onboardingService)
-                        .environment(themeManager)
-                        .environment(\.locale, router.currentLocale)
-                        .preferredColorScheme(themeManager.colorSchemeMode.preferredColorScheme)
+                .appFullScreenCover(item: activeOverlayBinding) { route in
+                    overlayDestination(for: route)
                 }
-                .appFullScreenCover(isPresented: $router.isShowingAISettingsSheet) {
-                    NavigationStack {
-                        AISettingsView()
-                    }
-                    .environment(store)
-                    .environment(router)
-                    .environment(themeManager)
-                    .preferredColorScheme(themeManager.colorSchemeMode.preferredColorScheme)
-                    .applyPagePresentationSizing()
+        }
+    }
+
+    /// 将全局浮层状态收敛为单一可识别路由，避免多个 FullScreenCover 争抢呈现
+    private var activeOverlayBinding: Binding<GlobalOverlayRoute?> {
+        Binding(
+            get: { router.activeGlobalOverlay },
+            set: { route in
+                guard let route else {
+                    router.dismissGlobalOverlay()
+                    return
                 }
-                .appFullScreenCover(isPresented: $router.isShowingProfileSheet) {
-                    NavigationStack {
-                        UserProfileView()
-                    }
-                    .environment(authService)
-                    .globalSheetTheme()
-                    .applyPresentationSizing()
-                }
-                .appFullScreenCover(isPresented: $router.isShowingPlanSheet) {
-                    NavigationStack {
-                        SubscriptionPlanView()
-                    }
-                    .environment(authService)
-                    .globalSheetTheme()
-                    .applyPagePresentationSizing()
-                }
-                .appFullScreenCover(isPresented: $router.isShowingPluginsSheet) {
-                    NavigationStack {
-                        PluginCenterView()
-                    }
-                    .environment(router)
-                    .globalSheetTheme()
-                    .applyPagePresentationSizing()
-                }
-                .appFullScreenCover(isPresented: $router.isShowingAboutSheet) {
-                    NavigationStack {
-                        AboutView()
-                    }
-                    .environment(store)
-                    .globalSheetTheme()
-                    .applyPresentationSizing()
-                }
+                router.presentGlobalOverlay(route)
+            }
+        )
+    }
+
+    /// 单一宿主按路由分派具体浮层内容与环境注入
+    @ViewBuilder
+    private func overlayDestination(for route: GlobalOverlayRoute) -> some View {
+        switch route {
+        case .settings:
+            SettingsView()
+                .environment(store)
+                .environment(router)
+                .environment(appEnvironment)
+                .environment(settingsStore)
+                .environmentObject(onboardingService)
+                .environment(themeManager)
+                .environment(\.locale, router.currentLocale)
+                .preferredColorScheme(themeManager.colorSchemeMode.preferredColorScheme)
+        case .aiSettings:
+            NavigationStack {
+                AISettingsView()
+            }
+            .environment(store)
+            .environment(router)
+            .environment(themeManager)
+            .preferredColorScheme(themeManager.colorSchemeMode.preferredColorScheme)
+            .applyPagePresentationSizing()
+        case .profile:
+            NavigationStack {
+                UserProfileView()
+            }
+            .environment(authService)
+            .globalSheetTheme()
+            .applyPresentationSizing()
+        case .plan:
+            NavigationStack {
+                SubscriptionPlanView()
+            }
+            .environment(authService)
+            .globalSheetTheme()
+            .applyPagePresentationSizing()
+        case .plugins:
+            NavigationStack {
+                PluginCenterView()
+            }
+            .environment(router)
+            .globalSheetTheme()
+            .applyPagePresentationSizing()
+        case .about:
+            NavigationStack {
+                AboutView()
+            }
+            .environment(store)
+            .globalSheetTheme()
+            .applyPresentationSizing()
         }
     }
 }

@@ -19,10 +19,16 @@ import UFPDesignSystem
 /// 统一封装 `⌘K` 快捷键拉起 CommandPaletteView 的交互，避免在多个 TabView 容器中重复书写。
 struct CommandPaletteSheetModifier: ViewModifier {
     @Binding var isPresented: Bool
+    @Environment(Router.self) private var router
+    @Environment(AppStore.self) private var appStore
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $isPresented) {
+            .sheet(isPresented: $isPresented, onDismiss: {
+                router.consumePendingPaletteAction {
+                    appStore.showCreateSheet = true
+                }
+            }) {
                 CommandPaletteView()
                     .presentationDetents([.height(DesignTokens.Metrics.commandPaletteHeight)])
                     .presentationBackground(.clear)

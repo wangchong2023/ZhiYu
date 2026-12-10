@@ -17,7 +17,6 @@ import UFPDesignSystem
 /// 手表端语音简报收听界面
 @MainActor
 struct WatchBriefingView: View {
-    @Environment(\.dismiss) private var dismiss
     @Inject private var watchSync: any WatchSyncProtocol // inject_exempt: ObservableObject 不适合 @Dependency
     
     private enum SpeechSpeed: Float, CaseIterable {
@@ -47,63 +46,61 @@ struct WatchBriefingView: View {
     @State private var delegate = SpeechDelegate()
     
     var body: some View {
-        NavigationStack {
-            VStack(spacing: DesignTokens.SystemSpacing.medium) {
-                if watchSync.isBriefingLoading {
-                    ProgressView(L10n.Watch.briefingSynthesizing)
+        VStack(spacing: DesignTokens.SystemSpacing.medium) {
+            if watchSync.isBriefingLoading {
+                ProgressView(L10n.Watch.briefingSynthesizing)
+                    .foregroundStyle(Color.appAccent)
+            } else if let briefing = watchSync.latestBriefing {
+                ScrollView {
+                    Text(briefing)
+                        .font(.body)
+                        .foregroundStyle(Color.appText)
+                        .padding()
+                }
+            } else {
+                VStack(spacing: DesignTokens.SystemSpacing.element) {
+                    Image(systemName: "headphones")
+                        .font(.largeTitle)
                         .foregroundStyle(Color.appAccent)
-                } else if let briefing = watchSync.latestBriefing {
-                    ScrollView {
-                        Text(briefing)
-                            .font(.body)
-                            .foregroundStyle(Color.appText)
-                            .padding()
+                    Text(L10n.Watch.briefingGetToday)
+                        .font(.headline)
+                    Button(L10n.Watch.briefingGenerateNow) {
+                        watchSync.requestDailyBriefing()
                     }
-                } else {
-                    VStack(spacing: DesignTokens.SystemSpacing.element) {
-                        Image(systemName: "headphones")
-                            .font(.largeTitle)
-                            .foregroundStyle(Color.appAccent)
-                        Text(L10n.Watch.briefingGetToday)
-                            .font(.headline)
-                        Button(L10n.Watch.briefingGenerateNow) {
-                            watchSync.requestDailyBriefing()
-                        }
-                        .tint(Color.appAccent)
-                    }
+                    .tint(Color.appAccent)
                 }
             }
-            .navigationTitle(L10n.Watch.briefingAudioBriefing)
-            .toolbar {
-                if let briefing = watchSync.latestBriefing {
-                    ToolbarItemGroup(placement: .bottomBar) {
-                        Button(action: { togglePlayback(briefing: briefing) }) {
-                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        }
-                        .tint(Color.appAccent)
-
-                        Button(speechSpeed.label) {
-                            speechSpeed.advance()
-                        }
-                        .font(.caption2.monospacedDigit())
-
-                        Button(action: { watchSync.requestDailyBriefing() }) {
-                            Image(systemName: DesignTokens.Icons.refresh)
-                        }
-                        .disabled(watchSync.isBriefingLoading)
-
-                        Button(action: {
-                            synthesizer.stopSpeaking(at: .immediate)
-                            isPlaying = false
-                        }) {
-                            Image(systemName: "stop.fill")
-                        }
-                        .tint(Color.theme.red)
-                    }
-                }
-            }
-            .containerBackground(Color.theme.black.gradient, for: .tabView)
         }
+        .navigationTitle(L10n.Watch.briefingAudioBriefing)
+        .toolbar {
+            if let briefing = watchSync.latestBriefing {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button(action: { togglePlayback(briefing: briefing) }) {
+                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    }
+                    .tint(Color.appAccent)
+
+                    Button(speechSpeed.label) {
+                        speechSpeed.advance()
+                    }
+                    .font(.caption2.monospacedDigit())
+
+                    Button(action: { watchSync.requestDailyBriefing() }) {
+                        Image(systemName: DesignTokens.Icons.refresh)
+                    }
+                    .disabled(watchSync.isBriefingLoading)
+
+                    Button(action: {
+                        synthesizer.stopSpeaking(at: .immediate)
+                        isPlaying = false
+                    }) {
+                        Image(systemName: "stop.fill")
+                    }
+                    .tint(Color.theme.red)
+                }
+            }
+        }
+        .containerBackground(Color.theme.black.gradient, for: .tabView)
         .onAppear {
             setupAudioSession()
             synthesizer.delegate = delegate

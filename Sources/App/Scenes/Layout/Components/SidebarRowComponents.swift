@@ -214,6 +214,15 @@ struct ToolsSection: View {
     
     var body: some View {
         Section {
+            // 全局混合搜索入口
+            SidebarRowWrapper(value: SidebarSelection.tool(.search)) {
+                SidebarIconRow(
+                    icon: DesignTokens.Icons.search,
+                    color: .blue,
+                    title: L10n.Common.Tab.search
+                )
+                .contentShape(Rectangle())
+            }
             // 健康检查（带 lint 问题数量角标）
             SidebarRowWrapper(value: SidebarSelection.tool(.lint)) {
                 SidebarIconRow(

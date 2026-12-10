@@ -37,6 +37,8 @@ struct SynthesisView: View {
     @Environment(\.interfaceIdiom) private var idiom
     @Environment(\.openWindow) private var openWindow
     @State var pdfURL: IdentifiableURL?
+    /// 输出 Sheet 关闭后再呈现的 PDF 预览，避免同一宿主同时呈现两个 Sheet。
+    @State var pendingPDFURL: IdentifiableURL?
 
     @State var exportError: String?
     @State var showExportError = false
@@ -87,6 +89,7 @@ struct SynthesisView: View {
             batchDelete: batchDelete,
             onConfigureAI: { presentAISettings(router: router, idiom: idiom, openWindow: openWindow) },
             synthesisStore: synthesisStore,
+            onOutputDismiss: presentPendingPDFIfNeeded,
             outputSheet: outputSheet
         )
         .onTaskStatusChange(taskCenter)
@@ -282,6 +285,12 @@ struct SynthesisView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func presentPendingPDFIfNeeded() {
+        guard let pending = pendingPDFURL else { return }
+        pendingPDFURL = nil
+        pdfURL = pending
     }
 
     private func navigateToSourcePage(_ pageID: UUID) {

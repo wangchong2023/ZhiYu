@@ -14,7 +14,7 @@ import UFPCore
 
 /// 插件市场条目模型
 @MainActor
-struct MarketPlugin: Codable, Identifiable {
+struct MarketPlugin: Codable, Identifiable, Hashable {
     let id: String
     let version: String
     let author: String

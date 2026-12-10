@@ -525,9 +525,6 @@ final class PageDetailInsightDeepTests: XCTestCase {
         XCTAssertTrue(coordinator.isEditing)
         coordinator.isEditing = false
 
-        coordinator.showBacklinks = true
-        XCTAssertTrue(coordinator.showBacklinks)
-
         coordinator.showIconPicker = true
         XCTAssertTrue(coordinator.showIconPicker)
 

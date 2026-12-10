@@ -47,6 +47,7 @@ struct SettingsView: View {
     @Environment(ThemeManager.self) var themeManager
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.interfaceIdiom) private var idiom
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     
     /// 设置分类枚举，表示各个设置大类（人工智能与插件中心已统一收敛至头像菜单独立入口）
     enum SettingsSection: String, CaseIterable, Identifiable {
@@ -123,11 +124,16 @@ struct SettingsView: View {
     /// 当前悬停的设置分类（用于桌面端即时悬停反馈）
     @State private var hoveredSection: SettingsSection?
     
+    /// iPad 常规宽度与 macOS 共用侧栏 + 详情双栏，紧凑宽度才回退单列列表
+    private var usesSplitLayout: Bool {
+        idiom == .mac || (idiom == .iPad && horizontalSizeClass != .compact)
+    }
+
     var body: some View {
         @Bindable var router = router
         
         Group {
-            if idiom == .mac {
+            if usesSplitLayout {
                 ZStack {
                     themeManager.pageBackground()
                         .ignoresSafeArea()

@@ -58,11 +58,7 @@ struct PageDetailView: View {
     
     private func backlinksButton(coordinator: PageDetailCoordinator) -> some View {
         Button(action: {
-            if idiom == .mac {
-                withAnimation(.appStandard) { showMacInspector.toggle() }
-            } else {
-                coordinator.showBacklinks.toggle()
-            }
+            withAnimation(.appStandard) { showMacInspector.toggle() }
         }) {
             HStack(spacing: DesignTokens.Spacing.tiny) {
                 Image(systemName: DesignTokens.Icons.link)
@@ -227,7 +223,9 @@ struct PageDetailView: View {
                 baseContent.appSubPageToolbar(title: coordinator.page.title) {
                     HStack(spacing: DesignTokens.Spacing.small) {
                         pinButton(coordinator: coordinator)
-                        backlinksButton(coordinator: coordinator)
+                        if idiom == .mac {
+                            backlinksButton(coordinator: coordinator)
+                        }
                         editButton(coordinator: coordinator)
                         aiMenuButton(coordinator: coordinator)
                     }
@@ -257,7 +255,9 @@ struct PageDetailView: View {
                 .lineLimit(1)
             Spacer()
             pinButton(coordinator: coordinator)
-            backlinksButton(coordinator: coordinator)
+            if idiom == .mac {
+                backlinksButton(coordinator: coordinator)
+            }
             editButton(coordinator: coordinator)
             aiMenuButton(coordinator: coordinator)
         }
@@ -387,9 +387,6 @@ struct PageDetailView: View {
                 Button(L10n.Common.cancel, role: .cancel) {}
             } message: {
                 Text(L10n.Knowledge.Page.deleteMessage)
-            }
-            .appAdaptiveSheet(isPresented: Binding(get: { coordinator.showBacklinks }, set: { coordinator.showBacklinks = $0 }), preset: .standard) {
-                BacklinksView(page: coordinator.page)
             }
             .appAdaptiveSheet(isPresented: Binding(get: { coordinator.showIconPicker }, set: { coordinator.showIconPicker = $0 }), preset: .standard) {
                 IconPickerView(

@@ -91,13 +91,13 @@ struct WatchKnowledgeStatsView: View {
         }
     }
     
-    private func loadData() {
+    func loadData() {
         totalPages = keyStore?.integer(forKey: AppConstants.Keys.Storage.watchTotalPages) ?? 0
         totalWords = keyStore?.integer(forKey: AppConstants.Keys.Storage.watchTotalWords) ?? 0
         recentTitles = keyStore?.object(forKey: AppConstants.Keys.Storage.watchRecentTitles) as? [String] ?? []
     }
     
-    private func formatNumber(_ n: Int) -> String {
+    func formatNumber(_ n: Int) -> String {
         if n >= PlatformConstants.WidgetWatch.tenThousandThreshold {
             return String(format: "%.1f%@", Double(n) / PlatformConstants.WidgetWatch.tenThousandDivisor, L10n.Common.unitTenThousand)
         } else if n >= PlatformConstants.WidgetWatch.thousandThreshold {

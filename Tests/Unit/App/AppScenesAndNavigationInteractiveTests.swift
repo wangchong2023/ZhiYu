@@ -61,7 +61,6 @@ final class AppScenesAndNavigationInteractiveTests: XCTestCase {
             .search(query: "测试", filterType: .entity),
             .ingest,
             .graph,
-            .quiz,
             .medalWall
         ]
 

@@ -53,7 +53,7 @@ extension SynthesisView {
                     Image(systemName: DesignTokens.Icons.copy)
                 }
                 .buttonStyle(.plain)
-                Button { exportAction() } label: {
+                Button { exportAction(dismissOutput: true) } label: {
                     Image(systemName: DesignTokens.Icons.export)
                 }
                 .buttonStyle(.plain)
@@ -61,14 +61,20 @@ extension SynthesisView {
         }
     }
 
-    func exportAction() {
+    func exportAction(dismissOutput: Bool = false) {
         guard let doc = selectedDoc else { return }
         Task {
             do {
                 let url = try await synthesisStore.exportSynthesisDocument(doc)
                 await MainActor.run {
-                    self.pdfURL = IdentifiableURL(url: url)
+                    let exportedURL = IdentifiableURL(url: url)
                     HapticFeedback.shared.trigger(.success)
+                    if dismissOutput {
+                        pendingPDFURL = exportedURL
+                        showOutput = false
+                    } else {
+                        self.pdfURL = exportedURL
+                    }
                 }
             } catch {
                 await MainActor.run {

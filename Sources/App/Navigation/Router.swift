@@ -22,6 +22,21 @@ public enum FeatureDomain: String, CaseIterable, Sendable {
     case system
 }
 
+/// 紧凑布局下从知识内容根页进入完整侧栏的导航标记
+struct SidebarRootRoute: Hashable {}
+
+/// 全局模态浮层路由：由单一宿主呈现，确保任意时刻只有一个全屏覆盖层生效
+enum GlobalOverlayRoute: String, Identifiable, Hashable, Sendable {
+    case settings
+    case aiSettings
+    case profile
+    case plan
+    case plugins
+    case about
+
+    var id: String { rawValue }
+}
+
 /// 应用程序路由目标定义
 /// 每个 Case 对应系统中的一个物理视图或逻辑页面。
 public enum AppRoute: Hashable, Identifiable {
@@ -85,9 +100,6 @@ public enum AppRoute: Hashable, Identifiable {
     /// 知识图谱 (可视化展示页面间的关联网络) -> `GraphContainerView`
     case graph
     
-    /// 知识测试 (基于页面的 AI 测验)
-    case quiz
-    
     /// 勋章墙 (展示用户的知识管理成就)
     case medalWall
     public var id: String {
@@ -111,7 +123,6 @@ public enum AppRoute: Hashable, Identifiable {
         case .search(let query, let type): return "search-\(query ?? "")-\(type?.rawValue ?? "all")"
         case .ingest: return "ingest"
         case .graph: return "graph"
-        case .quiz: return "quiz"
         case .medalWall: return "medalWall"
         case .sources: return "sources"
         }
@@ -125,7 +136,7 @@ public enum AppRoute: Hashable, Identifiable {
         case .tagCloud: return .tool(.tagCloud)
         case .taskCenter: return .tool(.taskCenter)
         case .chat: return .tool(.chat)
-        case .synthesis, .quiz: return .tool(.synthesis)
+        case .synthesis: return .tool(.synthesis)
         case .log: return .tool(.log)
         case .collab: return .tool(.collab)
         case .weeklyReport: return .tool(.weeklyReport)
@@ -145,7 +156,7 @@ public enum AppRoute: Hashable, Identifiable {
         switch self {
         case .notebookHub, .pageList, .pageDetail, .tagCloud, .ingest, .graph, .search, .sources:
             return .knowledge
-        case .chat, .synthesis, .taskCenter, .weeklyReport, .quiz:
+        case .chat, .synthesis, .taskCenter, .weeklyReport:
             return .ai
         case .dashboard, .log, .lint, .medalWall:
             return .insight
@@ -261,6 +272,40 @@ final class Router: TestStateResettable {
     
     /// 是否正在显示人工智能参数设置面板
     var isShowingAISettingsSheet: Bool = false
+
+    /// 当前应当呈现的全局浮层（多布尔同时为真时按固定优先级收敛，避免覆盖层竞争）
+    var activeGlobalOverlay: GlobalOverlayRoute? {
+        if isShowingSettingsSheet { return .settings }
+        if isShowingAISettingsSheet { return .aiSettings }
+        if isShowingProfileSheet { return .profile }
+        if isShowingPlanSheet { return .plan }
+        if isShowingPluginsSheet { return .plugins }
+        if isShowingAboutSheet { return .about }
+        return nil
+    }
+
+    /// 呈现指定全局浮层，自动清除其他互斥浮层状态
+    func presentGlobalOverlay(_ route: GlobalOverlayRoute) {
+        dismissGlobalOverlay()
+        switch route {
+        case .settings: isShowingSettingsSheet = true
+        case .aiSettings: isShowingAISettingsSheet = true
+        case .profile: isShowingProfileSheet = true
+        case .plan: isShowingPlanSheet = true
+        case .plugins: isShowingPluginsSheet = true
+        case .about: isShowingAboutSheet = true
+        }
+    }
+
+    /// 清除全部全局浮层状态
+    func dismissGlobalOverlay() {
+        isShowingSettingsSheet = false
+        isShowingAISettingsSheet = false
+        isShowingProfileSheet = false
+        isShowingPlanSheet = false
+        isShowingPluginsSheet = false
+        isShowingAboutSheet = false
+    }
     
     /// 是否正在显示命令面板（CommandPalette，⌘P/⌘K 触发）
     var showCommandPalette: Bool = false
@@ -272,13 +317,8 @@ final class Router: TestStateResettable {
     
     /// 关闭当前显示的全部弹窗与命令面板 (通过单例路由协调)
     func dismissSheet() {
-        isShowingSettingsSheet = false
-        isShowingAISettingsSheet = false
+        dismissGlobalOverlay()
         isShowingProfileMenu = false
-        isShowingProfileSheet = false
-        isShowingPlanSheet = false
-        isShowingPluginsSheet = false
-        isShowingAboutSheet = false
         showCommandPalette = false
     }
 
@@ -323,13 +363,8 @@ final class Router: TestStateResettable {
             selectedTab = .knowledge
             sidebarSelection = nil
             pendingInitialChatPrompt = nil
-            isShowingSettingsSheet = false
             isShowingProfileMenu = false
-            isShowingProfileSheet = false
-            isShowingPlanSheet = false
-            isShowingPluginsSheet = false
-            isShowingAboutSheet = false
-            isShowingAISettingsSheet = false
+            dismissGlobalOverlay()
             showCommandPalette = false
         }
     }
@@ -356,6 +391,37 @@ final class Router: TestStateResettable {
     func navigateToTool(_ tool: ToolItem) {
         sidebarSelection = .tool(tool)
         path = NavigationPath()
+    }
+
+    /// 切换主 Tab，并清空上一 Tab 残留的侧栏选择与推栈路径
+    func switchTab(to tab: AppTab) {
+        selectedTab = tab
+        sidebarSelection = nil
+    }
+
+    /// 命令面板待执行动作，在面板关闭后由宿主统一消费，避免 Sheet 叠 Sheet
+    enum PaletteAction {
+        case newPage
+        case openChat
+        case openPage(UUID)
+    }
+
+    /// 当前挂起的命令面板动作
+    var pendingPaletteAction: PaletteAction?
+
+    /// 消费命令面板动作；新建页面由宿主注入闭包，避免 Router 直接依赖 AppStore
+    func consumePendingPaletteAction(onCreatePage: () -> Void) {
+        guard let action = pendingPaletteAction else { return }
+        pendingPaletteAction = nil
+        switch action {
+        case .newPage:
+            onCreatePage()
+        case .openChat:
+            navigateToTool(.chat)
+        case .openPage(let id):
+            switchTab(to: .knowledge)
+            navigateToPage(id: id)
+        }
     }
     
     /// 打开笔记本前先清空旧笔记本的侧栏选择与详情路径。

@@ -147,7 +147,7 @@ extension SettingsView {
                 Text(L10n.Settings.privacyModeDesc)
             }
         }
-        .appAdaptiveSheet(isPresented: $showUpgradeSheet, preset: .large) {
+        .navigationDestination(isPresented: $showUpgradeSheet) {
             SubscriptionPlanView()
         }
     }

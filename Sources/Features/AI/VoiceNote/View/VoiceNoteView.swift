@@ -24,9 +24,6 @@ struct VoiceNoteView: View {
     }
     
     @Dependency(\.speechService) private var speechService: any SpeechServiceProtocol
-    @Environment(AppStore.self) var store
-    @State private var noteTitle = ""
-    @State private var showSaveSheet = false
     @State private var recordingStartTime: Date?
     @State private var elapsedSeconds: Int = 0
     @Environment(\.dismiss) private var dismiss
@@ -37,8 +34,6 @@ struct VoiceNoteView: View {
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     
     var body: some View {
-        // swiftlint:disable:next redundant_discardable_let
-        let _ = (noteTitle, showSaveSheet)
         AppSheetContainer(title: L10n.Voice.Speech.title, mode: .inspector()) {
             ScrollView {
                 VStack(spacing: DesignTokens.Spacing.standardPadding) {
@@ -63,9 +58,6 @@ struct VoiceNoteView: View {
                 .padding(.top, DesignTokens.Spacing.medium)
                 .padding(.bottom, DesignTokens.Spacing.giant)
             }
-        }
-        .appAdaptiveSheet(isPresented: $showSaveSheet, preset: .compact) {
-            SaveVoiceNoteSheet(speechService: speechService, title: $noteTitle)
         }
         .onReceive(timer) { _ in
             guard speechService.isRecording, let start = recordingStartTime else { return }

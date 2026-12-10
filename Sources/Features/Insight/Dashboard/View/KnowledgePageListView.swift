@@ -151,7 +151,7 @@ struct KnowledgePageListContent: View {
                     if idiom == .iPhone {
                         Button {
                             HapticFeedback.shared.trigger(.selection)
-                            NotificationCenter.default.post(name: .createNewPage, object: nil)
+                            store.showCreateSheet = true
                         } label: {
                             Image(systemName: DesignTokens.Icons.plus)
                                 .font(.title3.weight(.bold))
@@ -171,6 +171,7 @@ struct KnowledgePageListContent: View {
             
         }
         .appSubPageToolbar(title: filterType?.displayName ?? L10n.Common.Sidebar.pageList)
+        .modifier(KnowledgeSidebarEntryToolbarModifier(isVisible: appEnv.screenClass == .compact && router.path.isEmpty))
         .navigationBarBackButtonHidden(false)
         .onAppear { syncWideCanvasSelection() }
         .onChange(of: store.pages.map(\.id)) { _, _ in syncWideCanvasSelection() }
@@ -541,6 +542,26 @@ struct KnowledgePageListContent: View {
                 delta: 1
             )
             return .handled
+        }
+    }
+}
+
+// MARK: - 紧凑根页侧栏入口
+
+/// 仅在 compact 知识 Tab 根页注入侧栏入口，避免过滤列表与详情页重复出现
+private struct KnowledgeSidebarEntryToolbarModifier: ViewModifier {
+    let isVisible: Bool
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if isVisible {
+                ToolbarItem(placement: .platformTopBarLeading) {
+                    NavigationLink(value: SidebarRootRoute()) {
+                        Image(systemName: DesignTokens.Icons.sidebarToggle)
+                    }
+                    .accessibilityLabel(L10n.Common.Sidebar.title)
+                }
+            }
         }
     }
 }

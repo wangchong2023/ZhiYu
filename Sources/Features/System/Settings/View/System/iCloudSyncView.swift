@@ -137,7 +137,7 @@ struct iCloudSyncView: View {
         .onChange(of: coordinator.conflictResolution) { _, newValue in
             settingsStore.iCloudConflictResolution = newValue.rawValue
         }
-        .appAdaptiveSheet(item: $coordinator.activeConflict, preset: .large) { conflictInfo in
+        .navigationDestination(item: $coordinator.activeConflict) { conflictInfo in
             ConflictDiffView(conflictInfo: conflictInfo, store: store)
         }
         .onDisappear {

@@ -116,11 +116,11 @@ public struct ModelLabView: View {
             }
         }
         .animation(.standardAnimation, value: labManager.selectedUseCase)
-        .appAdaptiveSheet(isPresented: $showConfigSheet, preset: .standard) {
-            configurationSheet
-        }
         .appFullScreenCover(item: $labManager.selectedUseCase) { useCase in
             useCaseDetailPanel(for: useCase)
+                .appAdaptiveSheet(isPresented: $showConfigSheet, preset: .standard) {
+                    configurationSheet
+                }
         }
         .onChange(of: tempTemperature) { _, _ in autoSave() }
         .onChange(of: tempTopP) { _, _ in autoSave() }

@@ -282,6 +282,9 @@ final class WatchSyncTests: XCTestCase {
     #if os(watchOS)
     /// 验证 watchOS 端的 WatchWatchSyncService 实现与 WCSessionDelegate 回调行为
     func testWatchWatchSyncServiceImplementation() async {
+        // 清理 App Group 持久化快照，避免前序测试污染初始化状态
+        UserDefaults(suiteName: "group.top.izhiyu.app")?.removePersistentDomain(forName: "group.top.izhiyu.app")
+
         // 1. 实例化 WatchWatchSyncService，测试未激活状态
         var mockState: WCSessionActivationState = .notActivated
         let service = WatchWatchSyncService(activationStateProvider: { mockState })
@@ -304,9 +307,10 @@ final class WatchSyncTests: XCTestCase {
         #endif
         
         // 4. 模拟接收空或者无效的用户信息
+        let textBeforeInvalidUserInfo = service.lastReceivedText
         service.session(session, didReceiveUserInfo: [:])
         service.session(session, didReceiveUserInfo: ["content": 12345]) // 无效类型
-        XCTAssertEqual(service.lastReceivedText, "", "收到无效用户信息时不应更新 text")
+        XCTAssertEqual(service.lastReceivedText, textBeforeInvalidUserInfo, "收到无效用户信息时不应更新 text")
         
         // 5. 模拟接收有效用户信息并验证通知发送
         let expectedContent = "来自手表的同步测试内容"

@@ -19,7 +19,6 @@ final class PageDetailCoordinator {
     @ObservationIgnored @Dependency(\.toastService) private var toastManager
     var page: KnowledgePage
     var isEditing = false
-    var showBacklinks = false
     var showDeleteConfirmation = false
     var showAliasEditor = false
     var newAlias = ""

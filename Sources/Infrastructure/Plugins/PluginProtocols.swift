@@ -12,7 +12,7 @@ import Foundation
 
 /// 插件元数据定义
 @MainActor
-struct PluginManifest: Codable {
+struct PluginManifest: Codable, Hashable {
     let id: String
     let version: String
     let author: String
@@ -58,8 +58,8 @@ struct PluginManifest: Codable {
 }
 
 /// 插件商业化信息
-struct MonetizationInfo: Codable {
-    enum Model: String, Codable {
+struct MonetizationInfo: Codable, Hashable {
+    enum Model: String, Codable, Hashable {
         case free               // 免费
         case donation       // 赞助/打赏
         case subscription // 订阅

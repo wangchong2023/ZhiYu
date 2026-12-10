@@ -14,13 +14,13 @@ import UFPDesignSystem
 // MARK: - 跨平台工具栏位置适配 (收敛至文件作用域单点抽象)
 #if os(macOS)
 @MainActor
-private extension ToolbarItemPlacement {
+extension ToolbarItemPlacement {
     static let platformTopBarTrailing: ToolbarItemPlacement = .primaryAction
     static let platformTopBarLeading: ToolbarItemPlacement = .navigation
 }
 #else
 @MainActor
-private extension ToolbarItemPlacement {
+extension ToolbarItemPlacement {
     static let platformTopBarTrailing: ToolbarItemPlacement = .topBarTrailing
     static let platformTopBarLeading: ToolbarItemPlacement = .topBarLeading
 }

@@ -110,7 +110,7 @@ macOS 的主要问题不是点击层级，而是栏位堆叠与快捷命令失�
 | NAV-10 | P2 | iOS | 没有可见的全局搜索入口，`SearchView` 主要靠 deep link/菜单 | `Sources/App/Scenes/Layout/Components/AppLayoutComponents.swift:379-381`、`Sources/Features/Knowledge/Search/View/SearchView.swift` | 在知识 Tab 工具栏或侧栏增加搜索入口 |
 | NAV-11 | P1 | watchOS | 根页再包 `NavigationStack`，取消按钮 `dismiss()` 无效 | `Sources/Platforms/watchOS/Resources/ZhiYuWatchApp.swift:24-32`、`Sources/Platforms/watchOS/Views/WatchDictationView.swift:25/47-50`、`Sources/Platforms/watchOS/Views/WatchBriefingView.swift:20/50` | 统一由单一 `NavigationStack` 承载，取消改为显式 `@Environment(\.dismiss)` 或状态回退 |
 | NAV-12 | P2 | watchOS | 纵向 Tab 内再嵌横向 TabView，手势冲突 | `Sources/Platforms/watchOS/Views/WatchFlashView.swift:39-68` | 改为单层分页或列表，避免嵌套 Tab |
-| NAV-13 | P2 | watchOS | `WatchCaptureWidget` 无 WidgetBundle/Extension 注册；`WatchVoiceCaptureView` 仅 Preview 引用 | `Sources/Platforms/watchOS/Views/WatchWidgets.swift:32`、`Sources/Platforms/watchOS/WatchVoiceCaptureView.swift`、`project.yml` | 注册 Widget 或删除死代码；语音入口接入真实导航或删除 |
+| NAV-13 | P2 | watchOS | 未注册 watchOS Widget 定义；语音视图仅 Preview 引用 | 已删除（见 FIX-22） | 注册 Widget 或删除死代码；语音入口接入真实导航或删除 |
 
 ---
 
@@ -145,6 +145,25 @@ macOS 的主要问题不是点击层级，而是栏位堆叠与快捷命令失�
 | FIX-01 | 图谱工具栏与详情卡间距过大 | `Spacing.swift` 中 `toolbarPaddingBottomExpanded` 由 150 改为 116 | 已修复 |
 | FIX-02 | 图谱概念指南入口二次弹窗层级过深 | `Sources/Features/Knowledge/Graph/View/Components/GraphInfoPanel.swift` 改为内联展开 `GraphConceptGuideContent`，移除嵌套 Sheet | 已修复 |
 | FIX-03 | macCatalyst 全仓残留 | 删除 `InterfaceIdiom.macCatalyst`；化简全部运行时分枝；移除 `#available`/`#if` Catalyst 条件与注释；删除 `Tests/UI/ZhiYuPlatformUITests.swift` 中的 Catalyst 专用测试类与 CI 脚本；移除 SPM `.macCatalyst` 条件 | 已修复 |
+| FIX-04 | MOD-05 合成输出 Sheet 与 PDF 预览同宿主冲突 | `Sources/Features/AI/Synthesis/View/SynthesisView+Presentations.swift` 增加 `onOutputDismiss` 回调；`SynthesisView.swift` 新增 `pendingPDFURL`，输出 Sheet 关闭后由 `onDismiss` 呈现 PDF；`SynthesisView+Components.swift` 导出按钮先写 `pendingPDFURL` 再关闭输出 Sheet | 已修复，24 项合成相关单测通过 |
+| FIX-05 | MOD-06 模型实验室 Cover 内配置 Sheet 无法呈现 | 将 `appAdaptiveSheet` 从 `ModelLabView` 根宿主移入 `appFullScreenCover` 的 `useCaseDetailPanel` 内容视图，使配置 Sheet 由 Cover 内部呈现 | 已修复，iOS 编译与 ModelLab 相关单测通过 |
+| FIX-06 | NAV-01 iPhone 知识 Tab 根页为目录菜单 | compact 根页改为 `KnowledgePageListView`，工具栏新增 `SidebarRootRoute` 二级入口进入完整侧栏；页面列表仅在根页展示侧栏按钮 | 已修复，iOS/macOS 编译与 App 导航/页面列表单测通过 |
+| FIX-07 | MOD-01 页面历史 Sheet 内快照二级 Sheet | `PageHistoryView` 在非 macOS 下用 `navigationDestination(item:)` 推栈进入 `SnapshotDetailView(presentation: .pushed)`，macOS 保留独立 Sheet；`SnapshotInfo` 增加 `Hashable`；回滚 alert 保留在历史列表 | 已修复，iOS/macOS 编译与详情/历史单测通过 |
+| FIX-08 | NAV-04 `.createNewPage` 通知无监听者 | iPhone 页面列表悬浮按钮与 macOS ⌘N 改为直接设置 `AppStore.showCreateSheet`，复用全局 `CreatePageView` Sheet；移除死通知 `AppNotifications.createNewPage` | 已修复，iOS/macOS 编译与 AppStore/Mac 场景单测通过 |
+| FIX-09 | NAV-05 macOS ⌘1–⌘5 残留侧栏选择 | `Router` 新增 `switchTab(to:)`，切换主 Tab 时同步清空 `sidebarSelection` 与推栈路径；`MacMenuCommands` 全部改走该入口 | 已修复，`iPadRouterTests` 新增切换复位用例并通过 |
+| FIX-10 | NAV-02 反链行静态不可跳转 | `BacklinksView` 链接行改为 `Button`，点击先关闭反链 Sheet，再通过 `Router.navigateToPage(id:)` 跳转目标页 | 已修复，iOS/macOS 编译与 Dashboard/详情单测通过 |
+| FIX-11 | NAV-03 命令面板动作只关闭面板 | 新增 `Router.PaletteAction` 与 `consumePendingPaletteAction`；命令面板将新建页面/打开 Chat/最近页面写入挂起动作，由 `CommandPaletteSheetModifier` 的 `onDismiss` 在面板关闭后消费，避免叠 Sheet | 已修复，iOS/macOS 编译与 `iPadRouterTests` 新增用例通过 |
+| FIX-12 | NAV-11 watchOS 根页重复 NavigationStack | watchOS 入口改为单一 `NavigationStack` 包裹 vertical `TabView`；移除 `WatchDictationView`/`WatchBriefingView` 内部重复 `NavigationStack`；听写取消改为仅清空输入，删除无效 `dismiss()` | 已修复，watchOS 编译与 SwiftLint 通过 |
+| FIX-13 | MOD-02 摄入流程内嵌 Sheet 死代码 | 移除 `VoiceNoteView` 中从未触发的 `SaveVoiceNoteSheet` 嵌套弹窗及 `noteTitle`/`store` 残留；移除 `OCRScanView` 中从未触发的图标选择嵌套弹窗及 `targetCustomIcon`/`showIconPicker` 状态 | 已修复，iOS/macOS 编译、AI/Ingest 单测与 `make audit` 通过 |
+| FIX-14 | MOD-03 Chat 宽屏上下文 Sheet 套工坊 Sheet | `ChatContextInspectorModifier` 在 macOS 与 iPad 统一使用原生 `.inspector`，仅 iPhone/iPhone Duo 回退 Sheet；工具栏与通知入口按 `usesNativeContextInspector` 分流 | 已修复，iOS/macOS 编译与 Chat 单测通过 |
+| FIX-15 | MOD-07 六个全局 FullScreenCover 并列 | `Router` 新增 `GlobalOverlayRoute`、`activeGlobalOverlay`、`presentGlobalOverlay`、`dismissGlobalOverlay`；`MainOverlayCoversModifier` 收敛为单一 `appFullScreenCover(item:)` 宿主按路由分派，多布尔同时为真时按固定优先级只呈现一个 | 已修复，iOS/macOS 编译与 Router/ContentView 单测通过 |
+| FIX-16 | MOD-04 设置/插件 Cover 内叠 Sheet | `PluginCenterView` 插件详情在 iOS/iPadOS 改为宿主导航栈内 `navigationDestination(item:)`，macOS 窗口保留单层 Sheet；设置升级与 iCloud 冲突详情改为 `navigationDestination` 推栈；`MarketPlugin`/`PluginManifest`/`MonetizationInfo` 补齐 `Hashable` | 已修复，iOS/macOS 编译与插件/设置单测通过 |
+| FIX-17 | NAV-07 iPad 设置仍为单列 | `SettingsView` 新增 `usesSplitLayout`：macOS 与 iPad 常规宽度共用侧栏 + 详情双栏，iPad 紧凑宽度与 iPhone 保持单列 `NavigationStack` | 已修复，iOS/macOS 编译与设置单测通过 |
+| FIX-18 | MOD-08 页面详情重复反链入口 | 移除非 macOS 工具栏反链按钮与 `showBacklinks` Sheet；反链统一由 `PageDetailMetadataSection` 内联区展示，macOS 保留 inspector 切换按钮；同步删除 `PageDetailCoordinator.showBacklinks` 与相关测试断言 | 已修复，iOS/macOS 编译与页面详情单测通过 |
+| FIX-19 | NAV-12 watchOS 纵向 Tab 内嵌横向 TabView | `WatchFlashView` 将内层 `.tabViewStyle(.page)` 改为横向分页 `ScrollView` + `scrollTargetBehavior(.paging)` + `scrollPosition(id:)`，避免嵌套 TabView 手势冲突 | 已修复，watchOS 编译与 SwiftLint 通过 |
+| FIX-20 | NAV-06 Quiz/勋章墙/帮助占位路由 | 移除无数据来源的 `AppRoute.quiz` 及其 provider 分支；勋章墙路由接入真实 `MedalWallView` 并注入 `MedalService`；帮助路由接入 `FeedbackView(isEmbedded: true)`，避免占位文本死胡同 | 已修复，iOS/macOS 编译与 App 导航单测通过 |
+| FIX-21 | NAV-10 缺少全局搜索入口 | 全局侧栏工具区新增 `SidebarSelection.tool(.search)` 搜索入口，复用现有混合搜索中心 | 已修复，iOS/macOS 编译与侧栏单测通过 |
+| FIX-22 | NAV-13 未注册 watchOS Widget 与冗余语音入口 | 删除未注册的 `Sources/Platforms/watchOS/Views/WatchWidgets.swift` 与无导航入口的 `Sources/Platforms/watchOS/WatchVoiceCaptureView.swift`；移除 `Tests/Platforms/WatchViewTests.swift` 中 `testWatchWidgetsAndIntents` 及 WidgetKit/AppIntents 导入；清理 `Config/exemptions/inject_deprecated_whitelist.yml` 僵尸条目并重新生成工程 | 已修复，iOS/macOS/watchOS 编译通过，Gatekeeper 通过；同步修复 watch 测试 target 误纳入全量 TestMocks、private 方法访问与测试隔离问题，watch 单测 14/14 通过 |
 
 ---
 
@@ -152,18 +171,22 @@ macOS 的主要问题不是点击层级，而是栏位堆叠与快捷命令失�
 
 ### P0
 
-1. MOD-05：合成导出 Sheet 同宿主冲突。
-2. MOD-06：模型实验室 Cover 内配置 Sheet（需真机确认）。
-3. NAV-01：iPhone 知识 Tab 根页落点。
-4. MOD-01：页面历史三层模态。
+1. MOD-05：合成导出 Sheet 同宿主冲突（已完成，见 FIX-04）。
+2. MOD-06：模型实验室 Cover 内配置 Sheet（已完成，见 FIX-05，仍需真机确认）。
+3. NAV-01：iPhone 知识 Tab 根页落点（已完成，见 FIX-06）。
+4. MOD-01：页面历史三层模态（已完成，见 FIX-07）。
+
+> P0 四项已全部完成，后续进入 P1。
 
 ### P1
 
 MOD-02、MOD-03、MOD-04、MOD-07；NAV-02、NAV-03、NAV-04、NAV-05、NAV-07、NAV-11。
 
+> P1 上述事项已全部完成，见 FIX-08 ~ FIX-17。
+
 ### P2/P3
 
-其余导航与 watchOS 清理项。macCatalyst 全仓清理已完成，后续不再保留 Catalyst 专用代码路径。
+MOD-08、NAV-06、NAV-10、NAV-12、NAV-13 已完成，见 FIX-18 ~ FIX-22。NAV-08 已由 FIX-14/FIX-16/FIX-18 覆盖；NAV-09 现有 `splitColumnVisibility` 与 `secondaryVisibility` 双折叠入口满足桌面端五区域约束。NAV-13 已按删除死代码完成，见 FIX-22：未注册的 watchOS Widget 与无导航入口的语音视图已移除，语音采集统一保留 `WatchDictationView`。macCatalyst 全仓清理已完成，后续不再保留 Catalyst 专用代码路径。
 
 ### 验收标准
 

@@ -14,12 +14,14 @@ struct MacMenuCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     /// 全局路由（@MainActor 单例），用于 ⌘P 命令面板切换
     @Dependency(\.router) private var router
+    /// 全局应用状态，用于拉起新建页面 Sheet
+    @Dependency(\.appStore) private var appStore
 
     var body: some Commands {
         // 文件：新建页面 (⌘N)
         CommandGroup(replacing: .newItem) {
-            Button(L10n.Creation.newPage) {
-                NotificationCenter.default.post(name: .createNewPage, object: nil)
+            Button(L10n.Creation.newPage) { @MainActor in
+                appStore.showCreateSheet = true
             }
             .keyboardShortcut("n", modifiers: .command)
         }
@@ -53,27 +55,27 @@ struct MacMenuCommands: Commands {
             Divider()
 
             Button(AppTab.knowledge.displayTitle) { @MainActor in
-                router.selectedTab = .knowledge
+                router.switchTab(to: .knowledge)
             }
             .keyboardShortcut("1", modifiers: .command)
 
             Button(AppTab.chat.displayTitle) { @MainActor in
-                router.selectedTab = .chat
+                router.switchTab(to: .chat)
             }
             .keyboardShortcut("2", modifiers: .command)
 
             Button(AppTab.ingest.displayTitle) { @MainActor in
-                router.selectedTab = .ingest
+                router.switchTab(to: .ingest)
             }
             .keyboardShortcut("3", modifiers: .command)
 
             Button(AppTab.synthesis.displayTitle) { @MainActor in
-                router.selectedTab = .synthesis
+                router.switchTab(to: .synthesis)
             }
             .keyboardShortcut("4", modifiers: .command)
 
             Button(AppTab.graph.displayTitle) { @MainActor in
-                router.selectedTab = .graph
+                router.switchTab(to: .graph)
             }
             .keyboardShortcut("5", modifiers: .command)
 

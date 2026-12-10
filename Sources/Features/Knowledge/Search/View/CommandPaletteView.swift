@@ -16,6 +16,7 @@ import UFPDesignSystem
 /// 满足硬核用户 Cmd+K 盲操需求，极大缩短交互路径。
 struct CommandPaletteView: View {
     @Environment(KnowledgeStore.self) var store
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) var dismiss
     @Dependency(\.pluginRegistry) var registry
     @State private var searchText = ""
@@ -45,10 +46,11 @@ struct CommandPaletteView: View {
             List {
                 Section(L10n.Action.cmd.quickActions) {
                     CommandRow(icon: DesignTokens.Icons.sparkles, title: L10n.Action.cmd.deepExplore, shortcut: "") {
-                        // 触发逻辑
+                        router.pendingPaletteAction = .openChat
                         dismiss()
                     }
                     CommandRow(icon: DesignTokens.Icons.docBadgePlus, title: L10n.Action.cmd.newKnowledgePage, shortcut: "N") {
+                        router.pendingPaletteAction = .newPage
                         dismiss()
                     }
                 }
@@ -74,6 +76,7 @@ struct CommandPaletteView: View {
                 Section(L10n.Action.cmd.recentAccess) {
                     ForEach(store.pages.prefix(FeatureConstants.CommandPalette.recentAccessCount)) { page in
                         CommandRow(icon: page.pageType.icon, title: page.title) {
+                            router.pendingPaletteAction = .openPage(page.id)
                             dismiss()
                         }
                     }

@@ -49,6 +49,11 @@ struct ChatViewContent: View {
     @State var showPromptWorkshop = false
     @State private var showMacContextInspector = true
     @State private var showContextSheet = false
+
+    /// macOS 与 iPad 宽画布使用原生 inspector，iPhone/iPhone Duo 才回退 Sheet
+    private var usesNativeContextInspector: Bool {
+        idiom == .mac || idiom == .iPad
+    }
     @State private var showWideHistoryDrawer = false
     @State var scrollTargetMessageID: UUID?
     @State var contextFilterText = ""
@@ -92,7 +97,7 @@ struct ChatViewContent: View {
 
                     Button {
                         withAnimation(.appStandard) {
-                            if idiom == .mac {
+                            if usesNativeContextInspector {
                                 showMacContextInspector.toggle()
                             } else {
                                 showContextSheet.toggle()
@@ -110,13 +115,13 @@ struct ChatViewContent: View {
         .modifier(ChatContextInspectorModifier(
             idiom: idiom,
             isWideCanvas: isWideCanvas,
-            isPresented: idiom == .mac ? $showMacContextInspector : $showContextSheet,
+            isPresented: usesNativeContextInspector ? $showMacContextInspector : $showContextSheet,
             inspectorContent: { macContextInspectorPane }
         ))
         .onReceive(NotificationCenter.default.publisher(for: .toggleInspector)) { _ in
             if isWideCanvas {
                 withAnimation(.appStandard) {
-                    if idiom == .mac {
+                    if usesNativeContextInspector {
                         showMacContextInspector.toggle()
                     } else {
                         showContextSheet.toggle()
@@ -521,7 +526,7 @@ private struct ChatContextInspectorModifier<InspectorContent: View>: ViewModifie
     @ViewBuilder let inspectorContent: () -> InspectorContent
 
     func body(content: Content) -> some View {
-        if idiom == .mac {
+        if idiom == .mac || idiom == .iPad {
             content.inspector(isPresented: Binding(
                 get: { isWideCanvas && isPresented },
                 set: { isPresented = $0 }

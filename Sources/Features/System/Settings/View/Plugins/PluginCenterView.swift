@@ -15,7 +15,7 @@ import Dependencies
 import UFPDesignSystem
 
 /// 本地插件详情弹窗的可识别包装
-struct IdentifiedPluginManifest: Identifiable {
+struct IdentifiedPluginManifest: Identifiable, Hashable {
     var id: String { manifest.id }
     let manifest: PluginManifest
 }
@@ -81,26 +81,12 @@ struct PluginCenterView: View {
         .task {
             await marketService.fetchPlugins()
         }
-        .appAdaptiveSheet(item: $presentedMarketPlugin, preset: .standard) { plugin in
-            AppSheetContainer(
-                title: plugin.name,
-                mode: .inspector(dismissTitle: L10n.Common.close, onDismiss: {
-                    presentedMarketPlugin = nil
-                })
-            ) {
-                PluginDetailView(plugin: plugin, marketService: marketService, usesEmbeddedBackground: true)
-            }
-        }
-        .appAdaptiveSheet(item: $presentedLocalManifest, preset: .standard) { item in
-            AppSheetContainer(
-                title: item.manifest.name,
-                mode: .inspector(dismissTitle: L10n.Common.close, onDismiss: {
-                    presentedLocalManifest = nil
-                })
-            ) {
-                LocalPluginDetailView(manifest: item.manifest, usesEmbeddedBackground: true)
-            }
-        }
+        .modifier(PluginDetailPresentationModifier(
+            idiom: idiom,
+            presentedMarketPlugin: $presentedMarketPlugin,
+            presentedLocalManifest: $presentedLocalManifest,
+            marketService: marketService
+        ))
         .skipOnWatch { $0.fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item]) { _ in
             // 处理文件选择结果
         } }
@@ -321,5 +307,52 @@ struct PluginCenterView: View {
             RoundedRectangle(cornerRadius: DesignTokens.SystemRadius.section, style: .continuous)
                 .stroke(Color.appAccent.opacity(DesignTokens.Opacity.dim), lineWidth: DesignTokens.SystemStroke.hairline)
         )
+    }
+}
+
+/// 插件详情呈现策略：macOS 窗口保留单层 Sheet，iOS/iPadOS 在宿主导航栈内推入详情页，避免 Cover 内叠 Sheet
+private struct PluginDetailPresentationModifier: ViewModifier {
+    let idiom: InterfaceIdiom
+    @Binding var presentedMarketPlugin: MarketPlugin?
+    @Binding var presentedLocalManifest: IdentifiedPluginManifest?
+    let marketService: PluginMarketService
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if idiom == .mac {
+            content
+                .appAdaptiveSheet(item: $presentedMarketPlugin, preset: .standard) { plugin in
+                    AppSheetContainer(
+                        title: plugin.name,
+                        mode: .inspector(dismissTitle: L10n.Common.close, onDismiss: {
+                            presentedMarketPlugin = nil
+                        })
+                    ) {
+                        PluginDetailView(plugin: plugin, marketService: marketService, usesEmbeddedBackground: true)
+                    }
+                }
+                .appAdaptiveSheet(item: $presentedLocalManifest, preset: .standard) { item in
+                    AppSheetContainer(
+                        title: item.manifest.name,
+                        mode: .inspector(dismissTitle: L10n.Common.close, onDismiss: {
+                            presentedLocalManifest = nil
+                        })
+                    ) {
+                        LocalPluginDetailView(manifest: item.manifest, usesEmbeddedBackground: true)
+                    }
+                }
+        } else {
+            content
+                .navigationDestination(item: $presentedMarketPlugin) { plugin in
+                    PluginDetailView(plugin: plugin, marketService: marketService, usesEmbeddedBackground: true)
+                        .navigationTitle(plugin.name)
+                        .appNavigationBarTitleDisplayMode(.inline)
+                }
+                .navigationDestination(item: $presentedLocalManifest) { item in
+                    LocalPluginDetailView(manifest: item.manifest, usesEmbeddedBackground: true)
+                        .navigationTitle(item.manifest.name)
+                        .appNavigationBarTitleDisplayMode(.inline)
+                }
+        }
     }
 }
