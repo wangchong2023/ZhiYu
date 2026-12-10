@@ -158,3 +158,7 @@
 **决策**: **ZhiYuMac 从 Mac Catalyst 升级为原生 macOS target**——`project.yml` 的 `ZhiYuMac` 改 `platform: macOS`，删除 `SUPPORTS_MACCATALYST`/`SDKROOT: iphoneos`/`TARGETED_DEVICE_FAMILY: 2`；整文件删除未接入死代码 `AppWindowSceneDelegate.swift`（Catalyst 手动建窗逻辑，原生 macOS 不编译）；清理 20 处 `#if targetEnvironment(macCatalyst)` 分支（原生 macOS 下 `os(iOS)` 为假自动排除，直接删除）；Shared/Features 层 UIKit 改用跨平台抽象或 AppKit（`UIPasteboard`→`PasteboardProtocol`、`UIApplication` scene 查询→`connectedScenes` 抽象等）；`MacInfo.plist` 删除 UIKit 专属键（`UIApplicationSceneManifest`/`UILaunchScreen`/`UIUserInterfaceStyle`/`NSSupportsLiveActivities`）；保留 `LSApplicationCategoryType`。
 **影响**: `ZhiYuMac` 变更为原生 macOS target；删除 AppWindowSceneDelegate（-102 行）；清理 Catalyst 分支（-224 行），残留 10 处全在 `Platforms/iOS`（合法保留）；Bridging Header 的 `#if !TARGET_OS_MACCATALYST` 改 `#if TARGET_OS_IOS`（避免原生 macOS 误编 iOS 专属头）；新增跨平台 Pasteboard 抽象（`CrossPlatform.swift` 的 `AppPasteboard`）。
 **后果**: iOS/macOS/watchOS **三平台编译通过**（`make ios && make mac && make watch`）；完整静态分析全绿（22 项门禁 + 编译告警清零）；SPM 全包单测通过；App 单元测试 2601 用例非快照全过（快照失败为既有基线漂移，台账记录）；原生 macOS 获得原生窗口/菜单/拖放体验。详见 `Docs/Architecture/CROSS_PLATFORM_EXPANSION.md` §6.3。
+
+## ADR-017 离线 3D 图谱渲染由 UFPDesignSystem 封装
+
+2026-12-10。iOS 与 macOS 共用 `3d-force-graph` v1.80.3，通过 `Bundle.module` 加载图谱资源。SwiftUI 业务只接触 Swift 节点、边、交互状态与回调。包内维护 WebKit 生命周期和相机同步，智宇侧负责页面关联、筛选与详情导航。适配包已通过单测，双端 App 视觉验收待完成。

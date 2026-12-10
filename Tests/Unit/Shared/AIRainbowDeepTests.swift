@@ -6,7 +6,6 @@
 //
 
 import Dependencies
-import SceneKit
 import SwiftUI
 import UFPCore
 import UFPDesignSystem
@@ -35,21 +34,32 @@ final class AIRainbowDeepTests: XCTestCase {
         XCTAssertNotNil(modelManager, "全局模型管理器应单例就绪")
     }
 
-    func testTappableSceneViewMounting() throws {
-        let scene = SCNScene()
-        let node = SCNNode(geometry: SCNSphere(radius: 1.0))
+    func testAppGraph3DViewMounting() throws {
         let nodeID = UUID()
-        node.name = nodeID.uuidString
-        scene.rootNode.addChildNode(node)
+        let node = Graph3DNodePayload(
+            id: nodeID,
+            title: "Test Concept",
+            colorHex: "#c084fc",
+            degree: 1,
+            isPinned: false
+        )
+        let payload = Graph3DPayload(nodes: [node], links: [])
+        let options = Graph3DRenderOptions(autoRotate: false, showParticles: true, showLabels: true)
 
         var tappedNodeID: UUID?
-        let view = TappableSceneView(scene: scene, onNodeTap: { id in
-            tappedNodeID = id
-        })
+        let view = AppGraph3DView(
+            payload: payload,
+            options: options,
+            selectedNodeID: nil,
+            cameraAction: nil,
+            onNodeTap: { id in tappedNodeID = id },
+            onFPSUpdate: { _ in }
+        )
 
         let host = UIHostingController(rootView: view)
+        host.loadViewIfNeeded()
         XCTAssertNotNil(host.view)
-        XCTAssertEqual(scene.rootNode.childNodes.count, 1)
+        XCTAssertEqual(payload.nodes.count, 1)
         XCTAssertNil(tappedNodeID)
     }
 

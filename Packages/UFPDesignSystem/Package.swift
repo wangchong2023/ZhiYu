@@ -77,7 +77,8 @@ let package = Package(
                 .product(name: "MarkdownUI", package: "swift-markdown-ui", condition: .when(platforms: [.iOS, .macOS, .macCatalyst]))
             ],
             resources: [
-                .process("Resources")
+                .process("Resources"),
+                .copy("RenderResources/Graph3D")
             ]
         ),
         .testTarget(

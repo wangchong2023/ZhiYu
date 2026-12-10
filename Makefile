@@ -121,7 +121,7 @@ audit:
 	("$$VENV_PY" Tools/ios/audit-foldable-layout.py || (echo "❌ 折叠屏布局合规审计未通过，请运行 '$$VENV_PY Tools/ios/audit-foldable-layout.py' 查看详情并修复" && exit 1))
 
 lint:
-	@swiftlint --strict
+	@swiftlint --strict --cache-path build/SwiftLintCache
 
 perf: gen
 	@echo "📊 运行性能测试套件..."

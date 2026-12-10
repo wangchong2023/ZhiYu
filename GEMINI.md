@@ -118,6 +118,7 @@ xcodebuild test -project ZhiYu.xcodeproj -scheme ZhiYu -destination 'platform=iO
 
 ### 9. 开源选型优先原则 (Open-Source First Policy)
 - **强约束规则**：如果实现 1 个功能在业界存在开源成熟、稳定的开源库，**必须优先通知 USER 进行选型对比与决策**，严禁擅自直接造轮子自研写代码。
+- **开源适配层**：按 [分层规范 §7](Docs/Architecture/LAYERING_L0_L3.md#7-开源库适配层分层原则-open-source-adapter-layer-policy) 在匹配的 SPM 包内封装第三方库，业务层只使用适配层暴露的 Swift 类型或协议。UI 渲染库参照 Lottie 归入 `UFPDesignSystem`。离线 JS 由适配包持有资源、宿主页和桥接代码，业务层负责领域数据映射与交互编排。
 
 ## 提交规范
 使用 Conventional Commits 格式：

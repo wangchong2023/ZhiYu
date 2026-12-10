@@ -90,6 +90,15 @@
 | TC-GRF-05 | GraphNode | 节点选中与高亮 | 点击节点后显示详情卡片，入/出边高亮，再次点击取消选中。 | P1 |
 | TC-GRF-06 | GraphLayout | 孤立节点检测 | 无连接节点的页面应在图谱中显示为孤立点并被洞察系统识别。 | P2 |
 
+方案 A 的回归用例按职责归属组织。
+
+| 用例 | 测试入口 | 验证内容 |
+|---|---|---|
+| TC-GRF3D-01～05 | `Graph3DDeepTests` 对应编号方法 | 空集、去重、自环、悬空引用、标题编码及筛选后的选中态 |
+| TC-GRF3D-06～08 | `Graph3DRendererTests` 对应编号方法 | 非法消息、就绪前缓存、生命周期和进程恢复 |
+| TC-GRF3D-09～11 | `Graph3DDeepTests` 对应编号方法 | 大图构建、控件与检查卡渲染、多语言文案 |
+| TC-GRF3D-12 | `GraphTests.testGraph3DControlsCanBeRestoredAndDismissed` 已编写；双端视觉验收待执行 | 紧凑和宽屏下筛选、选中、相机复位、全屏退出与遮挡检查 |
+
 ---
 
 ## 6. 插件沙箱 (Plugin Sandbox)

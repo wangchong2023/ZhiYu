@@ -270,9 +270,12 @@ public final class ChatViewModel: ObservableObject {
 | :--- | :--- | :--- | :--- | :--- |
 | **GRDB** | `UFPStorage` | `GRDBReexport` (`@_exported import GRDB`) | `import UFPStorage`（唯一允许 `import GRDB` 的包） | 除 `UFPStorage` 外所有包及 `Sources/` 层 |
 | **Lottie** | `UFPDesignSystem` | `AppLottieView` | `import UFPDesignSystem` 使用 `AppLottieView` | 除 `UFPDesignSystem` 外所有包及 `Sources/` 层 |
+| **3d-force-graph** | `UFPDesignSystem` | `AppGraph3DView`、`Graph3DPayload`、`Graph3DCameraAction` | `import UFPDesignSystem`，传入节点、边及渲染状态，接收选中和帧率回调 | 第三方 JS、WebKit 宿主及桥接协议仅在 `UFPDesignSystem` 图谱适配器内使用 |
 | **MarkdownUI** | `UFPDesignSystem` | `MarkdownRendererView` | `import UFPDesignSystem` 使用 `MarkdownRendererView` | 除 `UFPDesignSystem` 外所有包及 `Sources/` 层 |
 | **SwiftJSONSanitizer** + **PartialJSON** | `ZhiYuAICore` | `JSONRepairProcessor` | `import ZhiYuAICore` 调用 `JSONRepairProcessor.repair(_:)` | `ZhiYuDomain`, `ZhiYuFeatures`, App 层 |
 | **ZIPFoundation** | `Platforms/iOS` | `ZIPFoundationArchiver` | 通过 `FileArchiverProtocol` 注入，`PluginLoader` 解耦 | 除 `ZIPFoundationArchiver.swift` 外所有文件 |
+
+`UFPDesignSystem` 通过 `Bundle.module` 加载 3D 图谱宿主页和锁定版本的离线 JS。知识图谱业务负责 `KnowledgePage` 映射、语义筛选、检查卡和页面导航。
 
 ### 7.3 架构分层示意图
 

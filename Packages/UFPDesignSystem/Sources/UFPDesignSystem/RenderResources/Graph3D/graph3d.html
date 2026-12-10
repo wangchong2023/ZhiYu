@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>3D Graph</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+  }
+
+  #stage {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: transparent;
+  }
+
+  #graph-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  #labels-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 2;
+  }
+
+  .node-pill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 164px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(11, 17, 32, 0.72);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    color: rgba(248, 250, 252, 0.92);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transform-origin: center top;
+    will-change: transform, opacity;
+    box-shadow: 0 4px 12px rgba(2, 6, 23, 0.35);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  .node-pill.is-selected {
+    background: rgba(15, 23, 42, 0.92);
+    border-color: rgba(56, 189, 248, 0.85);
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.38);
+    font-weight: 600;
+    color: #ffffff;
+    z-index: 10;
+  }
+
+  .node-pill.is-neighbor {
+    border-color: rgba(226, 232, 240, 0.5);
+    color: rgba(255, 255, 255, 0.96);
+    z-index: 6;
+  }
+
+  .node-pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .node-pill-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* 隐藏 3d-force-graph 默认底部导航文字，由原生 SwiftUI HUD 接管 */
+  .scene-nav-info {
+    display: none !important;
+  }
+</style>
+<script src="3d-force-graph.min.js"></script>
+</head>
+<body>
+  <div id="stage">
+    <div id="graph-canvas"></div>
+    <div id="labels-layer"></div>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+
+  const MESSAGE_CHANNEL = "ufpGraph";
+  const DIMMED_OPACITY = 0.14;
+  const NORMAL_NODE_OPACITY = 0.96;
+  const DIMMED_LINK_OPACITY = 0.08;
+  const NORMAL_LINK_OPACITY = 0.34;
+  const HIGHLIGHT_LINK_OPACITY = 0.88;
+  const MAX_VISIBLE_LABELS = 32;
+  const FOCUS_CAMERA_DISTANCE = 92;
+  const CAMERA_MIN_DIST = 32;
+  const CAMERA_MAX_DIST = 900;
+  const ZOOM_IN_FACTOR = 0.72;
+  const ZOOM_OUT_FACTOR = 1.38;
+
+  const container = document.getElementById("graph-canvas");
+  const labelsLayer = document.getElementById("labels-layer");
+
+  let state = {
+    nodes: [],
+    links: [],
+    nodeMap: new Map(),
+    neighborMap: new Map(),
+    selectedNodeId: null,
+    options: {
+      autoRotate: false,
+      showParticles: true,
+      showLabels: true
+    }
+  };
+
+  let labelPool = new Map();
+  let frameCounter = 0;
+  let lastFPSTimestamp = performance.now();
+  let rafId = null;
+
+  function postEvent(payload) {
+    try {
+      const handler = window.webkit &&
+        window.webkit.messageHandlers &&
+        window.webkit.messageHandlers[MESSAGE_CHANNEL];
+      if (handler) {
+        handler.postMessage(payload);
+      }
+    } catch (_) {
+      // 忽略单测或无宿主场景
+    }
+  }
+
+  function hexToRgba(hex, alpha) {
+    if (!hex || typeof hex !== "string") {
+      return `rgba(56, 189, 248, ${alpha})`;
+    }
+    const clean = hex.replace("#", "");
+    const full = clean.length === 3
+      ? clean.split("").map((c) => c + c).join("")
+      : clean;
+    const num = parseInt(full, 16);
+    if (Number.isNaN(num)) {
+      return `rgba(56, 189, 248, ${alpha})`;
+    }
+    const r = (num >> 16) & 255;
+    const g = (num >> 8) & 255;
+    const b = num & 255;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function getLinkEndpointId(endpoint) {
+    return endpoint && typeof endpoint === "object" ? endpoint.id : endpoint;
+  }
+
+  function isSelectedOrNeighbor(nodeId) {
+    if (!state.selectedNodeId) return true;
+    if (nodeId === state.selectedNodeId) return true;
+    const neighbors = state.neighborMap.get(state.selectedNodeId);
+    return Boolean(neighbors && neighbors.has(nodeId));
+  }
+
+  function isHighlightedLink(link) {
+    if (!state.selectedNodeId) return false;
+    const s = getLinkEndpointId(link.source);
+    const t = getLinkEndpointId(link.target);
+    return s === state.selectedNodeId || t === state.selectedNodeId;
+  }
+
+  function computeNodeVal(node) {
+    const degree = Number(node.degree) || 0;
+    return Math.max(1.35, Math.min(9.5, 1.5 + Math.sqrt(degree) * 1.45));
+  }
+
+  const Graph = new ForceGraph3D(container, {
+    controlType: "orbit",
+    rendererConfig: { alpha: true, antialias: true, powerPreference: "high-performance" }
+  })
+    .backgroundColor("rgba(0,0,0,0)")
+    .showNavInfo(false)
+    .nodeId("id")
+    .nodeVal(computeNodeVal)
+    .nodeRelSize(3.8)
+    .nodeResolution(24)
+    .nodeLabel(() => "")
+    .nodeColor((node) => {
+      const base = node.colorHex || "#38bdf8";
+      if (!state.selectedNodeId || isSelectedOrNeighbor(node.id)) {
+        return base;
+      }
+      return hexToRgba(base, DIMMED_OPACITY);
+    })
+    .nodeOpacity(NORMAL_NODE_OPACITY)
+    .linkSource("source")
+    .linkTarget("target")
+    .linkWidth((link) => {
+      if (!state.selectedNodeId) return 0.85;
+      return isHighlightedLink(link) ? 2.1 : 0.45;
+    })
+    .linkColor((link) => {
+      if (isHighlightedLink(link)) {
+        return "#38bdf8";
+      }
+      const srcId = getLinkEndpointId(link.source);
+      const srcNode = state.nodeMap.get(srcId);
+      const hex = srcNode ? srcNode.colorHex : "#64748b";
+      return state.selectedNodeId
+        ? hexToRgba(hex, DIMMED_LINK_OPACITY)
+        : hexToRgba(hex, NORMAL_LINK_OPACITY);
+    })
+    .linkOpacity(0.9)
+    .linkDirectionalParticles((link) => {
+      if (!state.options.showParticles) return 0;
+      if (state.selectedNodeId) {
+        return isHighlightedLink(link) ? 4 : 0;
+      }
+      return 2;
+    })
+    .linkDirectionalParticleSpeed((link) => (isHighlightedLink(link) ? 0.0095 : 0.0045))
+    .linkDirectionalParticleWidth((link) => (isHighlightedLink(link) ? 2.6 : 1.5))
+    .linkDirectionalParticleColor((link) => {
+      if (isHighlightedLink(link)) return "#7dd3fc";
+      const srcId = getLinkEndpointId(link.source);
+      const srcNode = state.nodeMap.get(srcId);
+      return (srcNode && srcNode.colorHex) || "#7dd3fc";
+    })
+    .enableNodeDrag(true)
+    .enableNavigationControls(true)
+    .warmupTicks(45)
+    .cooldownTicks(140)
+    .onNodeClick((node) => {
+      if (!node || !node.id) return;
+      const nextId = state.selectedNodeId === node.id ? null : node.id;
+      applySelection(nextId, true);
+      postEvent({ type: "nodeTap", nodeId: nextId });
+    })
+    .onBackgroundClick(() => {
+      if (state.selectedNodeId !== null) {
+        applySelection(null, false);
+        postEvent({ type: "nodeTap", nodeId: null });
+      }
+    });
+
+  // 调整力导向物理参数，拉大星云空间感
+  const chargeForce = Graph.d3Force("charge");
+  if (chargeForce && typeof chargeForce.strength === "function") {
+    chargeForce.strength(-145);
+  }
+  const linkForce = Graph.d3Force("link");
+  if (linkForce && typeof linkForce.distance === "function") {
+    linkForce.distance(62);
+  }
+
+  // 为所有自动构建的节点核心球增强自发光与轻量级外圈光晕，避免重量级 FBO 后处理
+  function decorateNodeVisuals() {
+    const hasSelection = Boolean(state.selectedNodeId);
+
+    for (const node of state.nodes) {
+      const mesh = node.__threeObj;
+      if (!mesh || !mesh.material) continue;
+
+      const highlighted = isSelectedOrNeighbor(node.id);
+      const isSelected = node.id === state.selectedNodeId;
+      const alpha = !hasSelection || highlighted ? NORMAL_NODE_OPACITY : DIMMED_OPACITY;
+
+      mesh.material.transparent = true;
+      mesh.material.opacity = alpha;
+      if (mesh.material.emissive && typeof mesh.material.emissive.set === "function") {
+        mesh.material.emissive.set(node.colorHex || "#38bdf8");
+        mesh.material.emissiveIntensity = isSelected ? 0.95 : (highlighted ? 0.42 : 0.08);
+      }
+
+      if (!mesh.__ufpHalo && mesh.constructor && mesh.geometry && mesh.material.constructor) {
+        const MatCtor = mesh.material.constructor;
+        const haloMat = new MatCtor({
+          color: node.colorHex || "#38bdf8",
+          emissive: node.colorHex || "#38bdf8",
+          emissiveIntensity: 0.9,
+          transparent: true,
+          opacity: node.isPinned ? 0.24 : 0.16,
+          depthWrite: false
+        });
+        const halo = new mesh.constructor(mesh.geometry, haloMat);
+        halo.scale.setScalar(node.isPinned ? 2.15 : 1.85);
+        halo.raycast = function () {};
+        mesh.add(halo);
+        mesh.__ufpHalo = halo;
+      }
+
+      if (mesh.__ufpHalo && mesh.__ufpHalo.material) {
+        const targetHaloAlpha = !hasSelection
+          ? (node.isPinned ? 0.24 : 0.16)
+          : (isSelected ? 0.34 : (highlighted ? 0.20 : 0.02));
+        mesh.__ufpHalo.material.opacity = targetHaloAlpha;
+        mesh.__ufpHalo.scale.setScalar(isSelected ? 2.35 : (node.isPinned ? 2.1 : 1.82));
+      }
+    }
+  }
+
+  Graph.onEngineTick(() => {
+    decorateNodeVisuals();
+  });
+
+  function refreshGraphAppearance() {
+    Graph
+      .nodeColor(Graph.nodeColor())
+      .linkWidth(Graph.linkWidth())
+      .linkColor(Graph.linkColor())
+      .linkDirectionalParticles(Graph.linkDirectionalParticles())
+      .linkDirectionalParticleSpeed(Graph.linkDirectionalParticleSpeed())
+      .linkDirectionalParticleWidth(Graph.linkDirectionalParticleWidth());
+    decorateNodeVisuals();
+  }
+
+  function focusCameraOnNode(node) {
+    if (!node || typeof node.x !== "number" || typeof node.y !== "number" || typeof node.z !== "number") {
+      return;
+    }
+    const len = Math.hypot(node.x, node.y, node.z) || 1;
+    const distRatio = 1 + FOCUS_CAMERA_DISTANCE / len;
+    const targetCamPos = {
+      x: node.x * distRatio,
+      y: node.y * distRatio + 10,
+      z: node.z * distRatio
+    };
+    Graph.cameraPosition(
+      targetCamPos,
+      { x: node.x, y: node.y, z: node.z },
+      650
+    );
+  }
+
+  function applySelection(nodeId, shouldFocusCamera) {
+    state.selectedNodeId = nodeId && state.nodeMap.has(nodeId) ? nodeId : null;
+    refreshGraphAppearance();
+    if (shouldFocusCamera && state.selectedNodeId) {
+      focusCameraOnNode(state.nodeMap.get(state.selectedNodeId));
+    }
+  }
+
+  function applyControlsOptions() {
+    const controls = Graph.controls && Graph.controls();
+    if (controls && "autoRotate" in controls) {
+      controls.autoRotate = Boolean(state.options.autoRotate);
+      controls.autoRotateSpeed = 0.9;
+    }
+    if (!state.options.showLabels) {
+      labelsLayer.style.display = "none";
+    } else {
+      labelsLayer.style.display = "block";
+    }
+  }
+
+  function clearLabelPool() {
+    labelPool.forEach((el) => el.remove());
+    labelPool.clear();
+  }
+
+  function ensureLabelElement(node) {
+    let el = labelPool.get(node.id);
+    if (el) return el;
+
+    el = document.createElement("div");
+    el.className = "node-pill";
+
+    const dot = document.createElement("span");
+    dot.className = "node-pill-dot";
+    dot.style.backgroundColor = node.colorHex || "#38bdf8";
+
+    const text = document.createElement("span");
+    text.className = "node-pill-text";
+    text.textContent = node.title || "";
+
+    el.appendChild(dot);
+    el.appendChild(text);
+    labelsLayer.appendChild(el);
+    labelPool.set(node.id, el);
+    return el;
+  }
+
+  // 保留投影深度，在透视除法后剔除相机背后及近远裁剪面以外的标签。
+  function projectLabel(node, camera, projected, width, height) {
+    projected.set(node.x, node.y, node.z).project(camera);
+    if (!Number.isFinite(projected.z) || projected.z < -1 || projected.z > 1) return null;
+    const x = (projected.x + 1) * width / 2;
+    const y = (1 - projected.y) * height / 2;
+    return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+  }
+
+  function updateLabelsAndTelemetry(now) {
+    frameCounter += 1;
+    const elapsed = now - lastFPSTimestamp;
+    if (elapsed >= 1000) {
+      const fps = Math.round((frameCounter * 1000) / elapsed);
+      frameCounter = 0;
+      lastFPSTimestamp = now;
+      postEvent({ type: "fps", value: fps });
+    }
+
+    if (state.options.showLabels && state.nodes.length > 0) {
+      const width = container.clientWidth || window.innerWidth;
+      const height = container.clientHeight || window.innerHeight;
+      const camera = Graph.camera();
+      const camPos = camera.position;
+      const projectedPosition = camPos.clone();
+      const hasSelection = Boolean(state.selectedNodeId);
+
+      // 计算投影并按优先级排序（选中 > 邻居 > 高连接度）
+      const projected = [];
+      for (const node of state.nodes) {
+        if (typeof node.x !== "number" || typeof node.y !== "number" || typeof node.z !== "number") {
+          continue;
+        }
+        const screen = projectLabel(node, camera, projectedPosition, width, height);
+        if (!screen) continue;
+        if (screen.x < -80 || screen.x > width + 80 || screen.y < -30 || screen.y > height + 30) {
+          continue;
+        }
+        const dx = node.x - camPos.x;
+        const dy = node.y - camPos.y;
+        const dz = node.z - camPos.z;
+        const camDist = Math.hypot(dx, dy, dz);
+        const isSel = node.id === state.selectedNodeId;
+        const isNeighbor = hasSelection && isSelectedOrNeighbor(node.id);
+        const priority = (isSel ? 10000 : (isNeighbor ? 5000 : 0)) + (node.degree || 0) * 12 - camDist * 0.08;
+
+        projected.push({ node, screen, camDist, isSel, isNeighbor, priority });
+      }
+
+      projected.sort((a, b) => b.priority - a.priority);
+
+      const placedBoxes = [];
+      const shownIds = new Set();
+
+      for (const item of projected) {
+        if (shownIds.size >= MAX_VISIBLE_LABELS) break;
+        const { node, screen, camDist, isSel, isNeighbor } = item;
+        if (hasSelection && !isSel && !isNeighbor) continue;
+
+        const yOffset = 14 + Math.min(12, Math.sqrt(node.degree || 0) * 1.5);
+        const px = screen.x;
+        const py = screen.y + yOffset;
+        const approxW = Math.min(164, 24 + (node.title ? node.title.length * 9 : 20));
+        const approxH = 22;
+
+        // 简单屏幕空间碰撞防重叠（选中节点永远强制展示）
+        if (!isSel) {
+          let overlaps = false;
+          for (const box of placedBoxes) {
+            if (Math.abs(px - box.x) < (approxW + box.w) * 0.46 &&
+                Math.abs(py - box.y) < (approxH + box.h) * 0.65) {
+              overlaps = true;
+              break;
+            }
+          }
+          if (overlaps) continue;
+        }
+
+        placedBoxes.push({ x: px, y: py, w: approxW, h: approxH });
+        shownIds.add(node.id);
+
+        const el = ensureLabelElement(node);
+        el.className = "node-pill" + (isSel ? " is-selected" : (isNeighbor ? " is-neighbor" : ""));
+        const scale = isSel ? 1.04 : Math.max(0.84, Math.min(1.0, 260 / Math.max(120, camDist)));
+        el.style.opacity = "1";
+        el.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) translate(-50%, 0) scale(${scale.toFixed(2)})`;
+      }
+
+      labelPool.forEach((el, id) => {
+        if (!shownIds.has(id)) {
+          el.style.opacity = "0";
+        }
+      });
+    }
+
+    rafId = requestAnimationFrame(updateLabelsAndTelemetry);
+  }
+
+  function resizeCanvas() {
+    const w = container.clientWidth || window.innerWidth;
+    const h = container.clientHeight || window.innerHeight;
+    if (w > 0 && h > 0) {
+      Graph.width(w).height(h);
+    }
+  }
+
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(resizeCanvas);
+    ro.observe(container);
+  } else {
+    window.addEventListener("resize", resizeCanvas);
+  }
+  resizeCanvas();
+
+  window.UFPGraph = {
+    setGraphData(payload) {
+      const nextNodes = Array.isArray(payload && payload.nodes) ? payload.nodes : [];
+      const nextLinks = Array.isArray(payload && payload.links) ? payload.links : [];
+
+      // 尽量复用旧节点坐标，筛选切换或增量刷新时不剧烈跳变
+      const prevCoords = new Map();
+      for (const old of state.nodes) {
+        if (typeof old.x === "number") {
+          prevCoords.set(old.id, { x: old.x, y: old.y, z: old.z });
+        }
+      }
+
+      state.nodes = nextNodes.map((n) => {
+        const clone = Object.assign({}, n);
+        const prev = prevCoords.get(n.id);
+        if (prev) {
+          clone.x = prev.x;
+          clone.y = prev.y;
+          clone.z = prev.z;
+        }
+        return clone;
+      });
+      state.links = nextLinks.map((l) => ({ source: l.source, target: l.target }));
+
+      state.nodeMap = new Map(state.nodes.map((n) => [n.id, n]));
+      state.neighborMap = new Map();
+      for (const l of state.links) {
+        if (!state.neighborMap.has(l.source)) state.neighborMap.set(l.source, new Set());
+        if (!state.neighborMap.has(l.target)) state.neighborMap.set(l.target, new Set());
+        state.neighborMap.get(l.source).add(l.target);
+        state.neighborMap.get(l.target).add(l.source);
+      }
+
+      if (state.selectedNodeId && !state.nodeMap.has(state.selectedNodeId)) {
+        state.selectedNodeId = null;
+      }
+
+      clearLabelPool();
+      Graph.graphData({ nodes: state.nodes, links: state.links });
+      setTimeout(() => {
+        decorateNodeVisuals();
+        if (state.nodes.length > 0 && !state.selectedNodeId && prevCoords.size === 0) {
+          Graph.zoomToFit(550, 56);
+        }
+      }, 60);
+    },
+
+    selectNode(nodeId) {
+      applySelection(nodeId || null, Boolean(nodeId));
+    },
+
+    setOptions(opts) {
+      if (!opts || typeof opts !== "object") return;
+      state.options = Object.assign({}, state.options, opts);
+      applyControlsOptions();
+      refreshGraphAppearance();
+    },
+
+    cameraControl(command) {
+      if (command === "reset") {
+        Graph.zoomToFit(600, 56);
+        return;
+      }
+      const camPos = Graph.cameraPosition();
+      const controls = Graph.controls && Graph.controls();
+      const target = (controls && controls.target) ? controls.target : { x: 0, y: 0, z: 0 };
+      const vx = camPos.x - target.x;
+      const vy = camPos.y - target.y;
+      const vz = camPos.z - target.z;
+      const currentDist = Math.hypot(vx, vy, vz) || 120;
+      const factor = command === "zoomIn" ? ZOOM_IN_FACTOR : ZOOM_OUT_FACTOR;
+      const clampedDist = Math.max(CAMERA_MIN_DIST, Math.min(CAMERA_MAX_DIST, currentDist * factor));
+      const scale = clampedDist / currentDist;
+      Graph.cameraPosition(
+        {
+          x: target.x + vx * scale,
+          y: target.y + vy * scale,
+          z: target.z + vz * scale
+        },
+        target,
+        320
+      );
+    }
+  };
+
+  window.addEventListener("beforeunload", () => {
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    Graph._destructor && Graph._destructor();
+  });
+
+  applyControlsOptions();
+  rafId = requestAnimationFrame(updateLabelsAndTelemetry);
+  postEvent({ type: "ready" });
+})();
+</script>
+</body>
+</html>

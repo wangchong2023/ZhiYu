@@ -6,7 +6,6 @@
 //
 
 import Dependencies
-import SceneKit
 import SwiftUI
 import UFPCore
 import UFPStorage
@@ -205,30 +204,6 @@ final class GraphViewDeepTests: XCTestCase {
         XCTAssertEqual(conceptNodes.count, 1)
         XCTAssertEqual(conceptNodes.first?.id, p1)
         XCTAssertEqual(vm.getFilteredEdges(for: conceptNodes).count, 0)
-    }
-
-    func testTappableSceneView_CoordinatorLifecycleAndCameraSync() {
-        var tappedNodeID: UUID?
-        let coordinator = TappableSceneView.Coordinator { uuid in
-            tappedNodeID = uuid
-        }
-
-        let cameraNode = SCNNode()
-        cameraNode.camera = SCNCamera()
-        cameraNode.eulerAngles = SCNVector3(x: 0.1, y: 0.2, z: 0)
-        cameraNode.position = SCNVector3(x: 0, y: 10, z: 250)
-
-        coordinator.syncCameraState(from: cameraNode)
-        XCTAssertEqual(coordinator.currentAngleX, 0.1, accuracy: 0.001)
-        XCTAssertEqual(coordinator.currentAngleY, 0.2, accuracy: 0.001)
-        XCTAssertEqual(coordinator.cameraZ, 250, accuracy: 0.001)
-
-        coordinator.onNodeTap(nil)
-        XCTAssertNil(tappedNodeID)
-
-        let targetID = UUID()
-        coordinator.onNodeTap(targetID)
-        XCTAssertEqual(tappedNodeID, targetID)
     }
 
     func testGraphInsightsDetection_OrphansAndBridges() {
