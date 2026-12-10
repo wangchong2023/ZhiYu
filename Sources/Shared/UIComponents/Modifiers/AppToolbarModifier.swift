@@ -33,10 +33,12 @@ struct AppTabToolbarModifier<Trailing: View>: ViewModifier {
     let title: String
     let trailingItems: Trailing
     let showVaultBadge: Bool
-    
-    init(title: String, showVaultBadge: Bool = true, @ViewBuilder trailing: () -> Trailing) {
+    let showUserProfileMenu: Bool
+
+    init(title: String, showVaultBadge: Bool = true, showUserProfileMenu: Bool = true, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.showVaultBadge = showVaultBadge
+        self.showUserProfileMenu = showUserProfileMenu
         self.trailingItems = trailing()
     }
     
@@ -71,12 +73,14 @@ struct AppTabToolbarModifier<Trailing: View>: ViewModifier {
                             ToolbarSpacer(.fixed)
                         }
                     }
-                    ToolbarItem(placement: .primaryAction) {
-                        UserProfileMenu()
+                    if showUserProfileMenu {
+                        ToolbarItem(placement: .primaryAction) {
+                            UserProfileMenu()
+                        }
                     }
                 } else {
                     ToolbarItem(placement: .platformTopBarTrailing) {
-                        trailingToolbarContent(trailingItems)
+                        trailingToolbarContent(trailingItems, showUserProfileMenu: showUserProfileMenu)
                     }
                 }
             }
@@ -157,26 +161,30 @@ struct AppSubPageToolbarModifier<Trailing: View>: ViewModifier {
 /// 构建 trailing 区域：非空时显示 trailingItems + UserProfileMenu，消除两处重复的 HStack + EmptyView 判断。
 @ViewBuilder
 @MainActor
-private func trailingToolbarContent<Trailing: View>(_ trailingItems: Trailing) -> some View {
+private func trailingToolbarContent<Trailing: View>(_ trailingItems: Trailing, showUserProfileMenu: Bool = true) -> some View {
     HStack(spacing: DesignTokens.Spacing.atomic) {
         if Trailing.self != EmptyView.self {
             trailingItems
         }
-        UserProfileMenu()
+        if showUserProfileMenu {
+            UserProfileMenu()
+        }
     }
 }
 
 extension View {
     /// 应用主标签页统一工具栏 (根页面使用)
-    func appTabToolbar<Trailing: View>(title: String, showVaultBadge: Bool = true, @ViewBuilder trailing: @escaping () -> Trailing) -> some View {
-        self.modifier(AppTabToolbarModifier(title: title, showVaultBadge: showVaultBadge, trailing: trailing))
+    /// - Parameter showUserProfileMenu: 是否注入右上角用户头像菜单（全屏沉浸场景可关闭）
+    func appTabToolbar<Trailing: View>(title: String, showVaultBadge: Bool = true, showUserProfileMenu: Bool = true, @ViewBuilder trailing: @escaping () -> Trailing) -> some View {
+        self.modifier(AppTabToolbarModifier(title: title, showVaultBadge: showVaultBadge, showUserProfileMenu: showUserProfileMenu, trailing: trailing))
     }
     
     /// appTabToolbar
     /// - Parameter title: title
     /// - Parameter showVaultBadge: 展示 VaultBadge
-    func appTabToolbar(title: String, showVaultBadge: Bool = true) -> some View {
-        self.modifier(AppTabToolbarModifier(title: title, showVaultBadge: showVaultBadge, trailing: { EmptyView() }))
+    /// - Parameter showUserProfileMenu: 是否注入右上角用户头像菜单
+    func appTabToolbar(title: String, showVaultBadge: Bool = true, showUserProfileMenu: Bool = true) -> some View {
+        self.modifier(AppTabToolbarModifier(title: title, showVaultBadge: showVaultBadge, showUserProfileMenu: showUserProfileMenu, trailing: { EmptyView() }))
     }
     
     /// 应用子页面统一工具栏 (解决重叠，保留返回路径)

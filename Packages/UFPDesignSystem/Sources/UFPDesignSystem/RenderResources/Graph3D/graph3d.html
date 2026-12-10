@@ -128,6 +128,12 @@
   const CAMERA_MAX_DIST = 900;
   const ZOOM_IN_FACTOR = 0.72;
   const ZOOM_OUT_FACTOR = 1.38;
+  const PARTICLE_COUNT = 3;
+  const PARTICLE_COUNT_HIGHLIGHTED = 6;
+  const PARTICLE_SPEED = 0.0045;
+  const PARTICLE_SPEED_HIGHLIGHTED = 0.0095;
+  const PARTICLE_WIDTH = 2.2;
+  const PARTICLE_WIDTH_HIGHLIGHTED = 3.4;
 
   const container = document.getElementById("graph-canvas");
   const labelsLayer = document.getElementById("labels-layer");
@@ -244,12 +250,12 @@
     .linkDirectionalParticles((link) => {
       if (!state.options.showParticles) return 0;
       if (state.selectedNodeId) {
-        return isHighlightedLink(link) ? 4 : 0;
+        return isHighlightedLink(link) ? PARTICLE_COUNT_HIGHLIGHTED : 0;
       }
-      return 2;
+      return PARTICLE_COUNT;
     })
-    .linkDirectionalParticleSpeed((link) => (isHighlightedLink(link) ? 0.0095 : 0.0045))
-    .linkDirectionalParticleWidth((link) => (isHighlightedLink(link) ? 2.6 : 1.5))
+    .linkDirectionalParticleSpeed((link) => (isHighlightedLink(link) ? PARTICLE_SPEED_HIGHLIGHTED : PARTICLE_SPEED))
+    .linkDirectionalParticleWidth((link) => (isHighlightedLink(link) ? PARTICLE_WIDTH_HIGHLIGHTED : PARTICLE_WIDTH))
     .linkDirectionalParticleColor((link) => {
       if (isHighlightedLink(link)) return "#7dd3fc";
       const srcId = getLinkEndpointId(link.source);
@@ -578,9 +584,20 @@
 
     setOptions(opts) {
       if (!opts || typeof opts !== "object") return;
+      const particlesChanged = Object.prototype.hasOwnProperty.call(opts, "showParticles")
+        && Boolean(opts.showParticles) !== Boolean(state.options.showParticles);
       state.options = Object.assign({}, state.options, opts);
       applyControlsOptions();
       refreshGraphAppearance();
+      if (particlesChanged) {
+        // 3d-force-graph 仅在访问器重算 / 对象重建时刷新粒子系统，
+        // 显式触发一次以消除粒子开关“点击无视觉反馈”的问题。
+        Graph.linkDirectionalParticles(Graph.linkDirectionalParticles());
+        Graph.linkDirectionalParticleWidth(Graph.linkDirectionalParticleWidth());
+        if (typeof Graph.refresh === "function") {
+          Graph.refresh();
+        }
+      }
     },
 
     cameraControl(command) {

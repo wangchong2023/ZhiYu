@@ -167,7 +167,8 @@ struct GraphContainerView: View {
             default: break
             }
         }
-        .appTabToolbar(title: L10n.Graph.title)
+        // macOS 3D 原位铺满时进入沉浸模式，隐藏右上角用户头像，避免遮挡 3D 控件
+        .appTabToolbar(title: L10n.Graph.title, showUserProfileMenu: !(idiom == .mac && viewModel.show3D))
         .appToolbarBackgroundHidden()
         .onChange(of: store.pages.map(\.id)) { _, _ in layoutGraph() }
         // Bug #68 修复：filterType 变化时刷新边过滤缓存，无需重新布局。

@@ -150,16 +150,19 @@ public struct NotebookHubView: View {
                     }
                 }
             }
-            .commonContentPadding()
+            // 仅保留单层内边距，并用统一控件高度与右侧操作按钮组对齐，避免双重纵向 padding 导致搜索框偏高
+            .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+            .frame(height: DesignTokens.Spacing.Action.minTouchTarget)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .borderedCardStyle(
-                horizontalPadding: DesignTokens.Spacing.standardPadding,
-                verticalPadding: DesignTokens.SystemSpacing.elementLarge,
+                horizontalPadding: DesignTokens.SystemSpacing.none,
+                verticalPadding: DesignTokens.SystemSpacing.none,
                 backgroundOpacity: DesignTokens.SystemOpacity.glassStrong,
                 cornerRadius: DesignTokens.Spacing.cardRadius
             )
             .overlay(
                 RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius, style: .continuous)
-                    .strokeBorder(.appAccent.opacity(DesignTokens.Opacity.glass), lineWidth: 1)
+                    .strokeBorder(.appAccent.opacity(DesignTokens.Opacity.glass), lineWidth: DesignTokens.Spacing.borderWidth)
             )
 
             HStack(spacing: DesignTokens.Spacing.tiny) {
@@ -169,9 +172,11 @@ public struct NotebookHubView: View {
                 }
                 displayModeButton
             }
+            .padding(.horizontal, DesignTokens.Spacing.small)
+            .frame(height: DesignTokens.Spacing.Action.minTouchTarget)
             .borderedCardStyle(
-                horizontalPadding: DesignTokens.Spacing.small,
-                verticalPadding: DesignTokens.Spacing.small,
+                horizontalPadding: DesignTokens.SystemSpacing.none,
+                verticalPadding: DesignTokens.SystemSpacing.none,
                 backgroundOpacity: DesignTokens.SystemOpacity.glassStrong,
                 cornerRadius: DesignTokens.Spacing.cardRadius
             )

@@ -268,7 +268,13 @@ struct Graph3DView: View {
             onResetCamera: { cameraAction = Graph3DCameraAction(command: .reset) },
             onZoomIn: { cameraAction = Graph3DCameraAction(command: .zoomIn) },
             onZoomOut: { cameraAction = Graph3DCameraAction(command: .zoomOut) },
-            onParticlesToggle: { showParticles.toggle() },
+            onParticlesToggle: {
+                showParticles.toggle()
+                toastManager.show(
+                    type: .info,
+                    message: showParticles ? L10n.Graph.ThreeD.particlesOn : L10n.Graph.ThreeD.particlesOff
+                )
+            },
             onLabelsToggle: { showLabels.toggle() }
         )
     }

@@ -131,6 +131,10 @@ extension L10n {
             public static var title: String { Localized.tr("spatial.feature.3dGraph", table: "Common") }
             public static var description: String { Localized.tr("graph3d.description", table: t) }
             public static var toggleParticles: String { Localized.tr("graph3d.toggleParticles", table: t) }
+            /// 开启流动粒子后的即时提示
+            public static var particlesOn: String { Localized.tr("graph3d.particlesOn", table: t) }
+            /// 关闭流动粒子后的即时提示
+            public static var particlesOff: String { Localized.tr("graph3d.particlesOff", table: t) }
             public static var toggleLabels: String { Localized.tr("graph3d.toggleLabels", table: t) }
             public static var showControls: String { Localized.tr("graph3d.showControls", table: t) }
             public static var relatedNodesTitle: String { Localized.tr("graph3d.relatedNodesTitle", table: t) }
