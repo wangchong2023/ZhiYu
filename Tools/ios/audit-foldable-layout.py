@@ -69,6 +69,8 @@ BACKGROUND_CALL_PATTERN = re.compile(
 TEXT_EDITOR_PATTERN = re.compile(r"\bTextEditor\s*\(")
 SKIP_FILES = {"ThemeManager.swift"}
 TOOLBAR_MODIFIER_SCAN_WINDOW = 1200
+HERO_SECTION_SCAN_WINDOW = 4000
+GRAPH_SECTION_SCAN_WINDOW = 8000
 TEXT_EDITOR_LOOKAHEAD_LINES = 10
 
 
@@ -287,7 +289,7 @@ def check_hero_cta_single_line(notebook_shared_path):
             "Sources/Features/Knowledge/NotebookHub/View/Components/NotebookSharedComponents.swift: "
             "[HERO_CTA_WRAP] 未找到 NotebookHubDesktopHeroBar"
         ]
-    section = content[pos:pos + 4000]
+    section = content[pos:pos + HERO_SECTION_SCAN_WINDOW]
     violations = []
     if "L10n.Vault.newShort" not in section:
         violations.append(
@@ -319,7 +321,7 @@ def check_graph_zoom_unified_surface(components_path, graph_view_path):
             "Sources/Features/Knowledge/Graph/View/Components/GraphComponents.swift: "
             "[GRAPH_ZOOM_FRAGMENTED_BG] 未找到 GraphZoomControls"
         ]
-    section = components[pos:pos + 8000]
+    section = components[pos:pos + GRAPH_SECTION_SCAN_WINDOW]
     violations = []
     if ".background(Color.appCard)" in section:
         violations.append(
