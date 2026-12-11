@@ -17,6 +17,7 @@ public struct AppGraph3DView: View {
     private let cameraAction: Graph3DCameraAction?
     private let onNodeTap: (UUID?) -> Void
     private let onFPSUpdate: (Int) -> Void
+    private let onRendered: () -> Void
 
     /// 接收当前渲染状态，由适配层维护离线引擎和原生宿主的生命周期。
     public init(
@@ -25,7 +26,8 @@ public struct AppGraph3DView: View {
         selectedNodeID: UUID?,
         cameraAction: Graph3DCameraAction?,
         onNodeTap: @escaping (UUID?) -> Void,
-        onFPSUpdate: @escaping (Int) -> Void
+        onFPSUpdate: @escaping (Int) -> Void,
+        onRendered: @escaping () -> Void = {}
     ) {
         self.payload = payload
         self.options = options
@@ -33,6 +35,7 @@ public struct AppGraph3DView: View {
         self.cameraAction = cameraAction
         self.onNodeTap = onNodeTap
         self.onFPSUpdate = onFPSUpdate
+        self.onRendered = onRendered
     }
 
     public var body: some View {
@@ -43,7 +46,8 @@ public struct AppGraph3DView: View {
             selectedNodeID: selectedNodeID,
             cameraAction: cameraAction,
             onNodeTap: onNodeTap,
-            onFPSUpdate: onFPSUpdate
+            onFPSUpdate: onFPSUpdate,
+            onRendered: onRendered
         )
         #else
         EmptyView()

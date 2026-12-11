@@ -23,6 +23,8 @@ private enum Graph3DViewConstants {
     static let nebulaEndRadius: CGFloat = 900
     /// 真实 FPS 采样初始基线
     static let initialFPS: Double = GraphConstants.ThreeD.baseFPS
+    /// 首帧渲染兜底超时（秒），防止宿主页异常时加载占位永久停留
+    static let firstFrameFallbackSeconds: Double = 6
 }
 
 // MARK: - 3D 图谱容器
@@ -46,6 +48,7 @@ struct Graph3DView: View {
     @State private var cameraAction: Graph3DCameraAction?
     @State private var fps: Double = Graph3DViewConstants.initialFPS
     @State private var buildResult = Graph3DBuildResult(payload: .empty, validatedSelectedID: nil, neighborIDs: [])
+    @State private var isFirstFrameRendered = false
 
     private var pageLookup: [UUID: KnowledgePage] {
         Dictionary(store.pages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -90,10 +93,21 @@ struct Graph3DView: View {
                 },
                 onFPSUpdate: { latestFPS in
                     fps = Double(latestFPS)
+                },
+                onRendered: {
+                    withAnimation(.appStandard) {
+                        isFirstFrameRendered = true
+                    }
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea(edges: isFullScreen ? .all : [])
+
+            if !isFirstFrameRendered && !buildResult.payload.nodes.isEmpty {
+                graphLoadingOverlay
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
 
             if !hideControls {
                 headerHUD
@@ -131,6 +145,14 @@ struct Graph3DView: View {
         .preferredColorScheme(.dark)
         .hideBackButtonIfIOS(isFullScreen)
         .hideNavigationBarIfIOS(isFullScreen)
+        .task {
+            // 宿主页异常时由兜底超时收起占位，避免遮挡 HUD 与控件
+            try? await Task.sleep(for: .seconds(Graph3DViewConstants.firstFrameFallbackSeconds))
+            guard !Task.isCancelled else { return }
+            withAnimation(.appStandard) {
+                isFirstFrameRendered = true
+            }
+        }
         .onAppear {
             if store.pages.count > GraphConstants.ThreeD.nodeCountDegradeThreshold {
                 isFullScreen = false
@@ -154,6 +176,23 @@ struct Graph3DView: View {
                 hideControls = false
             }
         }
+    }
+
+    // MARK: - 首帧加载占位
+
+    /// 3D 宿主页冷启动期间的原生占位，避免进入后长时间只见空背景
+    private var graphLoadingOverlay: some View {
+        VStack(spacing: DesignTokens.Spacing.medium) {
+            ProgressView()
+                .controlSize(.large)
+            Text(L10n.Common.loading)
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(DesignTokens.Opacity.subtle))
+        }
+        .padding(DesignTokens.Spacing.loosePadding)
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius, style: .continuous))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - 深海星云背景

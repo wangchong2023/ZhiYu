@@ -47,6 +47,8 @@ enum Graph3DBridgeConfig {
     /// JS → Swift 事件类型标识
     enum EventType {
         static let ready = "ready"
+        /// 首帧真正绘制出节点后回传，用于收起原生加载占位
+        static let rendered = "rendered"
         static let nodeTap = "nodeTap"
         static let fps = "fps"
     }
@@ -67,6 +69,7 @@ enum Graph3DBridgeConfig {
 /// WebGL 容器回传给 Swift 层的强类型事件
 enum Graph3DHostEvent: Equatable, Sendable {
     case ready
+    case rendered
     case nodeTap(UUID?)
     case fps(Int)
 
@@ -80,6 +83,9 @@ enum Graph3DHostEvent: Equatable, Sendable {
         switch eventType {
         case Graph3DBridgeConfig.EventType.ready:
             return .ready
+
+        case Graph3DBridgeConfig.EventType.rendered:
+            return .rendered
 
         case Graph3DBridgeConfig.EventType.nodeTap:
             let rawNodeID = dict[Graph3DBridgeConfig.MessageKey.nodeId]

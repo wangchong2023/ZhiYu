@@ -405,6 +405,8 @@ public enum DesignTokens {
             public static let coverHeight: CGFloat = 100
             public static let listCoverSize: CGFloat = 44
             public static let homePadding: CGFloat = 16
+            /// 桌面端（macOS）水平页边距 (32px)，避免大字号 Hero 与卡片紧贴窗口边缘
+            public static let homePaddingDesktop: CGFloat = 32
             public static let homeVerticalPadding: CGFloat = 40
         }
 

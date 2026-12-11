@@ -35,6 +35,49 @@
     inset: 0;
     width: 100%;
     height: 100%;
+    z-index: 1;
+  }
+
+  /* 星尘层：CSS 点阵比 WebGL Points 更便宜，且不参与 3D 投影 */
+  #starfield {
+    position: absolute;
+    inset: -10%;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0.55;
+    background-image:
+      radial-gradient(1px 1px at 20px 30px, rgba(226, 232, 240, 0.85), rgba(226, 232, 240, 0) 60%),
+      radial-gradient(1px 1px at 130px 90px, rgba(148, 163, 184, 0.70), rgba(148, 163, 184, 0) 60%),
+      radial-gradient(1.5px 1.5px at 210px 160px, rgba(186, 230, 253, 0.75), rgba(186, 230, 253, 0) 60%),
+      radial-gradient(1px 1px at 70px 210px, rgba(226, 232, 240, 0.60), rgba(226, 232, 240, 0) 60%);
+    background-size: 260px 260px, 320px 320px, 420px 420px, 380px 380px;
+    animation: starDrift 90s linear infinite alternate;
+  }
+
+  @keyframes starDrift {
+    from { transform: translate3d(0, 0, 0); }
+    to { transform: translate3d(-60px, 40px, 0); }
+  }
+
+  /* 暗角：把视线收拢到图谱中心，增强纵深 */
+  #stage::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, rgba(2, 6, 23, 0) 42%, rgba(2, 6, 23, 0.55) 100%);
+  }
+
+  /* 浅色外观下压低星尘与暗角，避免在浅底画布上出现过重阴影 */
+  @media (prefers-color-scheme: light) {
+    #starfield {
+      opacity: 0.18;
+    }
+
+    #stage::after {
+      background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0) 52%, rgba(15, 23, 42, 0.14) 100%);
+    }
   }
 
   #labels-layer {
@@ -42,7 +85,7 @@
     inset: 0;
     pointer-events: none;
     overflow: hidden;
-    z-index: 2;
+    z-index: 3;
   }
 
   .node-pill {
@@ -52,15 +95,15 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    max-width: 164px;
-    padding: 3px 8px;
+    max-width: 184px;
+    padding: 3px 9px;
     border-radius: 999px;
-    background: rgba(11, 17, 32, 0.72);
+    background: rgba(11, 17, 32, 0.78);
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
     border: 1px solid rgba(148, 163, 184, 0.24);
     color: rgba(248, 250, 252, 0.92);
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 500;
     line-height: 1.25;
     white-space: nowrap;
@@ -108,6 +151,7 @@
 </head>
 <body>
   <div id="stage">
+    <div id="starfield"></div>
     <div id="graph-canvas"></div>
     <div id="labels-layer"></div>
   </div>
@@ -119,21 +163,61 @@
   const MESSAGE_CHANNEL = "ufpGraph";
   const DIMMED_OPACITY = 0.14;
   const NORMAL_NODE_OPACITY = 0.96;
-  const DIMMED_LINK_OPACITY = 0.08;
-  const NORMAL_LINK_OPACITY = 0.34;
+  const DIMMED_LINK_OPACITY = 0.06;
+  const NORMAL_LINK_OPACITY = 0.28;
   const HIGHLIGHT_LINK_OPACITY = 0.88;
-  const MAX_VISIBLE_LABELS = 32;
+  const MAX_VISIBLE_LABELS = 16;
+  const MAX_VISIBLE_LABELS_COMPACT = 10;
+  const COMPACT_LABEL_WIDTH_THRESHOLD = 620;
+  const DENSE_LABEL_NODE_THRESHOLD = 18;
+  const LABEL_MIN_DEGREE_WHEN_DENSE = 2;
+  const LABEL_MAX_WIDTH = 184;
+  const LABEL_MIN_OPACITY = 0.55;
+  const LABEL_FADE_REFERENCE = 300;
+  const LABEL_FADE_MIN_DISTANCE = 180;
+  const LABEL_VERTICAL_GAP = 10;
+  const LABEL_MAX_ANCHOR_OFFSET = 120;
+  const LABEL_HEIGHT = 23;
+  const LABEL_NODE_CLEARANCE = 4;
+  const LABEL_MIN_NODE_RADIUS = 2;
   const FOCUS_CAMERA_DISTANCE = 92;
   const CAMERA_MIN_DIST = 32;
   const CAMERA_MAX_DIST = 900;
   const ZOOM_IN_FACTOR = 0.72;
   const ZOOM_OUT_FACTOR = 1.38;
-  const PARTICLE_COUNT = 3;
-  const PARTICLE_COUNT_HIGHLIGHTED = 6;
-  const PARTICLE_SPEED = 0.0045;
-  const PARTICLE_SPEED_HIGHLIGHTED = 0.0095;
-  const PARTICLE_WIDTH = 2.2;
-  const PARTICLE_WIDTH_HIGHLIGHTED = 3.4;
+  const PARTICLE_COUNT = 2;
+  const PARTICLE_COUNT_HIGHLIGHTED = 4;
+  const PARTICLE_SPEED = 0.0035;
+  const PARTICLE_SPEED_HIGHLIGHTED = 0.0075;
+  const PARTICLE_WIDTH = 1.7;
+  const PARTICLE_WIDTH_HIGHLIGHTED = 2.6;
+  // 视觉参数：曲率连线、节点尺寸曲线与轻量材质自发光（不绘制外扩光晕）
+  const LINK_CURVATURE = 0.12;
+  const LINK_WIDTH_BASE = 0.55;
+  const LINK_WIDTH_HIGHLIGHTED = 1.7;
+  const LINK_WIDTH_DIMMED = 0.4;
+  const NODE_REL_SIZE = 4.2;
+  // 3d-force-graph 以 cbrt(nodeVal) * nodeRelSize 作为球体半径，
+  // 故 nodeVal 用 degree^1.4 让半径近似 degree^0.47，枢纽与叶子拉开层级
+  const NODE_VAL_MIN = 1.6;
+  const NODE_VAL_MAX = 110;
+  const NODE_VAL_EXPONENT = 1.4;
+  const NODE_VAL_FACTOR = 1.6;
+  const EMISSIVE_BASE = 0.18;
+  const EMISSIVE_NEIGHBOR = 0.58;
+  const EMISSIVE_SELECTED = 1.25;
+  const EMISSIVE_DIMMED = 0.06;
+  // 球体分段：首帧用低分段快速出图，首帧可见后升级到高分段消除多边形棱角
+  const NODE_RESOLUTION_DETAILED = 16;
+  const NODE_RESOLUTION_PERFORMANCE = 10;
+  const NODE_RESOLUTION_REFINED = 32;
+  const NODE_RESOLUTION_REFINED_LARGE = 20;
+  const NODE_RESOLUTION_DETAILED_LIMIT = 200;
+  const WARMUP_TICKS = 15;
+  const DECORATION_PASSES_ON_DATA = 3;
+  const DECORATION_PASSES_ON_SELECTION = 1;
+  const PARTICLE_ENABLE_DELAY_MS = 600;
+  const RENDERED_SETTLE_FRAMES = 2;
 
   const container = document.getElementById("graph-canvas");
   const labelsLayer = document.getElementById("labels-layer");
@@ -155,6 +239,11 @@
   let frameCounter = 0;
   let lastFPSTimestamp = performance.now();
   let rafId = null;
+  let nodeResolution = NODE_RESOLUTION_DETAILED;
+  let isResolutionRefined = false;
+  let decorationPassesRemaining = 0;
+  let particlesReady = false;
+  let particlesTimer = null;
 
   function postEvent(payload) {
     try {
@@ -206,8 +295,9 @@
   }
 
   function computeNodeVal(node) {
-    const degree = Number(node.degree) || 0;
-    return Math.max(1.35, Math.min(9.5, 1.5 + Math.sqrt(degree) * 1.45));
+    const degree = Math.max(1, Number(node.degree) || 0);
+    const size = Math.pow(degree, NODE_VAL_EXPONENT) * NODE_VAL_FACTOR;
+    return Math.max(NODE_VAL_MIN, Math.min(NODE_VAL_MAX, size));
   }
 
   const Graph = new ForceGraph3D(container, {
@@ -218,8 +308,8 @@
     .showNavInfo(false)
     .nodeId("id")
     .nodeVal(computeNodeVal)
-    .nodeRelSize(3.8)
-    .nodeResolution(24)
+    .nodeRelSize(NODE_REL_SIZE)
+    .nodeResolution(NODE_RESOLUTION_DETAILED)
     .nodeLabel(() => "")
     .nodeColor((node) => {
       const base = node.colorHex || "#38bdf8";
@@ -232,9 +322,10 @@
     .linkSource("source")
     .linkTarget("target")
     .linkWidth((link) => {
-      if (!state.selectedNodeId) return 0.85;
-      return isHighlightedLink(link) ? 2.1 : 0.45;
+      if (!state.selectedNodeId) return LINK_WIDTH_BASE;
+      return isHighlightedLink(link) ? LINK_WIDTH_HIGHLIGHTED : LINK_WIDTH_DIMMED;
     })
+    .linkCurvature(LINK_CURVATURE)
     .linkColor((link) => {
       if (isHighlightedLink(link)) {
         return "#38bdf8";
@@ -248,7 +339,7 @@
     })
     .linkOpacity(0.9)
     .linkDirectionalParticles((link) => {
-      if (!state.options.showParticles) return 0;
+      if (!state.options.showParticles || !particlesReady) return 0;
       if (state.selectedNodeId) {
         return isHighlightedLink(link) ? PARTICLE_COUNT_HIGHLIGHTED : 0;
       }
@@ -264,7 +355,7 @@
     })
     .enableNodeDrag(true)
     .enableNavigationControls(true)
-    .warmupTicks(45)
+    .warmupTicks(WARMUP_TICKS)
     .cooldownTicks(140)
     .onNodeClick((node) => {
       if (!node || !node.id) return;
@@ -289,13 +380,29 @@
     linkForce.distance(62);
   }
 
-  // 为所有自动构建的节点核心球增强自发光与轻量级外圈光晕，避免重量级 FBO 后处理
+  // 请求若干次全量材质刷新，用于节点对象创建后补齐自发光与选中态表现
+  function requestNodeDecoration(passes) {
+    decorationPassesRemaining = Math.max(decorationPassesRemaining, passes);
+  }
+
+  // 取节点当前世界半径：默认球体几何半径即真实半径，缺失时按度数估算
+  function nodeWorldRadius(node) {
+    const mesh = node.__threeObj;
+    const params = mesh && mesh.geometry && mesh.geometry.parameters;
+    if (params && typeof params.radius === "number") {
+      return params.radius * Math.abs(mesh.scale.x || 1);
+    }
+    return Math.cbrt(computeNodeVal(node)) * NODE_REL_SIZE;
+  }
+
+  // 刷新节点材质与选中态表现
   function decorateNodeVisuals() {
     const hasSelection = Boolean(state.selectedNodeId);
 
     for (const node of state.nodes) {
       const mesh = node.__threeObj;
       if (!mesh || !mesh.material) continue;
+
 
       const highlighted = isSelectedOrNeighbor(node.id);
       const isSelected = node.id === state.selectedNodeId;
@@ -305,39 +412,12 @@
       mesh.material.opacity = alpha;
       if (mesh.material.emissive && typeof mesh.material.emissive.set === "function") {
         mesh.material.emissive.set(node.colorHex || "#38bdf8");
-        mesh.material.emissiveIntensity = isSelected ? 0.95 : (highlighted ? 0.42 : 0.08);
-      }
-
-      if (!mesh.__ufpHalo && mesh.constructor && mesh.geometry && mesh.material.constructor) {
-        const MatCtor = mesh.material.constructor;
-        const haloMat = new MatCtor({
-          color: node.colorHex || "#38bdf8",
-          emissive: node.colorHex || "#38bdf8",
-          emissiveIntensity: 0.9,
-          transparent: true,
-          opacity: node.isPinned ? 0.24 : 0.16,
-          depthWrite: false
-        });
-        const halo = new mesh.constructor(mesh.geometry, haloMat);
-        halo.scale.setScalar(node.isPinned ? 2.15 : 1.85);
-        halo.raycast = function () {};
-        mesh.add(halo);
-        mesh.__ufpHalo = halo;
-      }
-
-      if (mesh.__ufpHalo && mesh.__ufpHalo.material) {
-        const targetHaloAlpha = !hasSelection
-          ? (node.isPinned ? 0.24 : 0.16)
-          : (isSelected ? 0.34 : (highlighted ? 0.20 : 0.02));
-        mesh.__ufpHalo.material.opacity = targetHaloAlpha;
-        mesh.__ufpHalo.scale.setScalar(isSelected ? 2.35 : (node.isPinned ? 2.1 : 1.82));
+        mesh.material.emissiveIntensity = isSelected
+          ? EMISSIVE_SELECTED
+          : (hasSelection ? (highlighted ? EMISSIVE_NEIGHBOR : EMISSIVE_DIMMED) : EMISSIVE_BASE);
       }
     }
   }
-
-  Graph.onEngineTick(() => {
-    decorateNodeVisuals();
-  });
 
   function refreshGraphAppearance() {
     Graph
@@ -347,7 +427,60 @@
       .linkDirectionalParticles(Graph.linkDirectionalParticles())
       .linkDirectionalParticleSpeed(Graph.linkDirectionalParticleSpeed())
       .linkDirectionalParticleWidth(Graph.linkDirectionalParticleWidth());
+    requestNodeDecoration(DECORATION_PASSES_ON_SELECTION);
     decorateNodeVisuals();
+  }
+
+  // 首帧渲染完成后延后启用粒子，避免粒子系统与 WebGL 首帧争抢主线程
+  function scheduleParticlesAfterFirstFrame() {
+    if (particlesTimer !== null) {
+      clearTimeout(particlesTimer);
+      particlesTimer = null;
+    }
+    particlesReady = false;
+    if (!state.options.showParticles) return;
+
+    particlesTimer = setTimeout(() => {
+      particlesTimer = null;
+      particlesReady = true;
+      Graph.linkDirectionalParticles(Graph.linkDirectionalParticles());
+      Graph.linkDirectionalParticleWidth(Graph.linkDirectionalParticleWidth());
+    }, PARTICLE_ENABLE_DELAY_MS);
+  }
+
+  // 当前数据规模下的目标分段：首帧前用低分段快速出图，细化后保持高分段不被筛选降级
+  function targetResolution() {
+    const isLarge = state.nodes.length > NODE_RESOLUTION_DETAILED_LIMIT;
+    return isResolutionRefined
+      ? (isLarge ? NODE_RESOLUTION_REFINED_LARGE : NODE_RESOLUTION_REFINED)
+      : (isLarge ? NODE_RESOLUTION_PERFORMANCE : NODE_RESOLUTION_DETAILED);
+  }
+
+  // 首帧可见后升级球体分段，仅重建受影响的 geometry（位置由物理引擎维护，不重置）
+  function refineNodeResolution() {
+    if (isResolutionRefined) return;
+    isResolutionRefined = true;
+    const refined = targetResolution();
+    if (refined !== nodeResolution) {
+      nodeResolution = refined;
+      Graph.nodeResolution(refined);
+      // geometry 重建会替换 mesh，需重刷自发光与选中态
+      requestNodeDecoration(DECORATION_PASSES_ON_DATA);
+    }
+  }
+
+  // 在数据下发后等待若干帧，确认画布已真正绘制出节点，再通知原生层收起加载占位
+  function scheduleRenderedNotification() {
+    if (state.nodes.length === 0) return;
+    const settle = (remaining) => {
+      if (remaining <= 0) {
+        postEvent({ type: "rendered" });
+        refineNodeResolution();
+        return;
+      }
+      requestAnimationFrame(() => settle(remaining - 1));
+    };
+    settle(RENDERED_SETTLE_FRAMES);
   }
 
   function focusCameraOnNode(node) {
@@ -425,7 +558,20 @@
     return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
   }
 
-  function updateLabelsAndTelemetry(now) {
+  // 标签矩形与节点圆是否相交，用于避免胶囊压在球体上
+  function labelOverlapsCircle(px, py, width, height, circle) {
+    const left = px - width / 2 - LABEL_NODE_CLEARANCE;
+    const right = px + width / 2 + LABEL_NODE_CLEARANCE;
+    const top = py - LABEL_NODE_CLEARANCE;
+    const bottom = py + height + LABEL_NODE_CLEARANCE;
+    const nearestX = Math.max(left, Math.min(circle.x, right));
+    const nearestY = Math.max(top, Math.min(circle.y, bottom));
+    const dx = circle.x - nearestX;
+    const dy = circle.y - nearestY;
+    return dx * dx + dy * dy < circle.radius * circle.radius;
+  }
+
+  function updateOverlayAndTelemetry(now) {
     frameCounter += 1;
     const elapsed = now - lastFPSTimestamp;
     if (elapsed >= 1000) {
@@ -435,83 +581,149 @@
       postEvent({ type: "fps", value: fps });
     }
 
-    if (state.options.showLabels && state.nodes.length > 0) {
-      const width = container.clientWidth || window.innerWidth;
-      const height = container.clientHeight || window.innerHeight;
-      const camera = Graph.camera();
-      const camPos = camera.position;
-      const projectedPosition = camPos.clone();
-      const hasSelection = Boolean(state.selectedNodeId);
-
-      // 计算投影并按优先级排序（选中 > 邻居 > 高连接度）
-      const projected = [];
-      for (const node of state.nodes) {
-        if (typeof node.x !== "number" || typeof node.y !== "number" || typeof node.z !== "number") {
-          continue;
-        }
-        const screen = projectLabel(node, camera, projectedPosition, width, height);
-        if (!screen) continue;
-        if (screen.x < -80 || screen.x > width + 80 || screen.y < -30 || screen.y > height + 30) {
-          continue;
-        }
-        const dx = node.x - camPos.x;
-        const dy = node.y - camPos.y;
-        const dz = node.z - camPos.z;
-        const camDist = Math.hypot(dx, dy, dz);
-        const isSel = node.id === state.selectedNodeId;
-        const isNeighbor = hasSelection && isSelectedOrNeighbor(node.id);
-        const priority = (isSel ? 10000 : (isNeighbor ? 5000 : 0)) + (node.degree || 0) * 12 - camDist * 0.08;
-
-        projected.push({ node, screen, camDist, isSel, isNeighbor, priority });
-      }
-
-      projected.sort((a, b) => b.priority - a.priority);
-
-      const placedBoxes = [];
-      const shownIds = new Set();
-
-      for (const item of projected) {
-        if (shownIds.size >= MAX_VISIBLE_LABELS) break;
-        const { node, screen, camDist, isSel, isNeighbor } = item;
-        if (hasSelection && !isSel && !isNeighbor) continue;
-
-        const yOffset = 14 + Math.min(12, Math.sqrt(node.degree || 0) * 1.5);
-        const px = screen.x;
-        const py = screen.y + yOffset;
-        const approxW = Math.min(164, 24 + (node.title ? node.title.length * 9 : 20));
-        const approxH = 22;
-
-        // 简单屏幕空间碰撞防重叠（选中节点永远强制展示）
-        if (!isSel) {
-          let overlaps = false;
-          for (const box of placedBoxes) {
-            if (Math.abs(px - box.x) < (approxW + box.w) * 0.46 &&
-                Math.abs(py - box.y) < (approxH + box.h) * 0.65) {
-              overlaps = true;
-              break;
-            }
-          }
-          if (overlaps) continue;
-        }
-
-        placedBoxes.push({ x: px, y: py, w: approxW, h: approxH });
-        shownIds.add(node.id);
-
-        const el = ensureLabelElement(node);
-        el.className = "node-pill" + (isSel ? " is-selected" : (isNeighbor ? " is-neighbor" : ""));
-        const scale = isSel ? 1.04 : Math.max(0.84, Math.min(1.0, 260 / Math.max(120, camDist)));
-        el.style.opacity = "1";
-        el.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) translate(-50%, 0) scale(${scale.toFixed(2)})`;
-      }
-
-      labelPool.forEach((el, id) => {
-        if (!shownIds.has(id)) {
-          el.style.opacity = "0";
-        }
-      });
+    // 材质刷新分摊到连续动画帧，避免首帧同步刷新全部节点材质
+    if (decorationPassesRemaining > 0) {
+      decorationPassesRemaining -= 1;
+      decorateNodeVisuals();
     }
 
-    rafId = requestAnimationFrame(updateLabelsAndTelemetry);
+    if (state.nodes.length === 0) {
+      rafId = requestAnimationFrame(updateOverlayAndTelemetry);
+      return;
+    }
+
+    const showLabels = Boolean(state.options.showLabels);
+    const width = container.clientWidth || window.innerWidth;
+    const height = container.clientHeight || window.innerHeight;
+    const camera = Graph.camera();
+    const camPos = camera.position;
+    const cameraAxis = camera.matrixWorld.elements;
+    const projectedPosition = camPos.clone();
+    const projectedOffset = camPos.clone();
+    const hasSelection = Boolean(state.selectedNodeId);
+
+    // 计算投影并按优先级排序（选中 > 邻居 > 高连接度）
+    const projected = [];
+    const nodeCircles = [];
+    for (const node of state.nodes) {
+      if (typeof node.x !== "number" || typeof node.y !== "number" || typeof node.z !== "number") {
+        continue;
+      }
+      const screen = projectLabel(node, camera, projectedPosition, width, height);
+      if (!screen || screen.x < -80 || screen.x > width + 80
+        || screen.y < -30 || screen.y > height + 30) {
+        continue;
+      }
+      const dx = node.x - camPos.x;
+      const dy = node.y - camPos.y;
+      const dz = node.z - camPos.z;
+      const camDist = Math.hypot(dx, dy, dz);
+      const isSel = node.id === state.selectedNodeId;
+      const isNeighbor = hasSelection && isSelectedOrNeighbor(node.id);
+
+      // 由相机右向偏移点换算屏幕半径，用于标签锚点与避让
+      let screenRadius = 0;
+      if (showLabels) {
+        const radius = nodeWorldRadius(node);
+        const edge = projectLabel({
+          x: node.x + cameraAxis[0] * radius,
+          y: node.y + cameraAxis[1] * radius,
+          z: node.z + cameraAxis[2] * radius
+        }, camera, projectedOffset, width, height);
+        if (edge) {
+          screenRadius = Math.hypot(edge.x - screen.x, edge.y - screen.y);
+        }
+      }
+
+      if (showLabels) {
+        const priority = (isSel ? 10000 : (isNeighbor ? 5000 : 0)) + (node.degree || 0) * 12 - camDist * 0.08;
+        nodeCircles.push({
+          id: node.id,
+          x: screen.x,
+          y: screen.y,
+          radius: Math.max(screenRadius, LABEL_MIN_NODE_RADIUS)
+        });
+        projected.push({ node, screen, screenRadius, camDist, isSel, isNeighbor, priority });
+      }
+    }
+
+    if (!showLabels) {
+      rafId = requestAnimationFrame(updateOverlayAndTelemetry);
+      return;
+    }
+
+    projected.sort((a, b) => b.priority - a.priority);
+
+    const placedBoxes = [];
+    const shownIds = new Set();
+    const maxLabels = width < COMPACT_LABEL_WIDTH_THRESHOLD
+      ? MAX_VISIBLE_LABELS_COMPACT
+      : MAX_VISIBLE_LABELS;
+    // 节点较多时只保留枢纽与选中/邻居标签，避免小字号胶囊铺满画布
+    const denseLabels = state.nodes.length > DENSE_LABEL_NODE_THRESHOLD;
+
+    for (const item of projected) {
+      if (shownIds.size >= maxLabels) break;
+      const { node, screen, screenRadius, camDist, isSel, isNeighbor } = item;
+      if (hasSelection && !isSel && !isNeighbor) continue;
+      if (denseLabels && !isSel && !isNeighbor
+        && (node.degree || 0) < LABEL_MIN_DEGREE_WHEN_DENSE) {
+        continue;
+      }
+
+      // 标签锚点跟随节点屏幕半径，避免近景大节点压住文字
+      const yOffset = Math.min(screenRadius, LABEL_MAX_ANCHOR_OFFSET) + LABEL_VERTICAL_GAP;
+      const px = screen.x;
+      const py = screen.y + yOffset;
+      const approxW = Math.min(LABEL_MAX_WIDTH, 24 + (node.title ? node.title.length * 9 : 20));
+      const approxH = LABEL_HEIGHT;
+
+      // 简单屏幕空间碰撞防重叠（选中节点永远强制展示）
+      if (!isSel) {
+        let overlaps = false;
+        for (const box of placedBoxes) {
+          if (Math.abs(px - box.x) < (approxW + box.w) * 0.46 &&
+              Math.abs(py - box.y) < (approxH + box.h) * 0.65) {
+            overlaps = true;
+            break;
+          }
+        }
+        if (overlaps) continue;
+
+        for (const circle of nodeCircles) {
+          if (circle.id === node.id) continue;
+          if (labelOverlapsCircle(px, py, approxW, approxH, circle)) {
+            overlaps = true;
+            break;
+          }
+        }
+        if (overlaps) continue;
+      }
+
+      placedBoxes.push({ x: px, y: py, w: approxW, h: approxH });
+      shownIds.add(node.id);
+
+      const el = ensureLabelElement(node);
+      el.className = "node-pill" + (isSel ? " is-selected" : (isNeighbor ? " is-neighbor" : ""));
+      el.style.borderColor = isSel
+        ? "rgba(56, 189, 248, 0.9)"
+        : hexToRgba(node.colorHex || "#38bdf8", isNeighbor ? 0.45 : 0.32);
+      const scale = isSel ? 1.04 : Math.max(0.84, Math.min(1.0, 260 / Math.max(120, camDist)));
+      // 远处标签降低不透明度，让视觉焦点自然落在近景节点上
+      const depthOpacity = isSel
+        ? 1
+        : Math.max(LABEL_MIN_OPACITY, Math.min(1, LABEL_FADE_REFERENCE / Math.max(LABEL_FADE_MIN_DISTANCE, camDist)));
+      el.style.opacity = depthOpacity.toFixed(2);
+      el.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) translate(-50%, 0) scale(${scale.toFixed(2)})`;
+    }
+
+    labelPool.forEach((el, id) => {
+      if (!shownIds.has(id)) {
+        el.style.opacity = "0";
+      }
+    });
+
+    rafId = requestAnimationFrame(updateOverlayAndTelemetry);
   }
 
   function resizeCanvas() {
@@ -569,9 +781,20 @@
       }
 
       clearLabelPool();
+      requestNodeDecoration(DECORATION_PASSES_ON_DATA);
+      const nextResolution = targetResolution();
+      if (nextResolution !== nodeResolution) {
+        nodeResolution = nextResolution;
+        Graph.nodeResolution(nodeResolution);
+      }
       Graph.graphData({ nodes: state.nodes, links: state.links });
+      if (prevCoords.size === 0) {
+        // 仅首次构图延后粒子；筛选/选态刷新保持当前粒子状态，避免闪烁
+        scheduleParticlesAfterFirstFrame();
+      }
+      scheduleRenderedNotification();
       setTimeout(() => {
-        decorateNodeVisuals();
+        requestNodeDecoration(DECORATION_PASSES_ON_DATA);
         if (state.nodes.length > 0 && !state.selectedNodeId && prevCoords.size === 0) {
           Graph.zoomToFit(550, 56);
         }
@@ -587,6 +810,14 @@
       const particlesChanged = Object.prototype.hasOwnProperty.call(opts, "showParticles")
         && Boolean(opts.showParticles) !== Boolean(state.options.showParticles);
       state.options = Object.assign({}, state.options, opts);
+      if (particlesChanged) {
+        // 用户主动切换粒子开关时立即生效，跳过首帧延后策略
+        if (particlesTimer !== null) {
+          clearTimeout(particlesTimer);
+          particlesTimer = null;
+        }
+        particlesReady = Boolean(state.options.showParticles);
+      }
       applyControlsOptions();
       refreshGraphAppearance();
       if (particlesChanged) {
@@ -629,11 +860,12 @@
 
   window.addEventListener("beforeunload", () => {
     if (rafId !== null) cancelAnimationFrame(rafId);
+    if (particlesTimer !== null) clearTimeout(particlesTimer);
     Graph._destructor && Graph._destructor();
   });
 
   applyControlsOptions();
-  rafId = requestAnimationFrame(updateLabelsAndTelemetry);
+  rafId = requestAnimationFrame(updateOverlayAndTelemetry);
   postEvent({ type: "ready" });
 })();
 </script>

@@ -22,9 +22,10 @@ struct Graph3DPlatformWebView: UIViewRepresentable {
     let cameraAction: Graph3DCameraAction?
     let onNodeTap: (UUID?) -> Void
     let onFPSUpdate: (Int) -> Void
+    let onRendered: () -> Void
 
     func makeCoordinator() -> Graph3DWebViewCoordinator {
-        Graph3DWebViewCoordinator(onNodeTap: onNodeTap, onFPSUpdate: onFPSUpdate)
+        Graph3DWebViewCoordinator(onNodeTap: onNodeTap, onFPSUpdate: onFPSUpdate, onRendered: onRendered)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -48,6 +49,7 @@ struct Graph3DPlatformWebView: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {
         context.coordinator.onNodeTap = onNodeTap
         context.coordinator.onFPSUpdate = onFPSUpdate
+        context.coordinator.onRendered = onRendered
         context.coordinator.syncState(
             payload: payload,
             options: options,

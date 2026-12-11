@@ -205,6 +205,78 @@ final class Graph3DRendererTests: XCTestCase {
         XCTAssertEqual(reportedFPS, 58)
     }
 
+    // MARK: - TC-GRF3D-13: 首帧渲染完成事件契约（JS → Swift → SwiftUI）
+
+    /// 覆盖：宿主页派发字符串与桥接常量一致、事件解析、协调器回调，防止单侧改名导致加载占位永不收起。
+    func testTC_GRF3D_13_FirstFrameRenderedEventContract() throws {
+        // 1. 宿主页实际派发的字符串必须引用同一桥接常量
+        let hostURL = try XCTUnwrap(Graph3DBridgeConfig.hostURL)
+        let html = try String(contentsOf: hostURL, encoding: .utf8)
+        XCTAssertTrue(
+            html.contains("postEvent({ type: \"\(Graph3DBridgeConfig.EventType.rendered)\" })"),
+            "宿主页必须使用 Graph3DBridgeConfig.EventType.rendered 派发首帧事件"
+        )
+
+        // 2. 仅携带正确 type 的报文才映射为 .rendered
+        XCTAssertEqual(
+            Graph3DHostEvent.parse(from: [
+                Graph3DBridgeConfig.MessageKey.type: Graph3DBridgeConfig.EventType.rendered
+            ]),
+            .rendered
+        )
+
+        // 3. 每次首帧绘制完成都回传原生层，由 SwiftUI 侧幂等收起占位
+        var renderedCount = 0
+        let coordinator = Graph3DWebViewCoordinator(
+            onNodeTap: { _ in },
+            onFPSUpdate: { _ in },
+            onRendered: { renderedCount += 1 }
+        )
+        let renderedMessage = [Graph3DBridgeConfig.MessageKey.type: Graph3DBridgeConfig.EventType.rendered]
+        coordinator.handleIncomingMessageBody(renderedMessage)
+        coordinator.handleIncomingMessageBody(renderedMessage)
+        XCTAssertEqual(renderedCount, 2)
+    }
+
+    // MARK: - TC-GRF3D-14: 首帧预算与渲染守卫
+
+    /// 覆盖：几何细分与预热成本常量化、粒子首帧后启用、材质分帧刷新与辉光层已移除。
+    func testTC_GRF3D_14_FirstFrameBudgetGuards() throws {
+        let hostURL = try XCTUnwrap(Graph3DBridgeConfig.hostURL)
+        let html = try String(contentsOf: hostURL, encoding: .utf8)
+
+        // 首帧几何与物理预热必须走常量，并保留大图降级阈值
+        XCTAssertTrue(html.contains("const NODE_RESOLUTION_DETAILED = 16"))
+        XCTAssertTrue(html.contains("const NODE_RESOLUTION_PERFORMANCE = 10"))
+        XCTAssertTrue(html.contains("const NODE_RESOLUTION_DETAILED_LIMIT = 200"))
+        XCTAssertTrue(html.contains(".nodeResolution(NODE_RESOLUTION_DETAILED)"))
+
+        // 球体首帧低分段快速出图，首帧可见后升级到高分段消除多边形棱角
+        XCTAssertTrue(html.contains("const NODE_RESOLUTION_REFINED = 32"))
+        XCTAssertTrue(html.contains("const NODE_RESOLUTION_REFINED_LARGE = 20"))
+        XCTAssertTrue(html.contains("refineNodeResolution()"))
+        XCTAssertTrue(html.contains("function targetResolution()"))
+        XCTAssertTrue(html.contains("isResolutionRefined"))
+        XCTAssertTrue(html.contains(".warmupTicks(WARMUP_TICKS)"))
+        XCTAssertFalse(html.contains("GLOW_MAX_NODE_COUNT"), "辉光层已移除，宿主页不得残留辉光开关常量")
+
+        // 粒子在首次构图后延后启用，用户手动切换时才立即生效
+        XCTAssertTrue(html.contains("if (!state.options.showParticles || !particlesReady) return 0;"))
+        XCTAssertTrue(html.contains("scheduleParticlesAfterFirstFrame()"))
+        XCTAssertTrue(html.contains("particlesReady = Boolean(state.options.showParticles);"))
+
+        // 材质刷新分摊到连续动画帧
+        XCTAssertTrue(html.contains("decorationPassesRemaining -= 1;"))
+
+        // 节点按度数形成尺寸层级；辉光会干扰阅读，宿主页不得再引入辉光层
+        XCTAssertTrue(html.contains("const NODE_VAL_EXPONENT = 1.4"))
+        XCTAssertTrue(html.contains("const NODE_VAL_FACTOR = 1.6"))
+        XCTAssertFalse(html.contains("glow-layer"))
+        XCTAssertFalse(html.contains("node-glow"))
+        XCTAssertFalse(html.contains("__ufpHalo"), "球壳光晕已移除，宿主页不得重新挂载 halo Mesh")
+        XCTAssertTrue(html.contains(".linkCurvature(LINK_CURVATURE)"))
+    }
+
     func testReloadUsesLatestStateAndDeliversPendingCameraActionOnce() {
         let spy = SpyGraph3DWebEvaluator()
         let coordinator = Graph3DWebViewCoordinator(onNodeTap: { _ in }, onFPSUpdate: { _ in })

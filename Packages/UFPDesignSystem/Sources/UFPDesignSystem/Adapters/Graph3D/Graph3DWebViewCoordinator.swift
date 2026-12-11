@@ -64,6 +64,7 @@ extension WKWebView: Graph3DWebEvaluating {
 final class Graph3DWebViewCoordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     var onNodeTap: (UUID?) -> Void
     var onFPSUpdate: (Int) -> Void
+    var onRendered: () -> Void
 
     private(set) var isReady = false
     private(set) var pendingPayload: Graph3DPayload?
@@ -81,10 +82,12 @@ final class Graph3DWebViewCoordinator: NSObject, WKScriptMessageHandler, WKNavig
 
     init(
         onNodeTap: @escaping (UUID?) -> Void,
-        onFPSUpdate: @escaping (Int) -> Void
+        onFPSUpdate: @escaping (Int) -> Void,
+        onRendered: @escaping () -> Void = {}
     ) {
         self.onNodeTap = onNodeTap
         self.onFPSUpdate = onFPSUpdate
+        self.onRendered = onRendered
         super.init()
     }
 
@@ -204,6 +207,8 @@ final class Graph3DWebViewCoordinator: NSObject, WKScriptMessageHandler, WKNavig
         case .ready:
             isReady = true
             flushPendingUpdates()
+        case .rendered:
+            onRendered()
         case .nodeTap(let uuid):
             // 同步更新本地已应用缓存，避免 Swift 回写同一选中态导致冗余聚焦动画
             lastAppliedSelectedID = .some(uuid)

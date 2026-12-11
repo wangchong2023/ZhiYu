@@ -98,6 +98,8 @@
 | TC-GRF3D-06～08 | `Graph3DRendererTests` 对应编号方法 | 非法消息、就绪前缓存、生命周期和进程恢复 |
 | TC-GRF3D-09～11 | `Graph3DDeepTests` 对应编号方法 | 大图构建、控件与检查卡渲染、多语言文案 |
 | TC-GRF3D-12 | `GraphTests.testGraph3DControlsCanBeRestoredAndDismissed` 已编写；双端视觉验收待执行 | 紧凑和宽屏下筛选、选中、相机复位、全屏退出与遮挡检查 |
+| TC-GRF3D-13 | `Graph3DRendererTests.testTC_GRF3D_13_FirstFrameRenderedEventContract` | 宿主页 `rendered` 事件与桥接常量一致，事件可解析并触发首帧回调（加载占位收起） |
+| TC-GRF3D-14 | `Graph3DRendererTests.testTC_GRF3D_14_FirstFrameBudgetGuards` | 首帧预算与视觉常量约束：球体首帧低分段、首帧后升级高分段防棱角且不被筛选降级、缩短 warmup、粒子延后启用、材质分帧、辉光层已移除与曲率连线 |
 
 ---
 
@@ -223,6 +225,7 @@
   - `UI-MAC-01` ~ `UI-MAC-06`：全局底部状态栏可见性、`⌘1`~`⌘6` / `⌘⇧F` / `⌥⌘I` 快捷导航与宽画布三栏/双栏无弹窗切换验收。
   - `UT-MAC-11` ~ `UT-MAC-15`：V3 新增双栏持久化 Key 唯一性校验（`lint` / `tagCloud` / `pluginCenter` 等 8 个工作台分栏无冲突）。
   - `UT-MAC-16`：`IngestGridColumnResolver` 三端响应断点（宽画布 6 列 / Regular 竖屏 5 列 / iPhone Compact 3 列）。
+  - `UT-MAC-17`：`SpacingTokenHierarchyTests` 校验桌面端工作台页边距 Token（`homePaddingDesktop = 32`）大于移动端（`homePadding = 16`），防止 Hero 与卡片贴边。
 
 ## 折叠屏 / iPhone Duo 适配测试用例矩阵
 

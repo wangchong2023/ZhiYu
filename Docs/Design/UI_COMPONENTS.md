@@ -149,3 +149,4 @@ macOS 原生 App (ZhiYuMac) 在 `Sources/Platforms/macOS/Scenes/` 提供平台�
   - 展开态（`horizontalSizeClass == .regular`）不再受限于 `userInterfaceIdiom == .pad`，自动启用 `isWideCanvas`、`AdaptiveSplitPane`（`maxLeadingWidthRatio = 0.44` 窄容器比例保护，防右栏挤压重叠）与 `NotebookCard` 右上角编辑/删除快捷按钮。
   - 折叠态（`.compact`）与展开态之间通过共享 `Router` 状态保持导航栈、编辑进度与 AI 对话连续性；主 `TabView` 启用 `appTabViewSidebarAdaptable()`，避免横屏挤压到右侧竖条；`NotebookHubView` 顶栏仅保留个人头像，将 AI 洞察/排序/视图切换合并至搜索栏右侧同一控制条。
   - 全仓页面背景 `.background(PageBackgroundView/pageBackground())` 强制 `.ignoresSafeArea()`，移除 `PageBackgroundView` 离屏 `.drawingGroup()`，`PageDetailView` 仅 macOS 挂载 `.inspector` 且嵌入式分栏不重复绘制背景，全仓 `TextEditor` 统一配置 `.scrollContentBackground(.hidden)`，`SplashView` 自动去重与产品名相同的署名行。
+- **笔记本工作台桌面页边距**：macOS 下 Hero 条、状态横幅与卡片网格统一使用 `DesignSystem.Vault.desktopHomePadding`（32pt），移动端继续使用 `homePadding`（16pt），避免大字号标题与卡片贴住窗口左右边缘。

@@ -30,6 +30,13 @@ public struct NotebookHubView: View {
     
     public init() {}
     
+    // MARK: - 布局常量
+
+    /// 工作台水平页边距：macOS 桌面端使用更宽留白，移动端保持紧凑
+    private var hubHorizontalPadding: CGFloat {
+        idiom == .mac ? DesignSystem.Vault.desktopHomePadding : DesignSystem.Vault.homePadding
+    }
+
     // MARK: - 视图主体
     
     public var body: some View {
@@ -56,12 +63,12 @@ public struct NotebookHubView: View {
                     }
                     
                     AIProcessingStatusBanner()
-                        .padding(.horizontal, DesignSystem.Vault.homePadding)
+                        .padding(.horizontal, hubHorizontalPadding)
 
                     if !onboardingService.hasCompletedOnboarding {
                         WelcomeBannerView()
                             .environmentObject(onboardingService)
-                            .padding(.horizontal, DesignSystem.Vault.homePadding)
+                            .padding(.horizontal, hubHorizontalPadding)
                     }
                     notebookGridSection
                 }
@@ -185,7 +192,7 @@ public struct NotebookHubView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(FeatureConstants.AccessibilityID.notebookHubActionGroup)
         }
-        .padding(.horizontal, DesignSystem.Vault.homePadding)
+        .padding(.horizontal, hubHorizontalPadding)
         .padding(.top, DesignTokens.Spacing.medium)
     }
 
@@ -230,7 +237,7 @@ public struct NotebookHubView: View {
                 }
             }
         }
-        .padding(.horizontal, DesignSystem.Vault.homePadding)
+        .padding(.horizontal, hubHorizontalPadding)
     }
     
     private var sparklesButton: some View {

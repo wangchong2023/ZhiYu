@@ -159,7 +159,7 @@ struct NotebookHubDesktopHeroBar: View {
                 }
             }
         }
-        .padding(.horizontal, DesignSystem.Vault.homePadding)
+        .padding(.horizontal, DesignSystem.Vault.desktopHomePadding)
         .padding(.top, DesignTokens.Spacing.standardPadding)
     }
 
