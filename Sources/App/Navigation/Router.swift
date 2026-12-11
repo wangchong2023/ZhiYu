@@ -22,9 +22,6 @@ public enum FeatureDomain: String, CaseIterable, Sendable {
     case system
 }
 
-/// 紧凑布局下从知识内容根页进入完整侧栏的导航标记
-struct SidebarRootRoute: Hashable {}
-
 /// 全局模态浮层路由：由单一宿主呈现，确保任意时刻只有一个全屏覆盖层生效
 enum GlobalOverlayRoute: String, Identifiable, Hashable, Sendable {
     case settings

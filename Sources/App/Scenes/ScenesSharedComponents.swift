@@ -25,8 +25,12 @@ struct CommandPaletteSheetModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: $isPresented, onDismiss: {
-                router.consumePendingPaletteAction {
-                    appStore.showCreateSheet = true
+                // 等待关闭动画结束后再呈现目标 Sheet，避免同一宿主在动画期间竞争呈现
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: AppConstants.Keys.ImportLimits.dismissDelayNS)
+                    router.consumePendingPaletteAction {
+                        appStore.showCreateSheet = true
+                    }
                 }
             }) {
                 CommandPaletteView()

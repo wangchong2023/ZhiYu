@@ -204,6 +204,8 @@ extension SettingsView {
                 .font(.headline)
                 .foregroundStyle(.appText)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(themeManager.pageBackground().ignoresSafeArea())
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 doneButton(router: router)

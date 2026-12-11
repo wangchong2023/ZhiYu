@@ -214,7 +214,7 @@ public struct AIRainbowGlowBadge: View {
             Button(action: {
                 isShowingPopover = false
                 // 在路由中推送大模型市场
-                router.isShowingSettingsSheet = true
+                router.presentGlobalOverlay(.settings)
                 // 这里我们可以直接通过 Router 切换到对应的 ModelStoreView
             }) {
                 HStack {

@@ -217,6 +217,8 @@ public enum DesignTokens {
             public static let minLayoutDimension: CGFloat = 100
             public static let highlightedLineWidth: CGFloat = 3.0
             public static let emptyIconSize: CGFloat = 60
+            /// 概念指南图例双列展示的最小内容宽度；窄 inspector 下低于该值时回退单列，避免双列挤压
+            public static let guideTwoColumnMinWidth: CGFloat = 420
 
             public struct ThreeD {
                 public static let baseNodeSize: CGFloat = 3.5

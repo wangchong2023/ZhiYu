@@ -319,9 +319,6 @@ extension ContentView {
                     .navigationDestination(for: KnowledgePage.self) { page in
                         ViewFactory.makeView(for: .pageDetail(id: page.id))
                     }
-                    .navigationDestination(for: SidebarRootRoute.self) { _ in
-                        SidebarView(heroNamespace: heroNamespace, selection: $router.sidebarSelection)
-                    }
             }
         } else {
             NavigationView(selectedTab: $router.selectedTab, heroNamespace: heroNamespace)

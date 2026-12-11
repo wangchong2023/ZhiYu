@@ -36,11 +36,11 @@ struct UserProfileMenu: View {
         @MainActor
         func apply(to router: Router) {
             switch self {
-            case .settings: router.isShowingSettingsSheet = true
-            case .profile: router.isShowingProfileSheet = true
-            case .plan: router.isShowingPlanSheet = true
-            case .plugins: router.isShowingPluginsSheet = true
-            case .aiSettings: router.isShowingAISettingsSheet = true
+            case .settings: router.presentGlobalOverlay(.settings)
+            case .profile: router.presentGlobalOverlay(.profile)
+            case .plan: router.presentGlobalOverlay(.plan)
+            case .plugins: router.presentGlobalOverlay(.plugins)
+            case .aiSettings: router.presentGlobalOverlay(.aiSettings)
             }
         }
     }
@@ -153,7 +153,7 @@ struct UserProfileMenu: View {
         Menu {
             Button(action: {
                 HapticFeedback.shared.trigger(.selection)
-                router.isShowingProfileSheet = true
+                router.presentGlobalOverlay(.profile)
             }) {
                 Label(authService.currentUser?.name ?? L10n.Auth.profileAndQuota, systemImage: "person.crop.circle.fill")
             }
@@ -162,7 +162,7 @@ struct UserProfileMenu: View {
 
             Button(action: {
                 HapticFeedback.shared.trigger(.selection)
-                router.isShowingSettingsSheet = true
+                router.presentGlobalOverlay(.settings)
             }) {
                 Label(L10n.Common.settings, systemImage: "gearshape.fill")
             }
@@ -170,14 +170,14 @@ struct UserProfileMenu: View {
 
             Button(action: {
                 HapticFeedback.shared.trigger(.selection)
-                router.isShowingPlanSheet = true
+                router.presentGlobalOverlay(.plan)
             }) {
                 Label(L10n.Auth.subscription, systemImage: "creditcard.fill")
             }
 
             Button(action: {
                 HapticFeedback.shared.trigger(.selection)
-                router.isShowingAISettingsSheet = true
+                router.presentGlobalOverlay(.aiSettings)
             }) {
                 Label(L10n.Settings.Section.ai, systemImage: DesignTokens.Icons.sparkles)
             }
@@ -185,7 +185,7 @@ struct UserProfileMenu: View {
 
             Button(action: {
                 HapticFeedback.shared.trigger(.selection)
-                router.isShowingPluginsSheet = true
+                router.presentGlobalOverlay(.plugins)
             }) {
                 Label(L10n.Plugin.title, systemImage: "puzzlepiece.extension.fill")
             }

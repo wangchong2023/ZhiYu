@@ -32,6 +32,7 @@ extension DesignSystem {
         public static let minLayoutDimension: CGFloat = DesignTokens.Spacing.Graph.minLayoutDimension
         public static let highlightedLineWidth: CGFloat = DesignTokens.Spacing.Graph.highlightedLineWidth
         public static let emptyIconSize: CGFloat = DesignTokens.Spacing.Graph.emptyIconSize
+        public static let guideTwoColumnMinWidth: CGFloat = DesignTokens.Spacing.Graph.guideTwoColumnMinWidth
         
         public enum ThreeD {
             public static let baseNodeSize: CGFloat = DesignTokens.Spacing.Graph.ThreeD.baseNodeSize

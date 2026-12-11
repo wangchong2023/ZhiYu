@@ -11,6 +11,9 @@
 import XCTest
 @testable import ZhiYuUnitTestHost
 
+// 前提：Mac Catalyst 构建/测试已整体下线（ZhiYuMac 改为原生 macOS）。
+// 如未来重新引入 Catalyst 构建，需恢复 `&& !targetEnvironment(macCatalyst)` 守卫，
+// 否则 Catalyst 目标会在 iOS 分支内编译 ActivityKit 相关测试而失败。
 #if os(iOS)
 import ActivityKit
 

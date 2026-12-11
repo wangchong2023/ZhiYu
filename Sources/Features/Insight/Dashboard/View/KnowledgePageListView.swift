@@ -170,7 +170,11 @@ struct KnowledgePageListContent: View {
             }
             
         }
-        .appSubPageToolbar(title: filterType?.displayName ?? L10n.Common.Sidebar.pageList)
+        .appSubPageToolbar(
+            title: filterType?.displayName ?? L10n.Common.Sidebar.pageList,
+            // compact 根页由 KnowledgePageListView 直接承载，需补回 SidebarView 原有的知识库切换入口
+            showVaultBadge: appEnv.screenClass == .compact && router.path.isEmpty
+        )
         .modifier(KnowledgeSidebarEntryToolbarModifier(isVisible: appEnv.screenClass == .compact && router.path.isEmpty))
         .navigationBarBackButtonHidden(false)
         .onAppear { syncWideCanvasSelection() }
@@ -556,7 +560,10 @@ private struct KnowledgeSidebarEntryToolbarModifier: ViewModifier {
         content.toolbar {
             if isVisible {
                 ToolbarItem(placement: .platformTopBarLeading) {
-                    NavigationLink(value: SidebarRootRoute()) {
+                    Button {
+                        // 复用 ContentView 的 compact 侧栏抽屉，避免把 SidebarView 推入主返回栈
+                        NotificationCenter.default.post(name: .toggleSidebar, object: nil)
+                    } label: {
                         Image(systemName: DesignTokens.Icons.sidebarToggle)
                     }
                     .accessibilityLabel(L10n.Common.Sidebar.title)

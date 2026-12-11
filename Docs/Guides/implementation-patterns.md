@@ -346,7 +346,7 @@ import AppAuth
 
 | Trait | 类型 | 说明 |
 |-------|------|------|
-| `interfaceIdiom` | `InterfaceIdiom` | `.phone` / `.pad` / `.mac` / `.macCatalyst` / `.watch` / `.tv` |
+| `interfaceIdiom` | `InterfaceIdiom` | `.iPhone` / `.iPad` / `.mac` / `.watch` |
 | `prefersTabNavigation` | `Bool` | iPad/Mac 偏好 TabView |
 | `supportsTouch` | `Bool` | 触摸设备判定 |
 | `supportsFullScreenImmersive` | `Bool` | 全屏沉浸支持判定 |

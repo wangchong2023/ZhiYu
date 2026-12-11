@@ -27,7 +27,7 @@
 | `#if os(iOS)` / `#if os(macOS)` / `#if os(watchOS)` | 运行时 Trait (`interfaceIdiom`) 或 DI 容器 |
 | `#if !os(watchOS)` | `#if canImport(UIKit)` 或 `hiddenOnWatch()` modifier |
 | `#elseif os()` / `#elseif !os()` | ViewBuilder 运行时分支 |
-| `#if targetEnvironment(macCatalyst)` | `InterfaceIdiom.macCatalyst` 运行时判断 |
+| `#if targetEnvironment(macCatalyst)` | 桌面端统一 `idiom == .mac` 运行时判断（Catalyst 已废弃） |
 
 ### 2.2 允许形式
 
@@ -232,9 +232,9 @@ struct iOSPlatformRegistrar {
 
 | Trait | 类型 | 说明 |
 |-------|------|------|
-| `interfaceIdiom` | `InterfaceIdiom` (enum) | `.phone` / `.pad` / `.mac` / `.macCatalyst` / `.watch` / `.tv` |
+| `interfaceIdiom` | `InterfaceIdiom` (enum) | `.iPhone` / `.iPad` / `.mac` / `.watch` |
 | `prefersTabNavigation` | `Bool` | iPad/Mac 偏好 TabView，iPhone/watch 偏好 NavigationStack |
-| `supportsTouch` | `Bool` | iPhone/iPad/watch 支持触摸，Mac/Catalyst 不支持 |
+| `supportsTouch` | `Bool` | iPhone/iPad/watch 支持触摸，Mac 不支持 |
 | `supportsFullScreenImmersive` | `Bool` | iPhone/iPad 支持全屏沉浸，watch/Mac 不支持 |
 
 ### 5.2 使用示例

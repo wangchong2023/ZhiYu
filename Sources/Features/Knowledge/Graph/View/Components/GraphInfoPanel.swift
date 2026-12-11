@@ -26,15 +26,19 @@ private func detailChevronRow(
     title: String,
     subtitle: String,
     titleWeight: Font.Weight = .semibold,
-    chevronIcon: String = DesignTokens.Icons.forward
+    chevronIcon: String = DesignTokens.Icons.forward,
+    titleLineLimit: Int? = nil,
+    subtitleLineLimit: Int? = nil
 ) -> some View {
     VStack(alignment: .leading, spacing: DesignTokens.SystemSpacing.atomic) {
         Text(title)
             .font(.subheadline.weight(titleWeight))
             .foregroundStyle(.appText)
+            .lineLimit(titleLineLimit)
         Text(subtitle)
             .font(.caption)
             .foregroundStyle(.appSecondary)
+            .lineLimit(subtitleLineLimit)
     }
     Spacer()
     Image(systemName: chevronIcon)
@@ -82,7 +86,9 @@ struct GraphSelectedNodeCard: View {
 
             detailChevronRow(
                 title: page.title,
-                subtitle: "\(page.pageType.displayName)  \(page.wordCount) \(L10n.Knowledge.Page.wordCountUnit)  \(page.outgoingLinks.count) \(L10n.Knowledge.Page.outLinkUnit)"
+                subtitle: "\(page.pageType.displayName)  \(page.wordCount) \(L10n.Knowledge.Page.wordCountUnit)  \(page.outgoingLinks.count) \(L10n.Knowledge.Page.outLinkUnit)",
+                titleLineLimit: 1,
+                subtitleLineLimit: 1
             )
         }
         .cardStyle(
@@ -349,6 +355,15 @@ struct GraphConceptGuideSheet: View {
 /// 知识图谱概念指南内容：图示 + 双列图例卡片。
 /// 供洞察面板内联展开与独立 Sheet 共同复用，避免「弹窗套弹窗」。
 struct GraphConceptGuideContent: View {
+    @State private var contentWidth: CGFloat = .greatestFiniteMagnitude
+
+    /// 宽面板双列、窄 inspector 单列，避免概念指南在侧栏内被挤压换行
+    private var legendColumns: [GridItem] {
+        contentWidth >= DesignSystem.Graph.guideTwoColumnMinWidth
+            ? [GridItem(.flexible(), spacing: DesignTokens.Spacing.medium), GridItem(.flexible(), spacing: DesignTokens.Spacing.medium)]
+            : [GridItem(.flexible())]
+    }
+
     var body: some View {
         VStack(spacing: DesignTokens.Spacing.huge) {
             // 3D 概念指南干净的图示
@@ -362,12 +377,9 @@ struct GraphConceptGuideContent: View {
             }
             .appContainer(background: Color.appCard.opacity(DesignTokens.Colors.Opacity.surfaceOpacity), padding: false)
 
-            // SwiftUI 图例对照与大白话描述 (适配 iPad/Mac 的双列卡片网格布局，颜色与上图严格呼应)
+            // SwiftUI 图例对照与大白话描述 (宽面板双列、窄 inspector 单列，颜色与上图严格呼应)
             LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: DesignTokens.Spacing.medium),
-                    GridItem(.flexible(), spacing: DesignTokens.Spacing.medium)
-                ],
+                columns: legendColumns,
                 spacing: DesignTokens.Spacing.medium
             ) {
                 guideRow(color: .appAccent, icon: "circle.fill", title: L10n.Graph.guide.legendNodeTitle, desc: L10n.Graph.guide.legendNodeDesc)
@@ -378,6 +390,11 @@ struct GraphConceptGuideContent: View {
                 guideRow(color: Color.theme.orange, icon: "circle.fill", title: L10n.Graph.guide.sparseTitle, desc: L10n.Graph.guide.sparseDesc) // 对应左上角稀疏橙色簇
                 guideRow(color: Color.theme.gray, icon: "circle.fill", title: L10n.Graph.guide.orphanTitle, desc: L10n.Graph.guide.orphanDesc) // 对应右下角孤立灰色点
                 guideRow(color: .appComparison, icon: "bolt.fill", title: L10n.Graph.guide.surprisingTitle, desc: L10n.Graph.guide.surprisingDesc) // 对应中间粉红桥接线
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { width in
+                contentWidth = width
             }
         }
     }

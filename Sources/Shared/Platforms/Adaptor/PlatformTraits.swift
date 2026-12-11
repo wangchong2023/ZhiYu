@@ -13,7 +13,7 @@ import UFPCore
 // MARK: - InterfaceIdiom 枚举
 
 /// 当前设备形态（运行时读取，替代编译时 #if os()）
-public enum InterfaceIdiom: Sendable, Equatable {
+public enum InterfaceIdiom: Sendable, Equatable, CaseIterable {
     case iPhone
     case iPad
     case mac

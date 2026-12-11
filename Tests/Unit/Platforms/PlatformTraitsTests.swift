@@ -37,8 +37,9 @@ final class PlatformTraitsTests: XCTestCase {
     // MARK: - InterfaceIdiom 枚举完整性
 
     func testInterfaceIdiomAllCases() {
-        let allCases: [InterfaceIdiom] = [.iPhone, .iPad, .mac, .watch]
-        XCTAssertEqual(allCases.count, 4)
+        // 用 CaseIterable 校验枚举真实成员，新增/残留 case 都会失败；Catalyst/.tv 不得回潮
+        let names = Set(InterfaceIdiom.allCases.map { String(describing: $0) })
+        XCTAssertEqual(names, Set(["iPhone", "iPad", "mac", "watch"]))
     }
 
     // MARK: - supportsTouch 默认值

@@ -50,9 +50,10 @@ struct ChatViewContent: View {
     @State private var showMacContextInspector = true
     @State private var showContextSheet = false
 
-    /// macOS 与 iPad 宽画布使用原生 inspector，iPhone/iPhone Duo 才回退 Sheet
+    /// 仅 macOS 使用原生 inspector；iPad/iPhone/iPhone Duo 使用自适应 Sheet，
+    /// 避免 iPadOS 26 的 inspector 修饰符把主内容包成内嵌圆角卡片而在顶部产生大块黑边。
     private var usesNativeContextInspector: Bool {
-        idiom == .mac || idiom == .iPad
+        idiom == .mac
     }
     @State private var showWideHistoryDrawer = false
     @State var scrollTargetMessageID: UUID?
@@ -526,7 +527,7 @@ private struct ChatContextInspectorModifier<InspectorContent: View>: ViewModifie
     @ViewBuilder let inspectorContent: () -> InspectorContent
 
     func body(content: Content) -> some View {
-        if idiom == .mac || idiom == .iPad {
+        if idiom == .mac {
             content.inspector(isPresented: Binding(
                 get: { isWideCanvas && isPresented },
                 set: { isPresented = $0 }

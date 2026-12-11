@@ -146,7 +146,10 @@ struct SettingsView: View {
                             .opacity(DesignTokens.Opacity.soft)
 
                         VStack(spacing: 0) {
-                            macDetailHeaderBar
+                            // 自定义内联标题栏仅用于 macOS；iPad 由内层 NavigationStack 的系统导航栏提供标题，避免双行重复
+                            if idiom == .mac {
+                                macDetailHeaderBar
+                            }
 
                             NavigationStack(path: $detailPath) {
                                 detailColumn(for: selectedSection, router: router)
@@ -343,19 +346,25 @@ struct SettingsView: View {
     @ViewBuilder
     private func detailColumn(for section: SettingsSection?, router: Router) -> some View {
         if let section = section {
-            Group {
-                switch section {
-                case .about:
-                    AboutView(showsDismissButton: false, usesEmbeddedBackground: true)
-                case .feedback:
-                    FeedbackView(isEmbedded: true)
-                        .environment(themeManager)
-                #if DEBUG
-                case .developer:
-                    developerSettingsDestination
-                #endif
-                default:
-                    defaultSettingsList(for: section)
+            ZStack {
+                // 内层 NavigationStack 默认不透明背景会盖住外层主题渐变，这里补一层主题背景
+                themeManager.pageBackground()
+                    .ignoresSafeArea()
+
+                Group {
+                    switch section {
+                    case .about:
+                        AboutView(showsDismissButton: false, usesEmbeddedBackground: true)
+                    case .feedback:
+                        FeedbackView(isEmbedded: true)
+                            .environment(themeManager)
+                    #if DEBUG
+                    case .developer:
+                        developerSettingsDestination
+                    #endif
+                    default:
+                        defaultSettingsList(for: section)
+                    }
                 }
             }
             .navigationTitle(section.displayName)

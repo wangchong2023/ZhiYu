@@ -67,7 +67,8 @@ final class WatchViewTests: XCTestCase {
         
         // 4. 测试未定义 key 的缺失标记降级路径，避免返回空字符串
         let fallbackText = Localized.tr("nonexistent_key_for_testing")
-        XCTAssertTrue(fallbackText.contains("MISSING"))
+        XCTAssertTrue(fallbackText.hasPrefix("[MISSING:"), "缺失 key 应返回显式 MISSING 标记")
+        XCTAssertTrue(fallbackText.contains("nonexistent_key_for_testing"), "缺失标记应包含原始 key")
         
         // 清理 UserDefaults
         defaults.removeObject(forKey: "watch_totalPages")

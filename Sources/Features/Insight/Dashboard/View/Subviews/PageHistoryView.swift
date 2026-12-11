@@ -114,6 +114,7 @@ struct SnapshotDetailView: View {
     var presentation: Presentation = .sheet
     let onRollback: () -> Void
     @Environment(\.dismiss) var dismiss
+    @Environment(ThemeManager.self) private var themeManager
 
     var body: some View {
         switch presentation {
@@ -129,6 +130,8 @@ struct SnapshotDetailView: View {
             }
         case .pushed:
             snapshotContent
+                // 推栈呈现无 AppSheetContainer 包裹，补回主题背景，避免落到系统默认黑底
+                .background(themeManager.pageBackground().ignoresSafeArea())
                 .navigationTitle(L10n.Knowledge.Page.History.title)
                 .appNavigationBarTitleDisplayMode(.inline)
                 .toolbar {

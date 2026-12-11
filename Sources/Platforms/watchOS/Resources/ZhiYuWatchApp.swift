@@ -21,16 +21,15 @@ struct AppWatchApp: App {
 
     var body: some Scene {
         WindowGroup {
-            NavigationStack {
-                TabView {
-                    // 抬腕 3 秒高频动作优先：一键速记 → 每日闪念 → 语音简报 → 知识统计
-                    WatchDictationView()
-                    WatchFlashView()
-                    WatchBriefingView()
-                    WatchKnowledgeStatsView()
-                }
-                .tabViewStyle(.verticalPage)
+            TabView {
+                // 抬腕 3 秒高频动作优先：一键速记 → 每日闪念 → 语音简报 → 知识统计
+                // 每个 Tab 独立 NavigationStack，避免单一栈包裹 TabView 时工具栏标题跨页串扰
+                NavigationStack { WatchDictationView() }
+                NavigationStack { WatchFlashView() }
+                NavigationStack { WatchBriefingView() }
+                NavigationStack { WatchKnowledgeStatsView() }
             }
+            .tabViewStyle(.verticalPage)
         }
     }
 }
