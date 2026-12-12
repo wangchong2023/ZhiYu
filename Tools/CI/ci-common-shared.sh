@@ -64,50 +64,44 @@ export BUILD_DIR="build"
 # 
 # 函数名称: find_simulator
 # 函数功能: 动态寻找本机可用的最新 iOS 模拟器。
-#          优先寻找 iPhone 17 Pro，若无则回退至任意可用的最新 iPhone 模拟器，
-#          若全部缺失，则默认回退到 iPhone 16。
-# 返回结果: 打印模拟器名称（stdout），并可由调用者捕获
+#          仅在标准 `iOS-<主>-<次>` runtime 中查找（排除新版 Xcode 的
+#          `iOS-27-2-iPhone19-4` 这类设备专用变体，其后可能无可用设备）；
+#          优先最新 runtime 下的 iPhone 17 Pro，其次任意可用 iPhone（从新到旧）。
+# 返回结果: 打印模拟器名称（stdout），并可由调用者捕获；无可用设备时返回 1
 # 
 find_simulator() {
     local sim
-    # 优先精确匹配 iPhone 17 Pro（仅在与 xcodebuild SDK 匹配的最新 runtime 下）
     sim=$(xcrun simctl list devices available -j 2>/dev/null \
         | python3 -c "
-import json, sys
+import json, re, sys
 data = json.load(sys.stdin)
-# 找出最新 iOS runtime（版本号最大的）
-ios_runtimes = [r for r in data.get('devices', {}).keys() if 'iOS' in r]
-if not ios_runtimes:
-    exit()
-latest_runtime = sorted(ios_runtimes, key=lambda r: [int(x) for x in r.split('-') if x.isdigit()], reverse=True)[0]
-# 在最新 runtime 下查找 iPhone 17 Pro
-for d in data['devices'][latest_runtime]:
-    if 'iPhone 17 Pro' in d.get('name','') and d.get('isAvailable', False):
-        print(d['name']); exit()
+devices = data.get('devices', {})
+# 仅接受标准 iOS runtime，排除带设备后缀的变体（如 iOS-27-2-iPhone19-4）
+runtimes = [r for r in devices if re.search(r'iOS-\d+-\d+\$', r)]
+if not runtimes:
+    sys.exit()
+runtimes.sort(key=lambda r: [int(x) for x in re.findall(r'\d+', r.split('iOS-')[-1])], reverse=True)
+
+def available_iphones(runtime):
+    return [d for d in devices.get(runtime, [])
+            if 'iPhone' in d.get('name', '') and d.get('isAvailable', True)]
+
+# 一级：优先任意 runtime 下（从新到旧）的 iPhone 17 Pro
+for r in runtimes:
+    for d in available_iphones(r):
+        if d['name'] == 'iPhone 17 Pro':
+            print(d['name']); sys.exit()
+# 二级：任意 runtime 下（从新到旧）的任意可用 iPhone
+for r in runtimes:
+    for d in available_iphones(r):
+        print(d['name']); sys.exit()
 " 2>/dev/null)
 
-    if [ -n "${sim}" ]; then
-        echo "${sim}"
-        return
+    if [ -z "${sim}" ]; then
+        echo "❌ 未找到任何可用的 iOS iPhone 模拟器，请安装 iOS Simulator runtime。" >&2
+        return 1
     fi
-
-    # 二级回退：查找最新 iOS runtime 下的任意可用 iPhone 模拟器
-    sim=$(xcrun simctl list devices available -j 2>/dev/null \
-        | python3 -c "
-import json, sys
-data = json.load(sys.stdin)
-# 找出最新 iOS runtime
-ios_runtimes = [r for r in data.get('devices', {}).keys() if 'iOS' in r]
-if not ios_runtimes:
-    exit()
-latest_runtime = sorted(ios_runtimes, key=lambda r: [int(x) for x in r.split('-') if x.isdigit()], reverse=True)[0]
-# 在最新 runtime 下查找任意 iPhone
-for d in data['devices'][latest_runtime]:
-    if 'iPhone' in d.get('name','') and d.get('isAvailable', False):
-        print(d['name']); exit()
-" 2>/dev/null)
-
-    echo "${sim:-iPhone 16}"
+    echo "${sim}"
 }
 
 #
