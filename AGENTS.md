@@ -74,6 +74,12 @@
    - 分支覆盖率 (Branch Coverage) 必须达标 **≥ 90.0%**。
    - 代码重复率 (Duplicated Lines %) 必须严格控制在 **< 3.0%**（全语言 CPD 引擎卡控）。
    - 触发方式：由 CI/CD 流水线中的 `sonar-scanner -Dsonar.qualitygate.wait=true` 执行卡控与阻断。
+   - **⚠️ 现状与阶段目标（审计 P2-14 澄清）**：上述 95%/90% 为 SonarQube Quality Gate 的**终态红线**；
+     当前实测基线为主 App 63.8%/61.5%、SPM 6 包加权 93.37%（见 `Docs/Testing/COVERAGE_REPORT.md`），
+     GitLab CI 因 XCTest instrumentation 假死问题暂时关闭覆盖率采集（`.gitlab-ci.yml` test-and-coverage 注释）。
+     因此 Swift 覆盖率门禁当前以 `Tools/CI/check_xccov_coverage.py` **本地报告模式**运行（不具备 xccov 产物时跳过），
+     不阻断合并；Python/Shell/YAML 资产的 SonarQube Quality Gate 仍为硬阻断。
+     覆盖率提升为持续治理项，阶段目标见 `Docs/Testing/COVERAGE_REPORT.md` 第 5.5 节基线。
 
 
 1. **🌐 多国语言 (L10n) 强约束**：

@@ -162,3 +162,12 @@
 ## ADR-017 离线 3D 图谱渲染由 UFPDesignSystem 封装
 
 2026-12-10。iOS 与 macOS 共用 `3d-force-graph` v1.80.3，通过 `Bundle.module` 加载图谱资源。SwiftUI 业务只接触 Swift 节点、边、交互状态与回调。包内维护 WebKit 生命周期和相机同步，智宇侧负责页面关联、筛选与详情导航。适配包已通过单测，双端 App 视觉验收待完成。
+
+## ADR-018: ZhiYuFeatures 物理包定位为迁移期占位（P1-11 文档对齐）
+
+**日期**: 2026-12-11
+**状态**: 已实施（文档对齐）
+**背景**: 2026-12-11 设计与代码审计 P1-11 发现：`Packages/ZhiYuFeatures/` 物理包仅 76 行空壳（3 个返回 "Ready" 字符串的模块入口类），全仓 0 处 import；而规范声称的 L2 业务功能层实际由主 target 内 `Sources/Features/`（约 300 文件 / 5.9 万行）承载。`Docs/Architecture/LAYERING_L0_L3.md` 与 `HIGH_LEVEL_DESIGN.md` 将 `Packages/ZhiYuFeatures/` 描述为 L2 物理路径，名实不符，误导后续开发按包路径定位业务代码。
+**决策**: **确认 `Packages/ZhiYuFeatures/` 为渐进式迁移占位包，不做立即迁移**。理由：① `Sources/Features/` 内业务代码与主 target 强耦合（@Dependency 键、ViewFactory 注册、Bridging Header），一次性物理迁移属大规模重构，风险/收益不匹配当前阶段；② 分层红线（单向依赖、L10n、Token、去魔鬼化）当前由 `Sources/Features/` 目录内门禁保障（audit-arch-dependency 按物理目录分层），占位包不破坏红线；③ 迁移决策留待跨平台扩展（KMP/原生 macOS 分型）真正需要包级隔离时再执行。
+**影响**: `Docs/Architecture/LAYERING_L0_L3.md` 与 `HIGH_LEVEL_DESIGN.md` 的 L2 行增加"迁移期占位"标注，指明当前 L2 业务代码物理位于 `Sources/Features/`；占位包 3 个模块入口保留作为迁移锚点。
+**后果**: 文档与物理现实对齐；审计 P1-11 由"未解决"转为"已解决（文档对齐）"；后续若启动 L2 物理迁移，以本 ADR 为基线另立迁移 ADR。

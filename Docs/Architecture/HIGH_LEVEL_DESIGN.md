@@ -20,7 +20,7 @@ graph TD
         MacWindow[MacMainWindow / MacMenuCommands / MacSettingsView]
     end
 
-    subgraph "L2: 业务功能切片包 (Packages/ZhiYuFeatures)"
+    subgraph "L2: 业务功能切片包 (Packages/ZhiYuFeatures — 迁移期占位，当前业务代码物理位于 Sources/Features/，见 ADR-018)"
         Feat_AI[ZhiYuFeaturesAI]
         Feat_K[ZhiYuFeaturesKnowledge]
         Feat_Ins[ZhiYuFeaturesInsight]

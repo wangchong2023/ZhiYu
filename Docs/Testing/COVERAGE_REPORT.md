@@ -143,3 +143,9 @@ make audit
 
 > **标准变更说明**：AGENTS.md 第 1 条红线已将覆盖率要求从 85% 提升至 95%（行覆盖）和 90%（分支覆盖），
 > 并新增重复率 < 3% 要求。旧版数据不适用新标准。
+>
+> **执行现状澄清（审计 P2-14）**：95%/90% 为 SonarQube Quality Gate 终态红线，当前 Swift 覆盖率
+> 门禁以 `Tools/CI/check_xccov_coverage.py` 本地报告模式运行（GitLab CI 因 XCTest instrumentation
+> 假死问题关闭采集，见 `.gitlab-ci.yml` test-and-coverage 注释），不阻断合并；主 App 基线 63.8%/61.5%
+> 与红线差距为持续治理项。原审计提及的 `Tools/CI/Test/check_coverage.py` 从未存在，已从
+> `.github/workflows/ci.yml` 引用中移除（见该文件审计 P0-3 注释）。
