@@ -32,7 +32,7 @@ final class AppStoreCoverageTests: XCTestCase {
     /// 验证 AnyPageStore 协议的 createPage throws 版本创建页面
     func testAnyPageStoreCreatePage_ThrowsVersion_CreatesPage() async throws {
         let initialCount = store.totalPages
-        let page = try await store.createPage(
+        let page = await store.createPage(
             title: "ThrowsCreate",
             pageType: .concept,
             customIcon: nil,

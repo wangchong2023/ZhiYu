@@ -115,7 +115,7 @@ final class NoOpRepositoryAndServiceSupplementTests: XCTestCase {
         let provider = NoOpEmbeddingProvider()
         let page = KnowledgePage(title: "test", pageType: .concept, content: "content")
         await provider.updateEmbedding(for: page)
-        await provider.indexChunks(pageID: UUID(), chunks: [])
+        _ = await provider.indexChunks(pageID: UUID(), chunks: [])
         await provider.syncEmbeddings(pages: [page])
     }
 

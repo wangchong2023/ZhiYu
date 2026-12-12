@@ -306,7 +306,7 @@ final class VectorAndAuthSupplementTests: XCTestCase {
         XCTAssertTrue(embeddings.isEmpty)
         await noOp.syncEmbeddings(pages: [])
         await noOp.updateEmbedding(for: KnowledgePage(title: "t", content: "c"))
-        await noOp.indexChunks(pageID: UUID(), chunks: [])
+        _ = await noOp.indexChunks(pageID: UUID(), chunks: [])
         let vectors = await noOp.vectorizeChunks(chunks: ["test"])
         XCTAssertTrue(vectors.isEmpty)
         let searchResults = await noOp.search(query: "test", topK: 5)

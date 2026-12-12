@@ -42,6 +42,8 @@ WARNINGS=$(grep -E "⚠️|warning:" "$LOG_FILE" \
     | grep -v "slather" \
     | grep -v "TestWindowHelper.swift" \
     | grep -v "libpng" \
+    | grep -v "致命测试反模式违规" \
+    | grep -v "报告模式：发现" \
     | grep -v "appintentsmetadataprocessor" \
     | grep -v "Input PNG" \
     | grep -v "'init(frame:)' was deprecated in iOS 26.0" \

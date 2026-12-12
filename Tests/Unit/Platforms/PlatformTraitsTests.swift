@@ -90,6 +90,7 @@ final class PlatformTraitsTests: XCTestCase {
     // MARK: - UT-DUO-02: 折叠屏 iPhone Duo 展开态与折叠态 Trait 响应
 
     #if os(iOS)
+    @MainActor
     func testPrefersTabNavigationRespondsToPhoneFoldAndUnfoldSizeClasses() {
         let phoneRegular = UITraitCollection { mutableTraits in
             mutableTraits.userInterfaceIdiom = .phone
