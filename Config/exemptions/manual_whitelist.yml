@@ -1,4 +1,22 @@
 concept_words:
+- symbol: AISettingsLauncher
+  reason: 历史修复台账（FIX-30）引用的文件名，实际符号为 presentAISettings
+  added: 2026-12-12
+  expiry_check: false
+  category:
+  - doc-drift
+- symbol: AppLayoutComponents
+  reason: 历史修复台账（FIX-23）引用的文件名（AppLayoutComponents.swift），非 Swift 类型名
+  added: 2026-12-12
+  expiry_check: false
+  category:
+  - doc-drift
+- symbol: SidebarRootRoute
+  reason: 历史修复台账（FIX-23）记录已删除的路由枚举，保留用于追溯
+  added: 2026-12-12
+  expiry_check: false
+  category:
+  - doc-drift
 - symbol: Done
   reason: 通用 UI 概念词（完成按钮/状态）
   added: 2026-08-04
@@ -2180,6 +2198,60 @@ planned_test_classes:
 - symbol: ModelDownloadManagerTests
   reason: 文档历史引用（测试类已移除）
   added: 2026-10-17
+  expiry_check: false
+  category:
+  - doc-drift
+- symbol: Database
+  reason: GRDB.swift 第三方库公开类型（GRDB/Core/Database.swift:121），StoreCapabilities.swift:65 签名暴露（审计 P1-10 本身），非项目代码符号
+  added: 2026-12-12
+  expiry_check: false
+  category:
+  - doc-drift
+- symbol: PYTHONPATH
+  reason: Python 环境变量名（全大写上限于缩写豁免长度，审计文档环境描述引用），非 Swift 类型
+  added: 2026-12-12
+  expiry_check: false
+  category:
+  - doc-drift
+- symbol: PyYAML
+  reason: Python 第三方库名（审计文档环境描述引用），非 Swift 类型
+  added: 2026-12-12
+  expiry_check: false
+  category:
+  - doc-drift
+- symbol: AISettingsLauncher
+  reason: 导航层级重构前历史符号（526fa882 已删除，NAVIGATION_DEPTH_AUDIT 修复记录引用），非现存代码符号
+  added: 2026-12-12
+  expiry_check: false
+  category:
+  - doc-drift
+- symbol: AppLayoutComponents
+  reason: 导航层级重构前历史符号（526fa882 已删除，NAVIGATION_DEPTH_AUDIT 修复记录引用），非现存代码符号
+  added: 2026-12-12
+  expiry_check: false
+  category:
+  - doc-drift
+- symbol: SidebarRootRoute
+  reason: 导航层级重构前历史符号（526fa882 已删除，NAVIGATION_DEPTH_AUDIT 修复记录引用），非现存代码符号
+  added: 2026-12-12
+  expiry_check: false
+  category:
+  - doc-drift
+- symbol: ModelLabTypes
+  reason: 文件名引用（Sources/Features/System/ModelManager/ModelLabTypes.swift，台账 #394 以文件路径标注），非 Swift 类型名
+  added: 2026-12-12
+  expiry_check: false
+  category:
+  - doc-drift
+- symbol: StoreCapabilities
+  reason: 文件名引用（Sources/Domain/Protocols/StoreCapabilities.swift，台账 #386/#398 以文件路径标注），非 Swift 类型名
+  added: 2026-12-12
+  expiry_check: false
+  category:
+  - doc-drift
+- symbol: SystemStatsModels
+  reason: 文件名引用（Sources/Features/System/Settings/Model/SystemStatsModels.swift，台账 #394 以文件路径标注），非 Swift 类型名
+  added: 2026-12-12
   expiry_check: false
   category:
   - doc-drift

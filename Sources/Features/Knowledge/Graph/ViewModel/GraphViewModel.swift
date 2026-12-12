@@ -8,6 +8,8 @@
 //  系统层级：[L2] 业务功能层
 //  核心职责：管理 Graph 视图的状态绑定与数据交互逻辑。
 //
+import CoreGraphics
+import Foundation
 import Observation
 
 @MainActor

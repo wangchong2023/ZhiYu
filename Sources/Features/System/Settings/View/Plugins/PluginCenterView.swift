@@ -317,6 +317,8 @@ private struct PluginDetailPresentationModifier: ViewModifier {
     @Binding var presentedLocalManifest: IdentifiedPluginManifest?
     let marketService: PluginMarketService
 
+    /// 按平台分派详情呈现：macOS 用自适应 Sheet（窗口内单层），
+    /// iOS/iPadOS 推入宿主导航栈（navigationDestination），避免 Cover 内叠 Sheet 的操作层级问题
     @ViewBuilder
     func body(content: Content) -> some View {
         if idiom == .mac {
