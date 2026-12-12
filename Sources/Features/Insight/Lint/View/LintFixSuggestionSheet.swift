@@ -61,7 +61,7 @@ struct LintIssueRow: View {
                         Button(action: fetchAISuggestion) {
                             HStack(spacing: DesignTokens.Spacing.tiny) {
                                 if isAnalyzing {
-                                    ProgressView().scaleEffect(0.6)
+                                    ProgressView().scaleEffect(DesignTokens.Animations.miniProgressScale)
                                 } else {
                                     Image(systemName: DesignTokens.Icons.sparkles)
                                         .font(.caption2)

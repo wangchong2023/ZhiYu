@@ -96,6 +96,8 @@ enum WidgetVisualConstants {
     static let verticalPadding: CGFloat = 6
     /// 边缘内边距
     static let edgePadding: CGFloat = 12
+    /// 卡片内容内边距（去魔鬼化治理新增，审计 P2-10）
+    static let cardContentPadding: CGFloat = 14
 
     // MARK: - 字号
     /// 微型字号

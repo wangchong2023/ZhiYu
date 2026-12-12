@@ -114,7 +114,7 @@ struct ChartView: View {
                     width: .fixed(DesignTokens.Spacing.small)
                 )
                 .foregroundStyle(themeManager.accentColor.opacity(DesignTokens.Opacity.overlay).gradient)
-                .cornerRadius(1)
+                .cornerRadius(DesignTokens.SystemRadius.barCorner)
             }
             
             if let selectedDate {

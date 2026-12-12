@@ -24,6 +24,14 @@ extension DesignTokens {
         public static let pressScale: CGFloat = 0.97
         /// 悬停时的缩放比例 (1.02)
         public static let hoverScale: CGFloat = 1.02
+        /// 行内 ProgressView 指示器缩放 (0.8)，与紧邻 caption 文本视觉等高（去魔鬼化治理 审计 P2-10）
+        public static let inlineProgressScale: CGFloat = 0.8
+        /// 紧凑 ProgressView 指示器缩放 (0.7)，插件下载等窄容器场景
+        public static let compactProgressScale: CGFloat = 0.7
+        /// 微型 ProgressView 指示器缩放 (0.6)，行内徽标级加载态
+        public static let miniProgressScale: CGFloat = 0.6
+        /// 工具栏标题旁 VaultBadge 缩放 (0.85)
+        public static let toolbarBadgeScale: CGFloat = 0.85
 
         // MARK: - 2. 动画时长 (Durations)
 

@@ -7,6 +7,8 @@
 //
 //  系统层级：[L2] 业务功能层
 //  核心职责：操作日志状态视觉属性与时间区间的安全解析，修复 processing 误显示为 failure 缺陷
+//  架构偏差（台账 #394）：状态色解析返回 SwiftUI Color，属已知 L2/L3 边界偏差，
+//  待展示色下沉 DesignSystem 令牌后收敛（LogView 当前使用私有同构实现）。
 //
 
 import SwiftUI

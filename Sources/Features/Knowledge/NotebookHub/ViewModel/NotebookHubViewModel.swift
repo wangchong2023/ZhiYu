@@ -10,7 +10,6 @@
 //
 import Foundation
 import Observation
-import SwiftUI
 import UFPDesignSystem
 
 /// 笔记本工作台视图模型

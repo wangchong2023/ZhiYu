@@ -61,7 +61,7 @@ struct ChatWelcomeView<Composer: View>: View {
                         // 2. AI 启发 (动态生成)
                         if coordinator.isGeneratingAIQuestions {
                             HStack {
-                                ProgressView().scaleEffect(0.8)
+                                ProgressView().scaleEffect(DesignTokens.Animations.inlineProgressScale)
                                 Text(L10n.Chat.ai.thinking).font(.caption).foregroundStyle(.appSecondary)
                             }.padding(.leading)
                         } else if !coordinator.insightfulQuestions.isEmpty {

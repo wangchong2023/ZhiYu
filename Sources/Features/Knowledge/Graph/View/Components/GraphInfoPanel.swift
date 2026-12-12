@@ -152,11 +152,16 @@ struct GraphInsightsPanel: View {
                 .buttonStyle(.plain)
                 .padding(.bottom, DesignTokens.Spacing.small)
 
-                // 概念指南直接在洞察面板内联展开，避免「弹窗套弹窗」增加操作层级
-                if isGuideExpanded {
-                    GraphConceptGuideContent()
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                // 概念指南直接在洞察面板内联展开，避免「弹窗套弹窗」增加操作层级。
+                // 独立裁切容器 + 纯淡入：折叠/展开过渡那几帧内容按最终尺寸绘制、而容器高度尚在扩张，
+                // 不加裁切会溢出到上方入口卡片文字区域；clipped 把过渡帧限制在本容器边界内
+                VStack(spacing: 0) {
+                    if isGuideExpanded {
+                        GraphConceptGuideContent()
+                            .transition(.opacity)
+                    }
                 }
+                .clipped()
 
                 insightSection(
                     id: "surprising",

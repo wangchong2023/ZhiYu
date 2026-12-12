@@ -90,6 +90,13 @@ struct AppTabToolbarModifier<Trailing: View>: ViewModifier {
 }
 
 // MARK: - Sub Page Toolbar
+/// 标题与 VaultBadge 垂直堆叠时的布局常量（去魔鬼化治理 审计 P2-10；
+/// 泛型 ViewModifier 不支持嵌套 static 存储属性，故提升至文件作用域）
+private enum SubPageToolbarLayoutConstants {
+    /// 徽标负向顶部偏移（视觉紧凑化）
+    static let vaultBadgeTopOffset: CGFloat = -4
+}
+
 /// 子页面工具栏修饰符 (解决返回按钮重叠)
 struct AppSubPageToolbarModifier<Trailing: View>: ViewModifier {
     @Environment(\.interfaceIdiom) private var idiom
@@ -129,8 +136,8 @@ struct AppSubPageToolbarModifier<Trailing: View>: ViewModifier {
                             
                             if showVaultBadge {
                                 VaultBadge()
-                                    .scaleEffect(0.85)
-                                    .padding(.top, -4)
+                                    .scaleEffect(DesignTokens.Animations.toolbarBadgeScale)
+                                    .padding(.top, SubPageToolbarLayoutConstants.vaultBadgeTopOffset)
                             }
                         }
                     }

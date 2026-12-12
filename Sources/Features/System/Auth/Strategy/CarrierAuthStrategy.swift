@@ -13,7 +13,6 @@
 import Foundation
 import UFPCore
 #if canImport(UIKit)
-import UIKit
 
 // MARK: - Carrier Auth 专用错误
 

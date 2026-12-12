@@ -12,6 +12,7 @@ import SwiftUI
 import UFPCore
 import Dependencies
 import UFPDesignSystem
+import UFPStorage
 
 /// 应用程序根视图
 /// 负责全局导航分发（Tab/SplitView）、安全遮罩及全局弹窗调度
@@ -48,6 +49,8 @@ struct ContentView: View {
     // 内部属性变化触发重绘。改为直接引用单例，@Observable 会自动追踪。
     internal var authSession = AuthSession.shared
     @State private var dbState: DatabaseState = .uninitialized
+    /// 审计 P1-4：笔记本切换失败降级为内存模式时的错误信息（非 nil 即展示降级横幅）
+    @State private var vaultSwitchDegradedError: String?
     /// Bug #72 修复：标记是否已尝试过自动登录，避免 onAppear 多次触发时重复登录。
     @State private var hasAttemptedAutoLogin = false
 
@@ -80,6 +83,15 @@ struct ContentView: View {
                     DatabaseCorruptedBanner(errorMessage: errorMsg)
                         .transition(.move(edge: .top).combined(with: .opacity))
                         .zIndex(DesignTokens.ZIndex.lockOverlay - 1)
+                }
+                // 审计 P1-4：切库失败降级为内存模式横幅（物理库已丢失，重启后数据丢失）
+                if let degradedError = vaultSwitchDegradedError {
+                    DatabaseCorruptedBanner(
+                        errorMessage: degradedError,
+                        message: L10n.Security.vaultSwitchDegraded
+                    )
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(DesignTokens.ZIndex.lockOverlay - 1)
                 }
                 Spacer()
             }
@@ -123,6 +135,14 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .databaseStateDidChange)) { _ in
             withAnimation(.spring()) {
                 dbState = databaseManager.state
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .databaseSwitchDegraded)) { notification in
+            // 审计 P1-4：切库失败已静默降级内存模式，必须显式告知用户（数据仅存内存，重启即丢）
+            let url = notification.userInfo?[StorageConstants.JSONKey.url] as? URL
+            let detail = url?.lastPathComponent ?? "unknown"
+            withAnimation(.spring()) {
+                vaultSwitchDegradedError = detail
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .userAuthExpired)) { _ in
@@ -256,6 +276,8 @@ extension View {
 struct DatabaseCorruptedBanner: View {
     /// 异常错误信息
     let errorMessage: String
+    /// 主警告文案（默认数据库损坏文案；审计 P1-4 切库降级场景传入专属提示）
+    var message: String = L10n.Security.databaseCorrupted
 
     /// 状态控制：是否正在重新验证中
     @State private var isRetrying = false
@@ -274,7 +296,7 @@ struct DatabaseCorruptedBanner: View {
                 
                 VStack(alignment: .leading, spacing: DesignTokens.SystemSpacing.atomic) {
                     // 主警告文案 (从强类型本地化 L10n 中拉取)
-                    Text(L10n.Security.databaseCorrupted)
+                    Text(message)
                         .font(.subheadline)
                         .fontWeight(.medium)
                         .foregroundColor(.primary)
@@ -286,7 +308,7 @@ struct DatabaseCorruptedBanner: View {
                         Text(errorMessage)
                             .font(.caption)
                             .foregroundColor(.theme.red)
-                            .padding(.top, 2)
+                            .padding(.top, DesignTokens.SystemSpacing.atomic)
                             .multilineTextAlignment(.leading)
                     }
                 }
@@ -317,7 +339,7 @@ struct DatabaseCorruptedBanner: View {
                             Text(L10n.Security.retryConnection)
                                 .font(.caption)
                                 .fontWeight(.semibold)
-                                .padding(.horizontal, 12)
+                                .padding(.horizontal, DesignTokens.Spacing.medium)
                                 .padding(.vertical, DesignTokens.SystemSpacing.small)
                                 .background(Capsule().fill(Color.theme.orange))
                                 .foregroundColor(.theme.white)
@@ -326,17 +348,17 @@ struct DatabaseCorruptedBanner: View {
                     .disabled(isRetrying)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, DesignTokens.SystemSpacing.elementLarge)
+            .padding(.vertical, DesignTokens.SystemSpacing.medium)
             .background(.ultraThinMaterial)
-            .cornerRadius(12)
+            .cornerRadius(DesignTokens.SystemRadius.card)
             .shadow(color: .primary.opacity(DesignTokens.Opacity.subtle), radius: 6, x: 0, y: 3)
             .overlay(
                 RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius)
                     .stroke(Color.theme.orange.opacity(DesignTokens.Opacity.shadow), lineWidth: DesignTokens.SystemStroke.divider)
             )
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, DesignTokens.SystemSpacing.elementLarge)
         .padding(.top, DesignTokens.SystemSpacing.element)
     }
     

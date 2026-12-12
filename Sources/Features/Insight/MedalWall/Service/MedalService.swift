@@ -12,7 +12,6 @@ import Foundation
 import UFPCore
 import Combine
 import Dependencies
-import SwiftUI
 import UFPDesignSystem
 
 /// 奖章系统服务：负责追踪用户成就并触发奖励弹窗

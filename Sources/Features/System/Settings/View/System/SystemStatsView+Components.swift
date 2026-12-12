@@ -26,7 +26,7 @@ extension SystemStatsView {
                     innerRadius: .ratio(FeatureConstants.TaskCenterLayout.donutInnerRadiusRatio),
                     angularInset: 3
                 )
-                .cornerRadius(6)
+                .cornerRadius(DesignTokens.SystemRadius.sector)
                 .foregroundStyle(category.color)
             }
             .chartLegend(.hidden)

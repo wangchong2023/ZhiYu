@@ -249,7 +249,7 @@ struct PluginCard: View {
             HStack(spacing: DesignTokens.SystemSpacing.tiny) {
                 if isDownloading {
                     ProgressView()
-                        .scaleEffect(0.7)
+                        .scaleEffect(DesignTokens.Animations.compactProgressScale)
                 } else {
                     Image(systemName: DesignTokens.Icons.icloudArrowDown)
                         .font(.caption2)

@@ -7,6 +7,8 @@
 //
 //  系统层级：[L2] 业务功能层
 //  核心职责：定义 AI 模型实验室（Model Lab）的场景枚举、性能指标、追踪步骤与附件选项数据结构。
+//  架构偏差（台账 #394）：themeColor 携带 SwiftUI Color 展示色值，属已知 L2/L3 边界偏差，
+//  待展示色下沉 DesignSystem 令牌后收敛为纯数据模型。
 //
 
 import Foundation

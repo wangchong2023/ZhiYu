@@ -12,7 +12,6 @@
 import CoreGraphics
 import Foundation
 import ImageIO
-import SwiftUI
 import UFPCore
 import UniformTypeIdentifiers
 

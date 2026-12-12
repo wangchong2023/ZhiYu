@@ -220,7 +220,7 @@ struct KnowledgeDashboardView: View {
                     HStack {
                         Spacer()
                         ProgressView()
-                            .scaleEffect(0.8)
+                            .scaleEffect(DesignTokens.Animations.inlineProgressScale)
                         Text(L10n.Dashboard.insightsLoading)
                             .font(.subheadline)
                             .foregroundColor(.appSecondary)

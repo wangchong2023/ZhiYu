@@ -96,7 +96,7 @@ public struct NotebookCoverView: View {
                 }
             }
         )
-        .cornerRadius(12)
+        .cornerRadius(DesignTokens.SystemRadius.card)
         .shadow(color: Color.theme.black.opacity(DesignTokens.Opacity.glass), radius: 8, x: 0, y: 4)
         .scaleEffect(isPressed ? FeatureConstants.TaskCenterLayout.pressedScale : 1.0)
         .animation(.appProminent, value: isPressed)

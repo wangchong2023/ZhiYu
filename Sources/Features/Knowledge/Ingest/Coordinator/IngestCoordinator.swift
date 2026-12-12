@@ -9,7 +9,6 @@
 //  核心职责：Ingest 业务流 thin coordinator — 持有核心状态、DI 注入与表单编排逻辑，
 //            将文件导入、URL 导入委托至专用扩展文件。
 //
-import SwiftUI
 import UFPCore
 import ZhiYuDomain
 import Observation
