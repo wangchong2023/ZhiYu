@@ -195,11 +195,11 @@ struct SynthesisView: View {
                     )
 
                     HStack(spacing: DesignTokens.Spacing.medium) {
-                        Image(systemName: DesignTokens.Icons.docText)
+                        Image(systemName: DesignTokens.Icons.sparkles)
                             .font(.title3.weight(.medium))
-                            .foregroundStyle(.appSecondary)
+                            .foregroundStyle(Color.appAccent.opacity(DesignTokens.Opacity.prominent))
                             .frame(width: DesignTokens.IconSize.xlarge, height: DesignTokens.IconSize.xlarge)
-                            .background(Color.appCard)
+                            .background(Color.appAccent.opacity(DesignTokens.Opacity.subtle))
                             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.medium))
 
                         VStack(alignment: .leading, spacing: DesignTokens.Spacing.tiny) {
