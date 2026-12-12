@@ -20,6 +20,6 @@ func presentAISettings(router: Router, idiom: InterfaceIdiom, openWindow: OpenWi
     if idiom == .mac {
         openWindow(id: AuxiliaryWindowID.aiSettings)
     } else {
-        router.isShowingAISettingsSheet = true
+        router.presentGlobalOverlay(.aiSettings)
     }
 }

@@ -7,6 +7,8 @@
 //
 //  系统层级：[L2] 业务功能层
 //  核心职责：负责 SystemStats 业务流的导航路由与协作管理。
+//  架构偏差（台账 #394）：组装 StorageCategory 时注入 Color.theme 展示色值，
+//  属已知 L2/L3 边界偏差，待展示色下沉 DesignSystem 令牌后收敛。
 //
 import SwiftUI
 import UFPCore

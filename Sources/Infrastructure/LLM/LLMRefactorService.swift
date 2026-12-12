@@ -36,10 +36,14 @@ public final class LLMRefactorService: Sendable {
     // MARK: - 链接发现 (Link Discovery)
 
     /// 扫描文本以发现潜在的内部链接建议（过滤空白标题并对返回建议裁剪去重）
+    ///
+    /// 审计 P1-6 修复：content 为页面正文（外部可控、间接注入载体），
+    /// 外发前经 PromptSecurityGuard 沙箱包裹（PII 脱敏 + 注入拦截 + 定界符中和）。
     func discoverPotentialLinks(content: String, existingTitles: [String]) async throws -> [String] {
         let validTitles = existingTitles
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+        let safeContent = PromptSecurityGuard.shared.wrapInSandbox(content)
         let prompt = """
         \(promptService.potentialLinksPrompt)
 
@@ -48,7 +52,7 @@ public final class LLMRefactorService: Sendable {
 
         
         \"\"\"
-        \(content)
+        \(safeContent)
         \"\"\"
         """
 
@@ -71,15 +75,20 @@ public final class LLMRefactorService: Sendable {
     // MARK: - 智能折叠 (Smart Folding)
 
     /// 增量折叠：将新资料合并至现有页面，避免重复（LLM 返回空或纯空白时安全回退拼接，防止覆写销毁原文）
+    ///
+    /// 审计 P1-6 修复：existingContent/newContent 均为外部可控正文，
+    /// 外发前分别经 PromptSecurityGuard 沙箱包裹。
     func foldContent(existingContent: String, newContent: String, title _: String) async throws -> String {
+        let safeExisting = PromptSecurityGuard.shared.wrapInSandbox(existingContent)
+        let safeNew = PromptSecurityGuard.shared.wrapInSandbox(newContent)
         let prompt = """
         \(promptService.foldingPrompt)
 
         
-        \(existingContent)
+        \(safeExisting)
 
         
-        \(newContent)
+        \(safeNew)
         """
 
         let body = LLMRequestBuilder.userOnlyBody(
@@ -101,14 +110,18 @@ public final class LLMRefactorService: Sendable {
     // MARK: - 架构重构建议
 
     /// 分析一组页面以获取重构建议（合并、拆分、重命名）
+    ///
+    /// 审计 P1-6 修复：pageData 含页面标题与正文（外部可控），
+    /// 外发前经 PromptSecurityGuard 沙箱包裹。
     func analyzeForRefactoring(pages: [any KnowledgePageRepresentable]) async throws -> [RefactorSuggestion] {
         let pageData = pages.map { "\($0.title): \($0.content.prefix(LLMConstants.LogPreview.refactorPageContentLength))..." }.joined(separator: "\n---\n")
+        let safePageData = PromptSecurityGuard.shared.wrapInSandbox(pageData)
 
         let prompt = """
         \(promptService.refactorPrompt)
 
         
-        \(pageData)
+        \(safePageData)
         """
 
         let body = LLMRequestBuilder.userOnlyBody(

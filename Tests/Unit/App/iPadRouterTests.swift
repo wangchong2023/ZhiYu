@@ -30,6 +30,7 @@ final class iPadRouterTests: XCTestCase {
         router.sidebarSelection = nil
         router.clearHistory()
         router.isShowingSettingsSheet = false
+        router.pendingPaletteAction = nil
     }
     
     override func tearDown() async throws {
@@ -38,6 +39,7 @@ final class iPadRouterTests: XCTestCase {
         router.sidebarSelection = nil
         router.clearHistory()
         router.isShowingSettingsSheet = false
+        router.pendingPaletteAction = nil
         try await super.tearDown()
     }
     
@@ -185,7 +187,6 @@ final class iPadRouterTests: XCTestCase {
             .search(query: "test", filterType: .concept),
             .ingest,
             .graph,
-            .quiz,
             .medalWall
         ]
         
@@ -207,7 +208,7 @@ final class iPadRouterTests: XCTestCase {
             switch route {
             case .notebookHub, .pageList, .pageDetail, .tagCloud, .ingest, .graph, .search, .sources:
                 XCTAssertEqual(domain, .knowledge, "大屏知识宇宙相关的路由 \(route) 应该归属于 .knowledge 领域")
-            case .chat, .synthesis, .taskCenter, .weeklyReport, .quiz:
+            case .chat, .synthesis, .taskCenter, .weeklyReport:
                 XCTAssertEqual(domain, .ai, "AI 合成与会话相关的路由 \(route) 应该归属于 .ai 领域")
             case .dashboard, .log, .lint, .medalWall:
                 XCTAssertEqual(domain, .insight, "度量度盘相关的路由 \(route) 应该归属于 .insight 领域")
@@ -274,5 +275,37 @@ final class iPadRouterTests: XCTestCase {
         XCTAssertEqual(router.path.count, 1)
         router.sidebarSelection = .tool(.weeklyReport)
         XCTAssertEqual(router.path.count, 0, "当切换 sidebarSelection 时，应自动重置并清空 path")
+    }
+
+    func testSwitchTab_ResetsSidebarSelectionAndPath() async {
+        router.sidebarSelection = .page(UUID())
+        router.path.append(AppRoute.settings)
+        XCTAssertNotNil(router.sidebarSelection)
+        XCTAssertEqual(router.path.count, 1)
+
+        router.switchTab(to: .chat)
+
+        XCTAssertEqual(router.selectedTab, .chat)
+        XCTAssertNil(router.sidebarSelection, "切换主 Tab 后不应保留上一 Tab 的侧栏选择")
+        XCTAssertEqual(router.path.count, 0, "切换主 Tab 后应清空推栈路径")
+    }
+
+    func testConsumePendingPaletteAction_ExecutesAndClears() async {
+        var didCreatePage = false
+        router.pendingPaletteAction = .newPage
+        router.consumePendingPaletteAction { didCreatePage = true }
+        XCTAssertTrue(didCreatePage)
+        XCTAssertNil(router.pendingPaletteAction)
+
+        router.pendingPaletteAction = .openChat
+        router.consumePendingPaletteAction {}
+        XCTAssertEqual(router.selectedTab, .chat)
+        XCTAssertNil(router.pendingPaletteAction)
+
+        router.pendingPaletteAction = .openPage(UUID())
+        router.consumePendingPaletteAction {}
+        XCTAssertEqual(router.selectedTab, .knowledge)
+        XCTAssertEqual(router.path.count, 1)
+        XCTAssertNil(router.pendingPaletteAction)
     }
 }

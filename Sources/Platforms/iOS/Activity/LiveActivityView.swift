@@ -10,7 +10,7 @@
 //
 
 import SwiftUI
-#if os(iOS) && !targetEnvironment(macCatalyst)
+#if os(iOS)
 import ActivityKit
 import WidgetKit
 import UFPDesignSystem
@@ -78,7 +78,7 @@ public struct LiveActivityView: Widget {
                         
                         if context.state.kind == .synthesis && context.state.sourceCount > 0 {
                             HStack {
-                                Label("\(context.state.sourceCount) Sources", systemImage: DesignTokens.Icons.quote)
+                                Label(L10n.AI.Synthesis.sourceCount(context.state.sourceCount), systemImage: DesignTokens.Icons.quote)
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                 Spacer()
@@ -104,10 +104,13 @@ public struct LiveActivityView: Widget {
                     .font(.system(.caption2, design: .monospaced).weight(.bold))
                     .foregroundStyle(Color.appAccent)
             } minimal: {
-                Image(systemName: liveActivityIconName(for: context.state.kind))
-                    .foregroundStyle(Color.appAccent)
-                    .font(.caption2)
+                Gauge(value: min(max(context.state.progress, 0), 1), in: 0...1) {
+                    Image(systemName: liveActivityIconName(for: context.state.kind))
+                }
+                .gaugeStyle(.accessoryCircularCapacity)
+                .tint(context.state.phase == .failed ? Color.theme.red : (context.state.phase == .completed ? Color.theme.green : Color.appAccent))
             }
+            .widgetURL(URL(string: "zhiyu://task-center"))
         }
     }
 }

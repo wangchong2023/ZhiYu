@@ -6,7 +6,8 @@
     "github_oauth_client_id": "Ov23liuwnwZcxVnmUMiS"
   },
   "security": {
-    "allow_self_signed_cert": false
+    "allow_self_signed_cert": false,
+    "compliance_public_key_pem": ""
   },
   "llm_providers": {
     "openai": "https://api.openai.com/v1",

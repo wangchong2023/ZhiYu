@@ -30,7 +30,7 @@ struct LockOverlayView: View {
 
     private var titleSize: CGFloat {
         switch interfaceIdiom {
-        case .mac, .macCatalyst, .iPad:
+        case .mac, .iPad:
             return LockTypography.desktopTitleSize
         case .iPhone:
             return LockTypography.phoneTitleSize

@@ -27,7 +27,7 @@ extension ContentView {
                     mainContent(tintColor: tintColor)
                         // 桌面分栏持有原生窗口工具栏，切换笔记本时保留分栏实例。
                         .id(idiom == .mac && appEnv.screenClass != .compact ? nil : vaultID)
-                        .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
+                        .transition(.opacity)
                 } else {
                     NavigationStack {
                         NotebookHubView()
@@ -79,7 +79,7 @@ extension ContentView {
             if appEnv.screenClass != .compact {
                 adaptiveSplitView(tintColor: tintColor)
             } else {
-                if #available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *) {
+                if #available(iOS 18.0, macOS 15.0, *) {
                     modernTabView(tintColor: tintColor)
                 } else {
                     legacyTabView(tintColor: tintColor)
@@ -90,13 +90,13 @@ extension ContentView {
             if navigationLayoutPolicy.prefersLegacyTabView {
                 legacyTabView(tintColor: tintColor)
             } else if appEnv.screenClass != .compact {
-                if #available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *) {
+                if #available(iOS 18.0, macOS 15.0, *) {
                     modernTabView(tintColor: tintColor)
                 } else {
                     legacyTabView(tintColor: tintColor)
                 }
             } else {
-                if #available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *) {
+                if #available(iOS 18.0, macOS 15.0, *) {
                     modernTabView(tintColor: tintColor)
                 } else {
                     legacyTabView(tintColor: tintColor)
@@ -211,7 +211,7 @@ extension ContentView {
     
     // MARK: - TabViews
 
-    @available(iOS 18.0, macOS 15.0, macCatalyst 18.0, *)
+    @available(iOS 18.0, macOS 15.0, *)
     @ViewBuilder
 
     /// modernTabView
@@ -222,29 +222,35 @@ extension ContentView {
         TabView(selection: $router.selectedTab) {
             Tab(AppTab.knowledge.displayTitle, systemImage: AppTab.knowledge.icon, value: AppTab.knowledge) {
                 knowledgeTabContent
+                    .appHiddenTabBarBackground()
             }
             .accessibilityIdentifier("Knowledge")
 
             Tab(AppTab.chat.displayTitle, systemImage: AppTab.chat.icon, value: AppTab.chat) {
                 chatTabContent
+                    .appHiddenTabBarBackground()
             }
             .accessibilityIdentifier("Chat")
 
             Tab(AppTab.ingest.displayTitle, systemImage: AppTab.ingest.icon, value: AppTab.ingest) {
                 ingestTabContent
+                    .appHiddenTabBarBackground()
             }
             .accessibilityIdentifier("Ingest")
 
             Tab(AppTab.synthesis.displayTitle, systemImage: AppTab.synthesis.icon, value: AppTab.synthesis) {
                 synthesisTabContent
+                    .appHiddenTabBarBackground()
             }
             .accessibilityIdentifier("Synthesis")
 
             Tab(AppTab.graph.displayTitle, systemImage: AppTab.graph.icon, value: AppTab.graph) {
                 graphTabContent
+                    .appHiddenTabBarBackground()
             }
             .accessibilityIdentifier("Graph")
         }
+        .appTabViewSidebarAdaptable()
         .applyTabViewCommonModifiers(tintColor: tintColor, deepLinkService: deepLinkService, showCommandPalette: $router.showCommandPalette, consumeDeepLink: consumeDeepLink)
     }
     
@@ -291,6 +297,7 @@ extension ContentView {
                 }
                 .tag(AppTab.graph)
         }
+        .appTabViewSidebarAdaptable()
         .applyTabViewCommonModifiers(tintColor: tintColor, deepLinkService: deepLinkService, showCommandPalette: $router.showCommandPalette, consumeDeepLink: consumeDeepLink)
     }
     
@@ -301,7 +308,7 @@ extension ContentView {
         @Bindable var router = router
         if appEnv.screenClass == .compact {
             NavigationStack(path: $router.path) {
-                SidebarView(heroNamespace: heroNamespace, selection: $router.sidebarSelection)
+                KnowledgePageListView()
                     .id(router.languageForceUpdate)
                     .navigationDestination(for: AppRoute.self) { route in
                         ViewFactory.makeView(for: route)
@@ -389,6 +396,10 @@ extension ContentView {
         case .chat:
             // 🟢 补全：快捷切换到“AI 智能对话” Tab
             router.navigateToTool(.chat)
+
+        case .taskCenter:
+            // 🟢 补全：从灵动岛点击直达“任务中心”
+            router.navigateToTool(.taskCenter)
         }
     }
 }

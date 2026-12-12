@@ -43,9 +43,21 @@ public final class ServiceContainer: @unchecked Sendable {
     var registerCallCount: Int = 0
 
     /// 上次 reset 的诊断信息
+    ///
+    /// 审计 P1-13 修复：与 `lastResetTimestamp` 一并纳入 `lock` 保护。
+    /// 此前 reset() 在锁外写入、诊断闭包在锁外读取，`@unchecked Sendable` 下
+    /// 并发 reset + resolve 失败构成对 String?/Date? 的撕裂读写。
     var lastResetInfo: String?
     /// 上次 reset 的时间戳
     var lastResetTimestamp: Date?
+
+    /// 审计 P1-13：锁内快照读取 reset 诊断信息（消除锁外读写竞态）
+    /// - Returns: (时间戳描述, 诊断信息)；从未 reset 时分别为 "never" 与 "N/A"
+    func resetDiagnosticsSnapshot() -> (timestamp: String, info: String) {
+        lock.withLock {
+            (lastResetTimestamp?.description ?? "never", lastResetInfo ?? "N/A")
+        }
+    }
 
     private static let failureHandlerLock = OSAllocatedUnfairLock<(@Sendable (String) -> Void)?>(initialState: nil)
 
@@ -159,9 +171,14 @@ public final class ServiceContainer: @unchecked Sendable {
             MinimalLogger.shared.warning(msg)
             return
         }
-        lastResetInfo = "Removed \(removedCount) services: \(removedKeys.sorted().joined(separator: ", "))"
-        lastResetTimestamp = Date()
-        os_log(.info, log: diLog, "%{public}@", "[ServiceContainer] reset() executed. \(lastResetInfo ?? "N/A")")
+        // 审计 P1-13 修复：诊断信息写入纳入锁内，消除与诊断闭包锁外读取的竞态
+        let resetInfo = lock.withLock { () -> String in
+            let info = "Removed \(removedCount) services: \(removedKeys.sorted().joined(separator: ", "))"
+            lastResetInfo = info
+            lastResetTimestamp = Date()
+            return info
+        }
+        os_log(.info, log: diLog, "%{public}@", "[ServiceContainer] reset() executed. \(resetInfo)")
     }
 
     /// resolve 诊断快照（避免 large_tuple 违规，元组成员不超过 2）
@@ -245,12 +262,14 @@ public final class ServiceContainer: @unchecked Sendable {
         let errorSummary = "DI Error: Service [\(key)] not registered. \(readyHint) Type: \(rawTypeString). Keys (\(snapshot.registeredKeys.count)): \(snapshot.registeredKeys.sorted().joined(separator: ", "))"
 
         let diagBlock: (ServiceContainer) -> Void = { container in
+            // 审计 P1-13 修复：reset 诊断信息经锁内快照读取，消除锁外读写竞态
+            let resetDiag = container.resetDiagnosticsSnapshot()
             os_log(.fault, log: diLog,
                    "DI resolve #%{public}d (register #%{public}d) | productionChainLocked: %{public}@ | lastReset: %{public}@ (%{public}@)",
                    snapshot.callCount, snapshot.regCallCount,
-                   container.isProductionChainPopulated ? "YES" : "NO",
-                   container.lastResetTimestamp?.description ?? "never",
-                   container.lastResetInfo ?? "N/A")
+                   container.isProductionChainLocked ? "YES" : "NO",
+                   resetDiag.timestamp,
+                   resetDiag.info)
 
             fputs("""
             ╔══════════════════════════════════════════════════════════════╗
@@ -259,9 +278,9 @@ public final class ServiceContainer: @unchecked Sendable {
             ║  Key:        \(key)
             ║  Type:       \(rawTypeString)
             ║  Call #:     \(snapshot.callCount)  |  Register #: \(snapshot.regCallCount)
-            ║  Production: \(container.isProductionChainPopulated ? "YES" : "NO")
-            ║  Last Reset: \(container.lastResetTimestamp?.description ?? "never")
-            ║              \(container.lastResetInfo ?? "N/A")
+            ║  Production: \(container.isProductionChainLocked ? "YES" : "NO")
+            ║  Last Reset: \(resetDiag.timestamp)
+            ║              \(resetDiag.info)
             ║  Keys (\(snapshot.registeredKeys.count)): \(snapshot.registeredKeys.sorted().joined(separator: ", "))
             ╚══════════════════════════════════════════════════════════════╝
 

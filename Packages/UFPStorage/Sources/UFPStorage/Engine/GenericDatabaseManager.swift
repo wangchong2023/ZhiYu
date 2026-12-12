@@ -91,6 +91,13 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
     /// 多库热切换成功回调（供上层广播业务通知）。
     public var onDatabaseDidSwitch: (@Sendable (UUID, URL) -> Void)?
 
+    /// 热切换失败降级回调（审计 P1-4）。
+    /// 切换目标库建库/迁移失败时，引擎降级到纯内存库并抛出错误；
+    /// 上层必须通过本回调感知「物理库已丢失」并驱逐各 Store 的过期内存缓存，
+    /// 否则 UI 继续显示旧 Vault 数据而底层已是空内存库（数据假象）。
+    /// 参数：降级发生时仍指向目标 Vault 的 ID 与 URL（物理挂载已失败）。
+    public var onDatabaseSwitchDegraded: (@Sendable (UUID, URL) -> Void)?
+
     /// 专属数据库迁移执行器（业务 schema 由上层注入）。
     public var vaultMigrator: GenericSchemaMigrator?
 
@@ -275,10 +282,14 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
         closeWriter(self.dbWriter)
         self.dbWriter = nil
 
-        // 旧库关闭后，异步更新物理签名
+        // 旧库关闭后，异步更新物理签名。
+        // 必须用 scheduleSignatureUpdate 排队而非裸调用：close() 的 WAL checkpoint
+        // 在 closeWriter 返回后才由 SQLite 异步落盘改写主库文件，立即签名会算出
+        // 「checkpoint 前」的旧哈希——下次切回该库时 verifyTargetIntegrity 必然
+        // mismatch 被 403 阻断（与 releaseDatabaseConnection 先关后排同序）。
         if let oldURL, FileManager.default.fileExists(atPath: oldURL.path) {
-            await signatureUpdater?(oldURL)
-            MinimalLogger.shared.info(" [GenericDatabaseManager] Closed database connection and updated signature for: \(oldURL.lastPathComponent)")
+            scheduleSignatureUpdate(for: oldURL)
+            MinimalLogger.shared.info(" [GenericDatabaseManager] Closed database connection and scheduled signature update for: \(oldURL.lastPathComponent)")
         }
 
         self.dbURL = url
@@ -296,13 +307,21 @@ public final class GenericDatabaseManager: TestStateResettable, @unchecked Senda
             MinimalLogger.shared.error(" [GenericDatabaseManager] Database hot-swap failed, degrading to in-memory: \(error.localizedDescription)")
             self.state = .corrupted(error.localizedDescription)
             degradeToInMemory(error: error)
+            // 审计 P1-4 修复：degradeToInMemory 成功后 state 已被重置为 .ready，
+            // 而 .databaseDidSwitch 仅在切换成功时触发——上层各 Store 缓存将永久滞留
+            // 旧 Vault 数据（UI 显示旧数据、底层已是空内存库）。此处显式广播降级事件，
+            // 由上层驱逐缓存并提示用户。
+            onDatabaseSwitchDegraded?(vaultID, url)
             throw error
         }
 
         MinimalLogger.shared.info(" [GenericDatabaseManager] Exclusive physical database successfully switched and remounted => \(url.lastPathComponent)")
 
-        // 3. 切换成功，异步刷新物理签名
-        await signatureUpdater?(url)
+        // 3. 切换成功，排队刷新物理签名。
+        // 新库连接池仍打开时签的是「checkpoint 前」的字节；改为排队，
+        // 由下一次切库入口的 pendingSignatureTask await 或 releaseDatabaseConnection
+        // 的关闭后重签收敛到稳定字节，消除签名漂移窗口。
+        scheduleSignatureUpdate(for: url)
 
         // 4. 广播切换回调
         onDatabaseDidSwitch?(vaultID, url)

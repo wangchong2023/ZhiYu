@@ -62,8 +62,21 @@ final class NotebookHubUITests: KnowledgeBaseUITests {
                                     "应至少显示 2 个内置笔记本，实际: \(cardCount)")
     }
 
-    // MARK: - 点击笔记本 → Dashboard 渲染
+    /// 搜索框与右侧操作按钮组必须等高且底边对齐，防止双倍纵向 padding 导致搜索框偏高
+    func testSearchBarHeightMatchesActionGroup() async throws {
+        guard waitForNotebookHubView(timeout: 10) else {
+            throw XCTSkip("NotebookHubView 未显示")
+        }
 
+        let searchBar = app.descendants(matching: .any)["notebook-hub-search-bar"]
+        let actionGroup = app.descendants(matching: .any)["notebook-hub-action-group"]
+        XCTAssertTrue(searchBar.waitForExistence(timeout: 5), "NotebookHub 搜索框容器应存在")
+        XCTAssertTrue(actionGroup.waitForExistence(timeout: 5), "NotebookHub 右侧操作按钮组应存在")
+        XCTAssertEqual(searchBar.frame.height, actionGroup.frame.height, accuracy: 0.5, "搜索框与操作按钮组应等高")
+        XCTAssertEqual(searchBar.frame.maxY, actionGroup.frame.maxY, accuracy: 0.5, "搜索框与操作按钮组底边应对齐")
+    }
+
+    // MARK: - 点击笔记本 → Dashboard 渲染
     /// 点击内置笔记本 → 验证 Dashboard 仪表盘正确渲染。
     /// 这是本次 crash 修复的核心回归测试——验证 .task 闭包中
     /// languageMode 访问不会触发 EXC_BREAKPOINT。

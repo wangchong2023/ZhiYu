@@ -36,6 +36,7 @@ public struct PlatformTextEditor: View {
         } else {
             TextEditor(text: $text)
                 .font(.body)
+                .scrollContentBackground(.hidden)
                 .frame(minHeight: minHeight)
         }
     }

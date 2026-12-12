@@ -75,7 +75,8 @@ flowchart TB
 
 ### 3.1 物理锁定
 - **数据库冻结**：当金库处于锁定状态时，`SQLiteStore` 会关闭所有连接句柄，并清除内存缓存。
-- **生物识别集成**：集成 FaceID / TouchID。只有验证通过后，才会重新加载数据库加密密钥。
+- **生物识别集成**：集成 FaceID / TouchID。只有验证通过后，才会重新加载受 `SecAccessControl` 保护的敏感令牌密钥（Secure Enclave / Keychain）。
+- **说明**：当前 SQLite 数据库文件本身未加密（SQLCipher 推迟至阶段四，见 `Docs/Requirements/ROADMAP.md` Non-Goals）；防篡改依靠 `file_signatures` 表 HMAC-SHA256 指纹 + 冷启动 fail-closed 校验（见 `Docs/Design/DETAILED_DESIGN.md` §6）。
 
 ---
 

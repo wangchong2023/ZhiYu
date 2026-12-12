@@ -349,4 +349,23 @@ final class DeepLinkTests: XCTestCase {
         }
         XCTAssertEqual(parsedQuery, "RAG")
     }
+
+    // MARK: - 12. 灵动岛任务中心深度链接 (zhiyu://task-center)
+
+    func testHandleURL_TaskCenterDeepLink() throws {
+        IntentRateLimiter.shared.reset()
+
+        let taskCenterURL = try XCTUnwrap(URL(string: "zhiyu://task-center"))
+        XCTAssertTrue(service.handleURL(taskCenterURL))
+        guard case .taskCenter = service.consumeDeepLink() else {
+            XCTFail("zhiyu://task-center 应成功解析为 .taskCenter"); return
+        }
+        XCTAssertNil(service.consumeDeepLink(), "消费后 pendingDeepLink 应被清空")
+
+        let upperTaskCenterURL = try XCTUnwrap(URL(string: "zhiyu://TASK-CENTER"))
+        XCTAssertTrue(service.handleURL(upperTaskCenterURL))
+        guard case .taskCenter = service.consumeDeepLink() else {
+            XCTFail("大小写不敏感的 zhiyu://TASK-CENTER 应成功解析为 .taskCenter"); return
+        }
+    }
 }

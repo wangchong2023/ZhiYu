@@ -23,7 +23,7 @@ final class PlatformAndInfraRuntimeBridgeTests: XCTestCase {
     // MARK: - 2. LiveActivity & Platform Views
 
     func testLiveActivityAndPlatformViews() throws {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         let attributes = AIProcessingAttributes(
             taskName: "Deep Knowledge Synthesis",
             startTime: Date()

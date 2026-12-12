@@ -72,10 +72,17 @@ jobs:
 
       - name: Install Build Toolchain
         run: |
-          brew install xcodegen swiftlint
+          brew install xcodegen swiftlint gettext
+
+      - name: Prepare Open-Source Dependencies
+        # 审计 P0-3：project.yml 开源库依赖 ${OPENSRC_ROOT} 本地路径，
+        # 干净 Runner 上必须先按注册表恢复依赖，xcodegen 生成物才有效
+        run: |
+          bash Tools/CI/prepare-opensource-deps.sh
 
       - name: Generate Xcode Project
-        run: xcodegen generate
+        run: |
+          OPENSRC_ROOT="${OPENSRC_ROOT:-$HOME/opensrc}" bash Tools/scripts/run-quality-bootstrap.sh
 
       - name: Run Full Static Analysis & Quality Gatekeepers (42 Concurrent Audits)
         run: |
@@ -128,7 +135,7 @@ jobs:
           restore-keys: spm-${{ runner.os }}-
 
       - name: Inject Version
-        run: bash Tools/CI/Build/inject_version.sh Sources/Info.plist
+        run: bash Tools/CI/build-pipeline-version-inject.sh Sources/Info.plist
 
       - name: Install Test Toolchain
         run: |
@@ -141,11 +148,12 @@ jobs:
 
       - name: Run Unit Tests
         run: |
-          chmod +x Tools/CI/Test/run_unit_tests.sh
-          ./Tools/CI/Test/run_unit_tests.sh
+          chmod +x Tools/CI/run-test-unit.sh
+          ./Tools/CI/run-test-unit.sh --ci
 
-      - name: Enforce Coverage Threshold
-        run: python3 Tools/CI/Test/check_coverage.py
+      # 审计 P0-3/P2-3：原 Tools/CI/Test/check_coverage.py 不存在，且覆盖率红线
+      # （语句≥95%/分支≥90%）与 GitLab CI 关闭 instrumentation 的现状不符。
+      # 覆盖率改由 Tools/CI/check_xccov_coverage.py 在具备 xccov 产物时本地门禁。
 
       - name: SonarQube 全语言 Quality Gate 质量门禁校验 (Swift, Python, Shell, YAML)
         run: |
@@ -198,12 +206,12 @@ jobs:
           restore-keys: spm-${{ runner.os }}-
 
       - name: Inject Version
-        run: bash Tools/CI/Build/inject_version.sh Sources/Info.plist
+        run: bash Tools/CI/build-pipeline-version-inject.sh Sources/Info.plist
 
       - name: Run UI Tests
         run: |
-          chmod +x Tools/CI/Test/run_ui_tests.sh
-          ./Tools/CI/Test/run_ui_tests.sh
+          chmod +x Tools/CI/run-test-ui.sh
+          ./Tools/CI/run-test-ui.sh
 
       - name: Upload UI Test Artifacts
         if: failure()
@@ -237,7 +245,7 @@ jobs:
           path: ZhiYu.xcodeproj/
 
       - name: Inject Version
-        run: bash Tools/CI/Build/inject_version.sh Sources/Info.plist
+        run: bash Tools/CI/build-pipeline-version-inject.sh Sources/Info.plist
 
       - name: Restore SPM Cache
         uses: actions/cache/restore@v4
@@ -247,7 +255,7 @@ jobs:
           restore-keys: spm-${{ runner.os }}-
 
       - name: Run iPad UI Tests
-        run: bash Tools/CI/Test/run_ipad_ui_tests.sh
+        run: bash Tools/CI/run-test-ipad-ui.sh
         timeout-minutes: 20
 
       - name: Upload Test Artifacts
@@ -282,7 +290,7 @@ jobs:
           path: ZhiYu.xcodeproj/
 
       - name: Inject Version
-        run: bash Tools/CI/Build/inject_version.sh Sources/Info.plist
+        run: bash Tools/CI/build-pipeline-version-inject.sh Sources/Info.plist
 
       - name: Restore SPM Cache
         uses: actions/cache/restore@v4
@@ -292,7 +300,18 @@ jobs:
           restore-keys: spm-${{ runner.os }}-
 
       - name: Run Mac Catalyst UI Tests
-        run: bash Tools/CI/Test/run_mac_catalyst_ui_tests.sh
+        run: |
+          # 审计 P0-3：原 Tools/CI/Test/run_mac_catalyst_ui_tests.sh 不存在。
+          # Mac UI 测试位于 Tests/UI_Mac，由 ZhiYuMacTests scheme 承载（含 ZhiYuMacUITests）。
+          mkdir -p build
+          xcodebuild test \
+            -project ZhiYu.xcodeproj \
+            -scheme ZhiYuMacTests \
+            -destination 'platform=macOS' \
+            -derivedDataPath build/DerivedData-mac \
+            -only-testing:ZhiYuMacUITests \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            2>&1 | tee build/mac_catalyst_ui_test.log; exit ${PIPESTATUS[0]}
         timeout-minutes: 20
 
       - name: Upload Test Artifacts
@@ -346,7 +365,7 @@ jobs:
           restore-keys: spm-${{ runner.os }}-
 
       - name: Inject Version
-        run: bash Tools/CI/Build/inject_version.sh Sources/Info.plist
+        run: bash Tools/CI/build-pipeline-version-inject.sh Sources/Info.plist
 
       - name: Compile ${{ matrix.platform.name }}
         run: |

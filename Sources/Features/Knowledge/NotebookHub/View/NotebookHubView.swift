@@ -30,6 +30,13 @@ public struct NotebookHubView: View {
     
     public init() {}
     
+    // MARK: - 布局常量
+
+    /// 工作台水平页边距：macOS 桌面端使用更宽留白，移动端保持紧凑
+    private var hubHorizontalPadding: CGFloat {
+        idiom == .mac ? DesignSystem.Vault.desktopHomePadding : DesignSystem.Vault.homePadding
+    }
+
     // MARK: - 视图主体
     
     public var body: some View {
@@ -56,12 +63,12 @@ public struct NotebookHubView: View {
                     }
                     
                     AIProcessingStatusBanner()
-                        .padding(.horizontal, DesignSystem.Vault.homePadding)
+                        .padding(.horizontal, hubHorizontalPadding)
 
                     if !onboardingService.hasCompletedOnboarding {
                         WelcomeBannerView()
                             .environmentObject(onboardingService)
-                            .padding(.horizontal, DesignSystem.Vault.homePadding)
+                            .padding(.horizontal, hubHorizontalPadding)
                     }
                     notebookGridSection
                 }
@@ -78,16 +85,17 @@ public struct NotebookHubView: View {
         .appToolbarBackgroundVisible()
         .appToolbarBackgroundMaterial(.ultraThinMaterial)
         .toolbar {
-            // 业务操作与头像按钮分置独立 ToolbarItem + 固定间距分隔，避免 macOS 26+ Liquid Glass 将视图切换按钮与头像融合成连体药丸。
-            appToolbarTrailingGroup {
-                sparklesButton
-                if idiom != .watch {
+            // iOS / iPhone Duo 顶栏仅保留单个 UserProfileMenu，避免多按钮在折叠屏右上角状态栏旁拆成多处；
+            // macOS 桌面端继续保留完整工具栏入口。
+            if idiom == .mac {
+                appToolbarTrailingGroup {
+                    sparklesButton
                     sortMenu
+                    displayModeButton
                 }
-                displayModeButton
-            }
-            if #available(iOS 26.0, macOS 26.0, watchOS 26.0, *) {
-                ToolbarSpacer(.fixed)
+                if #available(iOS 26.0, macOS 26.0, watchOS 26.0, *) {
+                    ToolbarSpacer(.fixed)
+                }
             }
             appToolbarTrailing {
                 UserProfileMenu()
@@ -133,33 +141,58 @@ public struct NotebookHubView: View {
     // MARK: - 子视图组件
     
     private func searchBar(bindableViewModel: Bindable<NotebookHubViewModel>) -> some View {
-        HStack {
-            Image(systemName: DesignTokens.Icons.search)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.appAccent)
-            
-            TextField(L10n.Search.base, text: bindableViewModel.searchText)
-                .textFieldStyle(.plain)
-                .font(.subheadline)
-            
-            if !bindableViewModel.searchText.wrappedValue.isEmpty {
-                Button { bindableViewModel.searchText.wrappedValue = "" } label: {
-                    ClearSearchButton()
+        HStack(spacing: DesignTokens.Spacing.small) {
+            HStack {
+                Image(systemName: DesignTokens.Icons.search)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.appAccent)
+
+                TextField(L10n.Search.base, text: bindableViewModel.searchText)
+                    .textFieldStyle(.plain)
+                    .font(.subheadline)
+
+                if !bindableViewModel.searchText.wrappedValue.isEmpty {
+                    Button { bindableViewModel.searchText.wrappedValue = "" } label: {
+                        ClearSearchButton()
+                    }
                 }
             }
+            // 仅保留单层内边距，并用统一控件高度与右侧操作按钮组对齐，避免双重纵向 padding 导致搜索框偏高
+            .padding(.horizontal, DesignTokens.Spacing.standardPadding)
+            .frame(height: DesignTokens.Spacing.Action.minTouchTarget)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .borderedCardStyle(
+                horizontalPadding: DesignTokens.SystemSpacing.none,
+                verticalPadding: DesignTokens.SystemSpacing.none,
+                backgroundOpacity: DesignTokens.SystemOpacity.glassStrong,
+                cornerRadius: DesignTokens.Spacing.cardRadius
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius, style: .continuous)
+                    .strokeBorder(.appAccent.opacity(DesignTokens.Opacity.glass), lineWidth: DesignTokens.Spacing.borderWidth)
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(FeatureConstants.AccessibilityID.notebookHubSearchBar)
+
+            HStack(spacing: DesignTokens.Spacing.tiny) {
+                sparklesButton
+                if idiom != .watch {
+                    sortMenu
+                }
+                displayModeButton
+            }
+            .padding(.horizontal, DesignTokens.Spacing.small)
+            .frame(height: DesignTokens.Spacing.Action.minTouchTarget)
+            .borderedCardStyle(
+                horizontalPadding: DesignTokens.SystemSpacing.none,
+                verticalPadding: DesignTokens.SystemSpacing.none,
+                backgroundOpacity: DesignTokens.SystemOpacity.glassStrong,
+                cornerRadius: DesignTokens.Spacing.cardRadius
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(FeatureConstants.AccessibilityID.notebookHubActionGroup)
         }
-        .commonContentPadding()
-        .borderedCardStyle(
-            horizontalPadding: DesignTokens.Spacing.standardPadding,
-            verticalPadding: DesignTokens.SystemSpacing.elementLarge,
-            backgroundOpacity: DesignTokens.SystemOpacity.glassStrong,
-            cornerRadius: DesignTokens.Spacing.cardRadius
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius, style: .continuous)
-                .strokeBorder(.appAccent.opacity(DesignTokens.Opacity.glass), lineWidth: 1)
-        )
-        .padding(.horizontal, DesignSystem.Vault.homePadding)
+        .padding(.horizontal, hubHorizontalPadding)
         .padding(.top, DesignTokens.Spacing.medium)
     }
 
@@ -204,7 +237,7 @@ public struct NotebookHubView: View {
                 }
             }
         }
-        .padding(.horizontal, DesignSystem.Vault.homePadding)
+        .padding(.horizontal, hubHorizontalPadding)
     }
     
     private var sparklesButton: some View {

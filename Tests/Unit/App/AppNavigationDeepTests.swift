@@ -130,7 +130,6 @@ final class AppNavigationDeepTests: XCTestCase {
         XCTAssertNotNil(provider.makeView(for: AppRoute.synthesis))
         XCTAssertNotNil(provider.makeView(for: AppRoute.taskCenter))
         XCTAssertNotNil(provider.makeView(for: AppRoute.weeklyReport))
-        XCTAssertNotNil(provider.makeView(for: AppRoute.quiz))
 
         // 跨领域路由应返回 nil
         XCTAssertNil(provider.makeView(for: AppRoute.settings))

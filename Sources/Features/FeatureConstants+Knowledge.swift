@@ -261,6 +261,7 @@ extension FeatureConstants {
         static let lintSplitMaxWidth: CGFloat = 680
         static let lintMetricGridColumns: Int = 2
         static let tagPagesGridColumns: Int = 2
+        static let tagPageCardMinWidth: CGFloat = 220
         static let chatPromptThreeColumns: Int = 3
         static let tagCardPreviewTagsLimit: Int = 3
         static let tagCardSummaryLineLimit: Int = 2

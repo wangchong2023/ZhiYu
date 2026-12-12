@@ -13,6 +13,7 @@
 #   integration: 集成方式
 #     - project_yml_path: 通过 project.yml.template 的 ${OPENSRC_ROOT}/<name> 引入
 #     - spm: 通过 Package.swift 的 .package(path:) 引入（本地 SPM 包）
+#     - spm_resource: 作为 SPM 适配包的离线资源分发
 #   license: 开源许可证
 #   purpose: 用途说明
 # ==============================================================================
@@ -26,14 +27,14 @@ dependencies:
     purpose: "SQLite + FTS5 数据库引擎"
 
   - name: SwiftJSONSanitizer
-    upstream: "https://github.com/antigravity/SwiftJSONSanitizer.git"
+    upstream: "https://github.com/BeehiveInnovations/SwiftJSONSanitizer.git"
     version: "main"
     integration: project_yml_path
     license: MIT
     purpose: "JSON 安全解析与清洗"
 
   - name: PartialJSON
-    upstream: "https://github.com/antigravity/PartialJSON.git"
+    upstream: "https://github.com/itruf/PartialJSON.git"
     version: "main"
     integration: project_yml_path
     license: MIT
@@ -231,3 +232,12 @@ dependencies:
     integration: brew
     license: Apache-2.0
     purpose: "IDL 契约层 Swift 代码生成插件（protoc-gen-swift），Phase 0 工具链"
+
+  # ── UFPDesignSystem 离线 WebView 渲染资源 ──
+  - name: 3d-force-graph
+    upstream: "https://github.com/vasturiano/3d-force-graph.git"
+    version: "v1.80.3"
+    integration: spm_resource
+    layer: "UFPDesignSystem (SPM Package)"
+    license: MIT
+    purpose: "3D 图谱 WebGL 力导向渲染引擎，由 UFPDesignSystem 的 RenderResources/Graph3D 随包离线分发"

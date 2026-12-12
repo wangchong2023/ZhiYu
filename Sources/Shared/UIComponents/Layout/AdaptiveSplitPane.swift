@@ -11,11 +11,27 @@ import UFPDesignSystem
 
 /// 分栏宽度持久化与安全钳制计算器（纯函数，支持单元测试验证极值边界）
 public enum SplitPaneWidthStore {
+    /// 当总可用宽度受限时（如折叠屏展开态三栏共存），左栏最大占比上限，避免右栏被挤压重叠
+    public static let maxLeadingWidthRatio: CGFloat = 0.44
+
     /// 将输入宽度安全钳制在 `[minWidth, maxWidth]` 区间
     public static func clamped(_ width: CGFloat, min minWidth: CGFloat, max maxWidth: CGFloat) -> CGFloat {
         let lower = Swift.min(minWidth, maxWidth)
         let upper = Swift.max(minWidth, maxWidth)
         return Swift.min(Swift.max(width, lower), upper)
+    }
+
+    /// 结合当前容器总宽度计算实际左栏宽度，防止左栏在窄宽画布下挤爆右栏
+    public static func resolvedLeadingWidth(
+        preferred: CGFloat,
+        totalWidth: CGFloat,
+        min minWidth: CGFloat,
+        max maxWidth: CGFloat
+    ) -> CGFloat {
+        let clampedPreferred = clamped(preferred, min: minWidth, max: maxWidth)
+        guard totalWidth > 0 else { return clampedPreferred }
+        let ratioCap = totalWidth * maxLeadingWidthRatio
+        return Swift.min(clampedPreferred, ratioCap)
     }
 
     /// 从指定 UserDefaults 读取并钳制持久化的左栏宽度
@@ -84,19 +100,30 @@ public struct AdaptiveSplitPane<Leading: View, Trailing: View>: View {
     }
 
     public var body: some View {
-        HStack(alignment: .top, spacing: .zero) {
-            leading()
-                .frame(width: leadingWidth)
-                .frame(maxHeight: .infinity)
+        GeometryReader { proxy in
+            let effectiveLeadingWidth = SplitPaneWidthStore.resolvedLeadingWidth(
+                preferred: leadingWidth,
+                totalWidth: proxy.size.width,
+                min: minLeadingWidth,
+                max: maxLeadingWidth
+            )
+            HStack(alignment: .top, spacing: .zero) {
+                leading()
+                    .frame(width: effectiveLeadingWidth)
+                    .frame(maxHeight: .infinity)
+                    .clipped()
 
-            if idiom == .mac || idiom == .macCatalyst {
-                draggableDivider
-            } else {
-                Divider()
+                if idiom == .mac {
+                    draggableDivider
+                } else {
+                    Divider()
+                }
+
+                trailing()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
             }
-
-            trailing()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

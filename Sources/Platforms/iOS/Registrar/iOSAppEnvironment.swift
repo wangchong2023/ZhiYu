@@ -15,12 +15,14 @@ import SwiftUI
 /// iOS/iPadOS 环境能力实现
 final class iOSAppEnvironment: AppEnvironmentProtocol {
     
-    // 我们利用 SwiftUI 的 UserInterfaceSizeClass 进行辅助，但在注入层我们主要基于设备类型
+    /// 优先从当前活跃 UIWindowScene 读取运行时水平尺寸类，兼容折叠屏（iPhone Duo）展开态与 iPad 分屏动态切换
     var screenClass: ScreenClass {
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            return .expansive
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+        if let scene = activeScene {
+            return scene.traitCollection.horizontalSizeClass == .regular ? .expansive : .compact
         }
-        return .compact
+        return UIDevice.current.userInterfaceIdiom == .pad ? .expansive : .compact
     }
     
     var interactionStyle: InteractionStyle {

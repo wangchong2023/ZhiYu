@@ -100,6 +100,7 @@ final class MultiVaultSwitchTests: XCTestCase {
         StorageModuleRegistrar.register(in: ServiceContainer.shared)
         let storeA = ServiceContainer.shared.resolve((any AnyPageStoreCapabilities).self)
         _ = try? await storeA.createPage(
+            pageID: nil,
             title: "PageA",
             pageType: .concept,
             customIcon: "doc",
@@ -115,6 +116,7 @@ final class MultiVaultSwitchTests: XCTestCase {
         StorageModuleRegistrar.register(in: ServiceContainer.shared)
         let storeB = ServiceContainer.shared.resolve((any AnyPageStoreCapabilities).self)
         _ = try? await storeB.createPage(
+            pageID: nil,
             title: "PageB",
             pageType: .concept,
             customIcon: "doc",
@@ -130,6 +132,7 @@ final class MultiVaultSwitchTests: XCTestCase {
         StorageModuleRegistrar.register(in: ServiceContainer.shared)
         let storeC = ServiceContainer.shared.resolve((any AnyPageStoreCapabilities).self)
         _ = try? await storeC.createPage(
+            pageID: nil,
             title: "PageC",
             pageType: .concept,
             customIcon: "doc",

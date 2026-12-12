@@ -1954,76 +1954,326 @@
     "editor.iconPicker.common": {
       "extractionState": "manual",
       "localizations": {
-        "ar": { "stringUnit": { "state": "translated", "value": "Common" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Common" } },
-        "es": { "stringUnit": { "state": "translated", "value": "Common" } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Common" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "Common" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "Common" } },
-        "pt": { "stringUnit": { "state": "translated", "value": "Common" } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Common" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "常用" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "常用" } }
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Common"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Common"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Common"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Common"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Common"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Common"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Common"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Common"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常用"
+          }
+        }
       }
     },
     "editor.iconPicker.academic": {
       "extractionState": "manual",
       "localizations": {
-        "ar": { "stringUnit": { "state": "translated", "value": "Academic" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Academic" } },
-        "es": { "stringUnit": { "state": "translated", "value": "Academic" } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Academic" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "Academic" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "Academic" } },
-        "pt": { "stringUnit": { "state": "translated", "value": "Academic" } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Academic" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "学术" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "學術" } }
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Academic"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Academic"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Academic"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Academic"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Academic"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Academic"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Academic"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Academic"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "学术"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "學術"
+          }
+        }
       }
     },
     "editor.iconPicker.nature": {
       "extractionState": "manual",
       "localizations": {
-        "ar": { "stringUnit": { "state": "translated", "value": "Nature" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Nature" } },
-        "es": { "stringUnit": { "state": "translated", "value": "Nature" } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Nature" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "Nature" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "Nature" } },
-        "pt": { "stringUnit": { "state": "translated", "value": "Nature" } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Nature" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "自然" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "自然" } }
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nature"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nature"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nature"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nature"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nature"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nature"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nature"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nature"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自然"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自然"
+          }
+        }
       }
     },
     "editor.iconPicker.transport": {
       "extractionState": "manual",
       "localizations": {
-        "ar": { "stringUnit": { "state": "translated", "value": "Transport" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Transport" } },
-        "es": { "stringUnit": { "state": "translated", "value": "Transport" } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Transport" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "Transport" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "Transport" } },
-        "pt": { "stringUnit": { "state": "translated", "value": "Transport" } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Transport" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "交通" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "交通" } }
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transport"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transport"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transport"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transport"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transport"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transport"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transport"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transport"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交通"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交通"
+          }
+        }
       }
     },
     "editor.iconPicker.symbols": {
       "extractionState": "manual",
       "localizations": {
-        "ar": { "stringUnit": { "state": "translated", "value": "Symbols" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Symbols" } },
-        "es": { "stringUnit": { "state": "translated", "value": "Symbols" } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Symbols" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "Symbols" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "Symbols" } },
-        "pt": { "stringUnit": { "state": "translated", "value": "Symbols" } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Symbols" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "符号" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "符號" } }
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbols"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbols"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbols"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbols"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbols"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbols"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbols"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbols"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "符号"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "符號"
+          }
+        }
       }
     },
     "editor.insertPageLink": {
@@ -9761,6 +10011,59 @@
         }
       }
     },
+    "vault.newShort": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جديد"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新規"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增"
+          }
+        }
+      }
+    },
     "vault.noSelection": {
       "extractionState": "manual",
       "localizations": {
@@ -12949,16 +13252,196 @@
     "notebook.openHub": {
       "extractionState": "manual",
       "localizations": {
-        "ar": { "stringUnit": { "state": "translated", "value": "فتح مركز دفاتر الملاحظات" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Open Notebook Hub" } },
-        "es": { "stringUnit": { "state": "translated", "value": "Abrir centro de cuadernos" } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Ouvrir le centre de carnets" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "ノートブックセンターを開く" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "노트북 센터 열기" } },
-        "pt": { "stringUnit": { "state": "translated", "value": "Abrir centro de notebooks" } },
-        "ru": { "stringUnit": { "state": "translated", "value": "Открыть центр записных книжек" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "打开笔记本中心" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "開啟筆記本中心" } }
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فتح مركز دفاتر الملاحظات"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Notebook Hub"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir centro de cuadernos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir le centre de carnets"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ノートブックセンターを開く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트북 센터 열기"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir centro de notebooks"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть центр записных книжек"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开笔记本中心"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟筆記本中心"
+          }
+        }
+      }
+    },
+    "security.integrity.tamperSuspected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Database integrity signature mismatch. The file may have been tampered with. Access blocked."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据库完整性签名不匹配，文件可能已被篡改，访问已阻断。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "資料庫完整性簽章不匹配，檔案可能已被篡改，存取已阻斷。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "データベースの整合性署名が一致しません。ファイルが改ざんされた可能性があります。アクセスをブロックしました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "데이터베이스 무결성 서명이 일치하지 않습니다. 파일이 변조되었을 수 있습니다. 접근이 차단되었습니다."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La firma de integridad de la base de datos no coincide. Es posible que el archivo haya sido manipulado. Acceso bloqueado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La signature d'intégrité de la base de données ne correspond pas. Le fichier a peut-être été altéré. Accès bloqué."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توقيع سلامة قاعدة البيانات غير متطابق. قد يكون الملف قد عبث به. تم حظر الوصول."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подпись целостности базы данных не совпадает. Возможно, файл был изменен. Доступ заблокирован."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A assinatura de integridade do banco de dados não corresponde. O arquivo pode ter sido adulterado. Acesso bloqueado."
+          }
+        }
+      }
+    },
+    "security.integrity.resignRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signature drift detected after connection close. Re-signing required to restore integrity tracking."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接关闭后检测到签名漂移，需要重新签名以恢复完整性追踪。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連線關閉後偵測到簽章漂移，需要重新簽章以恢復完整性追蹤。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続クローズ後に署名のドリフトを検出しました。整合性追跡を恢复するために再署名が必要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결 종료 후 서명 드리프트가 감지되었습니다. 무결성 추적을 복원하려면 재서명이 필요합니다."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se detectó deriva de firma tras el cierre de la conexión. Se requiere volver a firmar para restaurar el seguimiento de integridad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une dérive de signature a été détectée après la fermeture de la connexion. Une nouvelle signature est requise pour rétablir le suivi d'intégrité."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم اكتشاف انحراف في التوقيع بعد إغلاق الاتصال. مطلوب إعادة التوقيع لاستعادة تتبع السلامة."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обнаружен дрейф подписи после закрытия соединения. Требуется повторная подпись для восстановления отслеживания целостности."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deriva de assinatura detectada após o fechamento da conexão. É necessária nova assinatura para restaurar o rastreamento de integridade."
+          }
+        }
       }
     }
   },

@@ -143,15 +143,15 @@ struct KnowledgePageListContent: View {
                         VStack(spacing: DesignTokens.Spacing.loosePadding) {
                             listView
                         }
-                        // 仅 iPad 悬浮 TabBar 需要 48pt 避让；macOS 已使用原生工具栏，偏移会造成顶部大片空白。
-                        .padding(.top, idiom != .mac && appEnv.screenClass != .compact ? FeatureConstants.TaskCenterLayout.iPadTabBarTopOffset : 0)
+                        // 仅 iPad 悬浮 TabBar 需要 48pt 避让；macOS 与 iPhone Duo 展开态已有系统安全区，偏移会造成顶部留白。
+                        .padding(.top, idiom == .iPad && appEnv.screenClass != .compact ? FeatureConstants.TaskCenterLayout.iPadTabBarTopOffset : 0)
                     }
                     .scrollIndicators(.hidden)
 
                     if idiom == .iPhone {
                         Button {
                             HapticFeedback.shared.trigger(.selection)
-                            NotificationCenter.default.post(name: .createNewPage, object: nil)
+                            store.showCreateSheet = true
                         } label: {
                             Image(systemName: DesignTokens.Icons.plus)
                                 .font(.title3.weight(.bold))
@@ -170,7 +170,12 @@ struct KnowledgePageListContent: View {
             }
             
         }
-        .appSubPageToolbar(title: filterType?.displayName ?? L10n.Common.Sidebar.pageList)
+        .appSubPageToolbar(
+            title: filterType?.displayName ?? L10n.Common.Sidebar.pageList,
+            // compact 根页由 KnowledgePageListView 直接承载，需补回 SidebarView 原有的知识库切换入口
+            showVaultBadge: appEnv.screenClass == .compact && router.path.isEmpty
+        )
+        .modifier(KnowledgeSidebarEntryToolbarModifier(isVisible: appEnv.screenClass == .compact && router.path.isEmpty))
         .navigationBarBackButtonHidden(false)
         .onAppear { syncWideCanvasSelection() }
         .onChange(of: store.pages.map(\.id)) { _, _ in syncWideCanvasSelection() }
@@ -541,6 +546,29 @@ struct KnowledgePageListContent: View {
                 delta: 1
             )
             return .handled
+        }
+    }
+}
+
+// MARK: - 紧凑根页侧栏入口
+
+/// 仅在 compact 知识 Tab 根页注入侧栏入口，避免过滤列表与详情页重复出现
+private struct KnowledgeSidebarEntryToolbarModifier: ViewModifier {
+    let isVisible: Bool
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if isVisible {
+                ToolbarItem(placement: .platformTopBarLeading) {
+                    Button {
+                        // 复用 ContentView 的 compact 侧栏抽屉，避免把 SidebarView 推入主返回栈
+                        NotificationCenter.default.post(name: .toggleSidebar, object: nil)
+                    } label: {
+                        Image(systemName: DesignTokens.Icons.sidebarToggle)
+                    }
+                    .accessibilityLabel(L10n.Common.Sidebar.title)
+                }
+            }
         }
     }
 }

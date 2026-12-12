@@ -7,6 +7,8 @@
 //
 //  系统层级：[L2] 业务功能层
 //  核心职责：系统设置：LLM 配置、性能监控、插件管理、iCloud、备份。
+//  架构偏差（台账 #394）：StorageCategory.color 携带 SwiftUI Color 展示色值，
+//  属已知 L2/L3 边界偏差，待展示色下沉 DesignSystem 令牌后收敛。
 //
 import SwiftUI
 

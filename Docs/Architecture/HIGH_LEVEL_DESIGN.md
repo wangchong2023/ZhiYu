@@ -20,7 +20,7 @@ graph TD
         MacWindow[MacMainWindow / MacMenuCommands / MacSettingsView]
     end
 
-    subgraph "L2: 业务功能切片包 (Packages/ZhiYuFeatures)"
+    subgraph "L2: 业务功能切片包 (Packages/ZhiYuFeatures — 迁移期占位，当前业务代码物理位于 Sources/Features/，见 ADR-018)"
         Feat_AI[ZhiYuFeaturesAI]
         Feat_K[ZhiYuFeaturesKnowledge]
         Feat_Ins[ZhiYuFeaturesInsight]
@@ -405,7 +405,7 @@ graph TD
    - 通过 `VaultWidgetSyncManager` 定时将统计快照写回 App Group (`group.com.zhiyu.app`) 的 `widget_stats.json` 共享文件，实现零进程间 IPC 耗费的秒级跨进程渲染。
 3. **Apple Watch (watchOS) 专属扩展**：
    - **`WatchDailyInsightView`**：支持在手表端以卡片轮播形式翻阅每日 AI 炼化出的金句洞察与闪念卡片。
-   - **`WatchVoiceCaptureView`**：手表端极速语音灵感捕捉，录音听写后自动通过 App Group 与 `WCSession` (WatchConnectivity) 静默同步回 iOS 存储管道。
+   - **`WatchDictationView`**：手表端极速语音灵感捕捉，录音听写后自动通过 App Group 与 `WCSession` (WatchConnectivity) 静默同步回 iOS 存储管道。
 
 ---
 *本文档为智宇系统的高阶概要设计，实现细节请参阅详细设计 [DETAILED_DESIGN.md](../Design/DETAILED_DESIGN.md)。*

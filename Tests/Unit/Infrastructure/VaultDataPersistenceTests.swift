@@ -48,6 +48,16 @@ final class VaultDataPersistenceTests: XCTestCase {
         let migrator = DatabaseManager.shared.migrator
         try migrator.migrate(poolA)
         try migrator.migrate(poolB)
+        // 签名前关闭连接池：close() 强刷 WAL checkpoint 稳定主库文件字节，
+        // 避免自动 checkpoint 在签名后改写文件导致 HMAC mismatch（先关后签，与引擎同序）。
+        try poolA.close()
+        try poolB.close()
+
+        // 审计 P1-8 fail-closed 完整性校验：引擎外预建的库文件没有存储签名，
+        // switchDatabase 的 verifyTargetIntegrity 会以 403 阻断。
+        // 显式重签这两个测试自建库，使热切换校验通过（resignDatabaseSignature 即为此设计）。
+        await DatabaseManager.shared.resignDatabaseSignature(at: dbAURL)
+        await DatabaseManager.shared.resignDatabaseSignature(at: dbBURL)
     }
 
     override func tearDown() async throws {
@@ -109,6 +119,9 @@ final class VaultDataPersistenceTests: XCTestCase {
             let tempURL = tempDir.appendingPathComponent("vault.sqlite3")
             let tempPool = try DatabasePool(path: tempURL.path)
             try DatabaseManager.shared.migrator.migrate(tempPool)
+            try tempPool.close() // 先关池刷 WAL 再签名，防 checkpoint 改写文件致 HMAC mismatch
+            // 预建库无签名，switchDatabase 完整性校验会 403 阻断，先显式重签
+            await DatabaseManager.shared.resignDatabaseSignature(at: tempURL)
 
             try await DatabaseManager.shared.switchDatabase(to: UUID(), at: tempURL)
             try await DatabaseManager.shared.switchDatabase(to: vaultAID, at: dbURL)

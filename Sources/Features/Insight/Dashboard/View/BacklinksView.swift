@@ -14,6 +14,7 @@ import UFPDesignSystem
 struct BacklinksView: View {
     let page: KnowledgePage
     @Environment(AppStore.self) var store
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     
     @State private var backlinks: [KnowledgePage] = []
@@ -88,22 +89,29 @@ struct BacklinksView: View {
     /// 链接行视图：箭头 + 页面图标 + 标题 + 类型
     @ViewBuilder
     private func linkRow(page: KnowledgePage, arrowIcon: String, arrowColor: Color) -> some View {
-        HStack(spacing: DesignTokens.SystemSpacing.element) {
-            Image(systemName: arrowIcon)
-                .font(.caption)
-                .foregroundStyle(arrowColor)
+        Button {
+            dismiss()
+            router.navigateToPage(id: page.id)
+        } label: {
+            HStack(spacing: DesignTokens.SystemSpacing.element) {
+                Image(systemName: arrowIcon)
+                    .font(.caption)
+                    .foregroundStyle(arrowColor)
 
-            InsightPageTypeIcon(page: page, size: DesignTokens.IconSize.medium)
+                InsightPageTypeIcon(page: page, size: DesignTokens.IconSize.medium)
 
-            VStack(alignment: .leading, spacing: DesignTokens.Spacing.atomic) {
-                Text(page.title)
-                    .font(.subheadline)
-                    .foregroundStyle(.appText)
-                Text(page.pageType.displayName)
-                    .font(.caption2)
-                    .foregroundStyle(.appSecondary)
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.atomic) {
+                    Text(page.title)
+                        .font(.subheadline)
+                        .foregroundStyle(.appText)
+                    Text(page.pageType.displayName)
+                        .font(.caption2)
+                        .foregroundStyle(.appSecondary)
+                }
             }
+            .contentShape(Rectangle())
+            .padding(.vertical, DesignTokens.Spacing.tiny)
         }
-        .padding(.vertical, DesignTokens.Spacing.tiny)
+        .buttonStyle(.plain)
     }
 }

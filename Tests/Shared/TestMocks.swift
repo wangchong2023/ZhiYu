@@ -638,13 +638,22 @@ final class ControllableMockModelDownloadManager: ModelDownloadCapabilities, @un
 /// 模拟云端配置与 Manifest 服务实现类
 final class MockRemoteConfigService: RemoteConfigCapabilities, @unchecked Sendable {
     var mockManifests: [LLMManifest] = []
-    
+    /// 模拟合规 Patch 验签合并结果（审计 P2-3 回归可注入）
+    var mockCompliancePatchApplied: Bool = false
+    /// fetchAndApplyCompliancePatch 调用计数
+    private(set) var compliancePatchCallCount = 0
+
     func fetchLLMManifests() async throws -> [LLMManifest] {
         return mockManifests
     }
-    
+
     func fetchAgentSkills() async throws -> [AgentSkill] {
         return []
+    }
+
+    func fetchAndApplyCompliancePatch() async throws -> Bool {
+        compliancePatchCallCount += 1
+        return mockCompliancePatchApplied
     }
 }
 

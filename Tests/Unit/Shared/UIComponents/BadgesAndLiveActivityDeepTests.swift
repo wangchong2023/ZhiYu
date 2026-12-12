@@ -93,7 +93,7 @@ final class BadgesAndLiveActivityDeepTests: XCTestCase {
 
     // MARK: - 3. AIProcessingAttributes & Live Activity Kind Tests
 
-    #if os(iOS) && !targetEnvironment(macCatalyst)
+    #if os(iOS)
     func testAIProcessingAttributesDataContract() throws {
         let stateSynthesis = AIProcessingAttributes.ContentState(
             progress: 0.75,

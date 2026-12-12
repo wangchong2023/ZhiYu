@@ -57,9 +57,10 @@ extension DesignTokens {
             public static let full: Double = 1.0         // solid
         }
 
-        // MARK: - Radius（9档）
+        // MARK: - Radius（10档）
         public enum Radius {
             public static let zero: CGFloat = 0
+            public static let one: CGFloat = 1            // bar-corner（图表柱体微圆角）
             public static let two: CGFloat = 2           // micro
             public static let four: CGFloat = 4           // small
             public static let six: CGFloat = 6

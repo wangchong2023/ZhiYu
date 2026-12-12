@@ -125,7 +125,7 @@ struct TaskCenterView: View {
             }
             .appSubPageToolbar(title: L10n.AI.Task.centerTitle)
             .scrollContentBackground(.hidden)
-            .background(PageBackgroundView(accentColor: .appAccent))
+            .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
             .onAppear {
                 taskCenter.markAllAsRead()
             }
@@ -233,27 +233,24 @@ struct TaskCenterView: View {
         
         return Group {
             if isWideCanvas {
-                wideSummaryCardBody(type: type, color: color, metrics: metrics)
+                wideSummaryCardBody(type: type, color: idiom == .mac ? .appSecondary : color, metrics: metrics)
             } else {
                 compactSummaryCardBody(type: type, color: color, metrics: metrics)
             }
         }
         .frame(maxWidth: .infinity)
-        .appMetricCardStyle(color: color, cornerRadius: DesignTokens.Spacing.standardRadius)
-        // 选中状态应用细微的色彩边框，提供强力视觉锚点
+        .background(
+            RoundedRectangle(cornerRadius: DesignTokens.Spacing.standardRadius)
+                .fill(Color.appCard.opacity(idiom == .mac ? DesignTokens.Opacity.dim : DesignTokens.Opacity.prominent))
+        )
         .overlay(
             RoundedRectangle(cornerRadius: DesignTokens.Spacing.standardRadius)
-                .stroke(isSelected ? color : Color.clear, lineWidth: DesignTokens.SystemStroke.selected)
+                .stroke(
+                    isSelected ? (idiom == .mac ? Color.appAccent : color) : Color.appBorder.opacity(DesignTokens.Opacity.dim),
+                    lineWidth: isSelected ? DesignTokens.SystemStroke.selected : DesignTokens.SystemStroke.hairline
+                )
         )
         .padding(.vertical, DesignTokens.Spacing.tiny)
-        // 阴影和缩放微动效
-        .shadow(
-            color: Color.theme.black.opacity(isSelected ? DesignTokens.SystemOpacity.ghost : DesignTokens.SystemOpacity.ghost),
-            radius: isSelected ? DesignTokens.Spacing.medium : DesignTokens.Spacing.small,
-            x: 0,
-            y: isSelected ? DesignTokens.Spacing.small : DesignTokens.Spacing.tiny
-        )
-        .scaleEffect(isSelected ? FeatureConstants.TaskCenterLayout.selectedScale : 1.0)
         // 当过滤了其他类型时，对未选中的卡片进行半透明度弱化
         .opacity(isAnySelected && !isSelected ? DesignTokens.Opacity.soft : 1.0)
         .animation(.fastAnimation, value: selectedFilterType)

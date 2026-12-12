@@ -22,6 +22,28 @@ final class GraphTests: KnowledgeBaseUITests {
         try? await Task.sleep(nanoseconds: UInt64(1 * 1_000_000_000))
     }
 
+    /// TC-GRF3D-12：从图谱入口进入全屏，恢复已隐藏的控件并返回二维图谱。
+    func testGraph3DControlsCanBeRestoredAndDismissed() {
+        let timeout: TimeInterval = 10
+        let enter = app.buttons["graph-3d"]
+        XCTAssertTrue(enter.waitForExistence(timeout: timeout))
+        assertTap(enter)
+
+        let reset = app.buttons["graph3d-reset-camera"]
+        XCTAssertTrue(reset.waitForExistence(timeout: timeout))
+        assertTap(reset)
+        assertTap(app.buttons["graph3d-hide-controls"])
+
+        let restore = app.buttons["graph3d-show-controls"]
+        XCTAssertTrue(restore.waitForExistence(timeout: timeout))
+        XCTAssertFalse(reset.isHittable)
+        assertTap(restore)
+        XCTAssertTrue(reset.waitForExistence(timeout: timeout))
+        assertTap(app.buttons["graph3d-fullscreen"])
+        XCTAssertTrue(enter.waitForExistence(timeout: timeout))
+        XCTAssertTrue(enter.isHittable)
+    }
+
     /// 验证图谱缩放控制按钮可交互
     func testGraphZoomControls() async {
         let zoomIn = app.buttons.matching(identifier: "zoom-in").firstMatch

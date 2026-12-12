@@ -24,6 +24,20 @@ enum WidgetSharedConstants {
         static let search: String = "zhiyu://search"
         static let chat: String = "zhiyu://chat"
         static let create: String = "zhiyu://create"
+        static let taskCenter: String = "zhiyu://task-center"
+    }
+
+    // MARK: - Live Activity 共享常量
+    /// 灵动岛与主 App 跨进程协作常量
+    enum LiveActivity {
+        static let appGroupSuite: String = "group.top.izhiyu.app"
+        static let cancelTaskIDKey: String = "live_activity_cancel_task_id"
+        static let cancelDarwinNotification: String = "com.zhiyu.liveActivity.cancelTask"
+        static let estimatedTaskDuration: TimeInterval = 3600
+        static let percentScale: Double = 100
+        static let minProgress: Double = 0
+        static let maxProgress: Double = 1
+        static let progressBarScale: CGFloat = 1.5
     }
 
     // MARK: - 颜色令牌 (Color Tokens)
@@ -54,5 +68,11 @@ enum WidgetSharedConstants {
         static let docTextViewfinder = "doc.text.viewfinder"
         static let plusCircleFill = "plus.circle.fill"
         static let magnifyingglass = "magnifyingglass"
+        static let doc = "doc.text"
+        static let ocr = "doc.text.viewfinder"
+        static let mic = "mic.fill"
+        static let check = "checkmark.circle.fill"
+        static let exclamation = "exclamationmark.triangle.fill"
+        static let bolt = "bolt.fill"
     }
 }

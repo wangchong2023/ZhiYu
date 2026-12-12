@@ -108,7 +108,7 @@ struct IngestView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .importFromClipboard)) { _ in coordinator.performClipboardImport() }
         .appToolbarBackgroundHidden()
-        .background(PageBackgroundView(accentColor: .appSource))
+        .background(PageBackgroundView(accentColor: .appSource).ignoresSafeArea())
         .dropDestination(for: URL.self) { items, _ in
             guard !items.isEmpty else { return false }
             coordinator.handleFileImport(.success(items))

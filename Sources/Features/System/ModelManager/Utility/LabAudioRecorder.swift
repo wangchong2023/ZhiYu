@@ -11,7 +11,6 @@
 
 import Foundation
 import AVFoundation
-import SwiftUI
 import UFPCore
 
 /// 麦克风真实录音控制器

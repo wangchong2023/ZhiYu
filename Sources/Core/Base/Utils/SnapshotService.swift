@@ -82,7 +82,7 @@ final class SnapshotService: Sendable {
     }
 }
 
-struct SnapshotInfo: Identifiable {
+struct SnapshotInfo: Identifiable, Hashable {
     var id: String { url.path }
     let url: URL
     let date: Date

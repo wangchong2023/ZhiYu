@@ -11,7 +11,7 @@
 | 层级 | 名称 | SPM 物理包 | 物理路径 | 核心职责 | 依赖限制说明 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **L3** | 应用层 (App) | `ZhiYu` App Entry | `Sources/App/` | 全局入口、环境配置、路由中心 | 可依赖所有 SPM 模块 |
-| **L2** | 业务功能层 (Features) | `ZhiYuFeatures` | `Packages/ZhiYuFeatures/` | 业务域分组切片 (AI/Knowledge/Insight) | 依赖 `ZhiYuDomain`, `ZhiYuAICore`, `UFPDesignSystem`, `UFPCore` |
+| **L2** | 业务功能层 (Features) | `ZhiYuFeatures`（**迁移期占位**，见 ADR-018） | 当前业务代码物理位于 `Sources/Features/`；目标包 `Packages/ZhiYuFeatures/`（占位空壳） | 业务域分组切片 (AI/Knowledge/Insight) | 依赖 `ZhiYuDomain`, `ZhiYuAICore`, `UFPDesignSystem`, `UFPCore` |
 | **L1.5** | 领域层 (Domain) | `ZhiYuDomain` | `Packages/ZhiYuDomain/` | **核心业务大脑**：业务规则、RAG 契约 | 仅依赖 `UFPCore`！**绝对平台无关**！ |
 | **L1** | 基础设施层 (Infra) | `ZhiYuAICore` / `UFPStorage` | `Packages/ZhiYuAICore/`, `Packages/UFPStorage/` | AI 适配、Rerank 降噪与 GRDB 物理存储 | 严禁反向依赖 L2/L3 |
 | **L0.5/L0** | 底层基座层 (Base) | `UFPCore` | `Packages/UFPCore/` | 内核：DI 容器、Logger、全局协议定义 | 极简内核，无业务逻辑，绝对零外部/上层依赖 |
@@ -35,7 +35,7 @@
 
 > **注解说明**：
 > 1. **L2 ↔ L2 同层限制**：不同 Feature 切片（如 PageList 和 Chat）之间严禁强耦合，必须通过 L3 路由中转或 L1.5 领域中介进行解耦通讯。
-> 2. **L2 🚫 L1 直接穿透禁用**：UI 视图层严禁直接引用或硬编码具体基础设施实现类（如 `SQLiteStore`）。必须通过 `ServiceContainer` 注入定义在 Base/Domain 中的抽象协议。
+> 2. **L2 🚫 L1 直接穿透禁用**：UI 视图层严禁直接引用或硬编码具体基础设施实现类（如 `SQLiteStore`）。必须通过 `ServiceContainer` 注入定义在 Base/Domain 中的抽象协议。**注意**：本条禁用的是「直接引用 L1 具体实现类」，L2 依赖 L1 **包**（`ZhiYuAICore` 的 `JSONRepairProcessor` 等纯适配器入口）属第 1 节分层表允许范围——两者不矛盾：包级依赖允许，实现类硬编码禁用。
 > 3. **L1.5 🚫 L1 物理硬编码禁用**：领域层定义规则与接口契约，严禁依赖具体物理实现。
 > 4. **L1 ⚠️ L1.5 纯净通信**：L1 只允许导入 L1.5 定义的实体模型 (Domain Models) 和服务契约协议，用以实现协议的具体细节。
 
@@ -203,7 +203,7 @@ public final class ChatViewModel: ObservableObject {
     2. **ViewBuilder 运行时分支**：`@Environment(\.interfaceIdiom) private var idiom` + `if idiom == .watch { ... } else { ... }`
     3. **业务逻辑 DI 容器**：移除宏包裹，依赖 `WatchPlatformRegistrar` 不注册 watchOS 不支持的服务
     4. **框架依赖 canImport**：`#if canImport(UIKit)` 替代 `#if !os(watchOS)`
-    5. **Mac Catalyst 运行时判断**：`InterfaceIdiom.macCatalyst` 替代 `#if targetEnvironment(macCatalyst)`
+    5. **桌面端运行时判断**：`InterfaceIdiom.mac` 统一原生 macOS 分支，Catalyst 专属分支已删除
 *   **允许的宏形式**：
     - `#if canImport(框架)` — 框架依赖判断（如 Auth Strategy 依赖 UIKit/AuthenticationServices）
     - `#if targetEnvironment(simulator)` — 运行环境判断（模拟器 vs 真机）
@@ -270,9 +270,12 @@ public final class ChatViewModel: ObservableObject {
 | :--- | :--- | :--- | :--- | :--- |
 | **GRDB** | `UFPStorage` | `GRDBReexport` (`@_exported import GRDB`) | `import UFPStorage`（唯一允许 `import GRDB` 的包） | 除 `UFPStorage` 外所有包及 `Sources/` 层 |
 | **Lottie** | `UFPDesignSystem` | `AppLottieView` | `import UFPDesignSystem` 使用 `AppLottieView` | 除 `UFPDesignSystem` 外所有包及 `Sources/` 层 |
+| **3d-force-graph** | `UFPDesignSystem` | `AppGraph3DView`、`Graph3DPayload`、`Graph3DCameraAction` | `import UFPDesignSystem`，传入节点、边及渲染状态，接收选中和帧率回调 | 第三方 JS、WebKit 宿主及桥接协议仅在 `UFPDesignSystem` 图谱适配器内使用 |
 | **MarkdownUI** | `UFPDesignSystem` | `MarkdownRendererView` | `import UFPDesignSystem` 使用 `MarkdownRendererView` | 除 `UFPDesignSystem` 外所有包及 `Sources/` 层 |
 | **SwiftJSONSanitizer** + **PartialJSON** | `ZhiYuAICore` | `JSONRepairProcessor` | `import ZhiYuAICore` 调用 `JSONRepairProcessor.repair(_:)` | `ZhiYuDomain`, `ZhiYuFeatures`, App 层 |
 | **ZIPFoundation** | `Platforms/iOS` | `ZIPFoundationArchiver` | 通过 `FileArchiverProtocol` 注入，`PluginLoader` 解耦 | 除 `ZIPFoundationArchiver.swift` 外所有文件 |
+
+`UFPDesignSystem` 通过 `Bundle.module` 加载 3D 图谱宿主页和锁定版本的离线 JS。知识图谱业务负责 `KnowledgePage` 映射、语义筛选、检查卡和页面导航。
 
 ### 7.3 架构分层示意图
 
@@ -348,7 +351,7 @@ public protocol JSONRepairCapable: Sendable {
 }
 
 // Sources/Core/Base/Protocols/Adapters/FileArchiverProtocol.swift
-// 核心职责：文件压缩/解压能力协议契约，由 iOSFileArchiver (Platforms) 实现
+// 核心职责：文件压缩/解压能力协议契约，由 ZIPFoundationArchiver (Platforms/Apple/Services) 实现
 public protocol FileArchiverProtocol: Sendable {
     func zip(sourceDir: URL, to destination: URL) throws
     func unzip(archive: URL, to destination: URL) throws
@@ -367,7 +370,6 @@ public protocol FileArchiverProtocol: Sendable {
   - `UFPStorage` 内 → `import GRDB` ✅
   - `UFPDesignSystem` 内 → `import Lottie`, `import MarkdownUI` ✅
   - `ZhiYuAICore` 内 → `import SwiftJSONSanitizer`, `import PartialJSON` ✅
-  - `Infrastructure/Plugins/PluginLoader.swift` → `import ZIPFoundation` ✅（插件加载器唯一入口）
-  - `Platforms/iOS/Services/iOSFileArchiver.swift` → `import ZIPFoundation` ✅（平台适配器）
+  - `Platforms/Apple/Services/ZIPFoundationArchiver.swift` → `import ZIPFoundation` ✅（全工程唯一 ZIP 适配层，iOS/macOS 共享，经 `FileArchiverProtocol` 注入供 `PluginLoader` 等调用方使用）
 
 

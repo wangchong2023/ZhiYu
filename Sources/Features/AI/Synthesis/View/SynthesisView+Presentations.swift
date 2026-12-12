@@ -34,10 +34,11 @@ extension View {
         batchDelete: @escaping () -> Void,
         onConfigureAI: @escaping () -> Void,
         synthesisStore: SynthesisStore,
+        onOutputDismiss: @escaping () -> Void = {},
         outputSheet: some View
     ) -> some View {
         self
-            .appAdaptiveSheet(isPresented: showOutput, preset: .large) {
+            .appAdaptiveSheet(isPresented: showOutput, preset: .large, onDismiss: onOutputDismiss) {
                 outputSheet
             }
             .appAdaptiveSheet(item: pdfURL, preset: .large) { identifiable in

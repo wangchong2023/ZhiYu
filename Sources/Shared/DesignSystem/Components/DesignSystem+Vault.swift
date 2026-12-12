@@ -24,6 +24,8 @@ extension DesignSystem {
         public static let coverHeight: CGFloat = DesignTokens.Spacing.Vault.coverHeight
         public static let listCoverSize: CGFloat = DesignTokens.Spacing.Vault.listCoverSize
         public static let homePadding: CGFloat = DesignTokens.Spacing.Vault.homePadding
+        /// 桌面端（macOS）水平页边距，移动端继续沿用 `homePadding`
+        public static let desktopHomePadding: CGFloat = DesignTokens.Spacing.Vault.homePaddingDesktop
         public static let homeVerticalPadding: CGFloat = DesignTokens.Spacing.Vault.homeVerticalPadding
     }
 }

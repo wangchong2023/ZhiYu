@@ -6,13 +6,13 @@
 //  Copyright © 2026 WangChong. All rights reserved.
 //
 //  系统层级：[Shared] 平台适配层
-//  核心职责：属于 Platforms 模块，提供 iOS 及 macOS Catalyst 设备下的无障碍 VoiceOver 宣告。
+//  核心职责：属于 Platforms 模块，提供 iOS 设备下的无障碍 VoiceOver 宣告。
 //
 
-#if os(iOS) || targetEnvironment(macCatalyst)
+#if os(iOS)
 import UIKit
 
-/// iOS 与 macOS Catalyst 设备平台特化的 VoiceOver 语音宣告服务实现类。
+/// iOS 设备平台特化的 VoiceOver 语音宣告服务实现类。
 public final class iOSAccessibilityService: AccessibilityServiceProtocol, Sendable {
     
     /// 初始化 iOS 辅助功能服务。

@@ -121,6 +121,7 @@ public struct AmbientGlowView: View {
 
 /// 统一的工业级页面背景
 public struct PageBackgroundView: View {
+    @Environment(\.interfaceIdiom) private var interfaceIdiom
     public let accentColor: Color
     
     public init(accentColor: Color) {
@@ -128,18 +129,26 @@ public struct PageBackgroundView: View {
     }
     
     public var body: some View {
-        ZStack {
-            MeshGradientView(accentColor: accentColor)
-            VStack {
-                AmbientGlowView(color: accentColor)
-                    .frame(height: DesignTokens.Metrics.backgroundDecorativeSize)
-                    .offset(y: -150)
-                Spacer()
+        Group {
+            if interfaceIdiom == .mac {
+                // macOS 桌面端使用沉静石墨中性画布，避免大屏径向光晕产生色带与视觉疲劳
+                Color.appBackground
+                    .ignoresSafeArea()
+            } else {
+                ZStack {
+                    MeshGradientView(accentColor: accentColor)
+                    VStack {
+                        AmbientGlowView(color: accentColor)
+                            .frame(height: DesignTokens.Metrics.backgroundDecorativeSize)
+                            .offset(y: -150)
+                        Spacer()
+                    }
+                }
+                .ignoresSafeArea()
+                .background(Color.appBackground)
+                // 注意：MeshGradient 本身已由 Metal 直接渲染；外层叠加 .drawingGroup() 在折叠屏/iOS 27 动态尺寸切换下会导致离屏纹理黑块
             }
         }
-        .ignoresSafeArea()
-        .background(Color.appBackground)
-        .drawingGroup()
         .allowsHitTesting(false)
     }
 }

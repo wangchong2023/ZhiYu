@@ -172,7 +172,10 @@ struct KnowledgeDashboardView: View {
                         // 左侧图例（带高亮圆点，富有呼吸感和大厂精致度）
                         HStack(spacing: DesignTokens.Spacing.small) {
                             legendDot(color: Color.appAccent, text: L10n.Dashboard.densityOutbound)
-                            legendDot(color: Color.theme.purple, text: L10n.Dashboard.densityInbound)
+                            legendDot(
+                                color: idiom == .mac ? Color.appSecondary.opacity(DesignTokens.Opacity.prominent) : Color.theme.purple,
+                                text: L10n.Dashboard.densityInbound
+                            )
                         }
                         
                         Spacer()
@@ -217,7 +220,7 @@ struct KnowledgeDashboardView: View {
                     HStack {
                         Spacer()
                         ProgressView()
-                            .scaleEffect(0.8)
+                            .scaleEffect(DesignTokens.Animations.inlineProgressScale)
                         Text(L10n.Dashboard.insightsLoading)
                             .font(.subheadline)
                             .foregroundColor(.appSecondary)
@@ -269,7 +272,7 @@ struct KnowledgeDashboardView: View {
                 }
             }
             .padding(DesignSystem.Layout.cardContentPadding) // 使用标准卡片内边距 (16pt)
-            .appMetricCardStyle(color: .appAccent, cornerRadius: DesignTokens.Spacing.standardRadius)
+            .modifier(DashboardCardSurfaceModifier(isMac: idiom == .mac, accentColor: .appAccent))
         }
     }
     
@@ -355,6 +358,7 @@ struct KnowledgeDashboardView: View {
 
 /// 热门领域勋章 (横向卡片)
 struct HotTopicMedal: View {
+    @Environment(\.interfaceIdiom) private var idiom
     let category: String
     let count: Int
     var totalCount: Int = 0
@@ -367,24 +371,26 @@ struct HotTopicMedal: View {
     }
 
     var body: some View {
+        let iconTint = idiom == .mac ? Color.appSecondary : color
+        let barTint = idiom == .mac ? Color.appAccent : color
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.small) {
             HStack(spacing: DesignTokens.Spacing.medium) {
                 ZStack {
                     Circle()
-                        .fill(color.opacity(DesignTokens.Colors.Opacity.glassOpacity))
+                        .fill(idiom == .mac ? Color.appCard : color.opacity(DesignTokens.Colors.Opacity.glassOpacity))
                         .frame(width: DesignTokens.Metrics.iconBoxSize, height: DesignTokens.Metrics.iconBoxSize)
                     Image(systemName: icon)
                         .font(.system(size: DesignTokens.Typography.headlineFontSize))
-                        .foregroundColor(color)
+                        .foregroundColor(iconTint)
                 }
 
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.atomic) {
                     Text(category)
-                        .font(.system(size: DesignTokens.Typography.bodyFontSize, weight: .bold))
+                        .font(.system(size: DesignTokens.Typography.bodyFontSize, weight: .semibold))
                         .foregroundColor(.appText)
                         .lineLimit(1)
                     Text("\(count) " + L10n.Dashboard.pageListPages)
-                        .font(.system(size: DesignTokens.Typography.captionFontSize))
+                        .font(.caption.monospacedDigit())
                         .foregroundColor(.appSecondary)
                         .lineLimit(1)
                 }
@@ -400,9 +406,9 @@ struct HotTopicMedal: View {
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Capsule()
-                            .fill(color.opacity(DesignTokens.Opacity.subtle))
+                            .fill(barTint.opacity(DesignTokens.Opacity.subtle))
                         Capsule()
-                            .fill(color)
+                            .fill(barTint)
                             .frame(width: max(proxy.size.width * shareRatio, DesignTokens.Spacing.small))
                     }
                 }
@@ -411,7 +417,28 @@ struct HotTopicMedal: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(DesignTokens.Spacing.standardPadding)
-        .appMetricCardStyle(color: color, cornerRadius: DesignTokens.Spacing.standardRadius)
+        .modifier(DashboardCardSurfaceModifier(isMac: idiom == .mac, accentColor: color))
+    }
+}
+
+/// 桌面端收敛为沉静中性表面 + 极细描边；移动端维持原主题卡片样式
+private struct DashboardCardSurfaceModifier: ViewModifier {
+    let isMac: Bool
+    let accentColor: Color
+
+    func body(content: Content) -> some View {
+        if isMac {
+            content
+                .background(Color.appCard.opacity(DesignTokens.Opacity.dim))
+                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.standardRadius))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Spacing.standardRadius)
+                        .strokeBorder(Color.appBorder.opacity(DesignTokens.Opacity.dim), lineWidth: DesignTokens.SystemStroke.hairline)
+                )
+        } else {
+            content
+                .appMetricCardStyle(color: accentColor, cornerRadius: DesignTokens.Spacing.standardRadius)
+        }
     }
 }
 

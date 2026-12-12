@@ -325,12 +325,21 @@ final class iCloudSyncCoordinator {
 
 // MARK: - iCloud 同步冲突详细信息
 /// 封装物理同步冲突时两端数据，包含用于恢复同步流的 checked continuation 句柄
-struct ConflictInfo: Identifiable {
+struct ConflictInfo: Identifiable, Hashable {
     let id = UUID()
     let localPages: [KnowledgePage]
     let localLogs: [LogEntry]
     let remotePages: [KnowledgePage]
     let remoteLogs: [LogEntry]
     let continuation: CheckedContinuation<ConflictResolution, Never>
+
+    /// continuation 不可比较，导航标识仅以一次冲突实例的 id 为准
+    static func == (lhs: ConflictInfo, rhs: ConflictInfo) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
 }
 #endif // ICLOUD_ENABLED

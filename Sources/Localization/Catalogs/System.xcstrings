@@ -25776,6 +25776,201 @@
           }
         }
       }
+    },
+    "security.integrity.tamperSuspected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Database integrity signature mismatch. The file may have been tampered with. Access blocked."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据库完整性签名不匹配，文件可能已被篡改，访问已阻断。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "資料庫完整性簽章不匹配，檔案可能已被篡改，存取已阻斷。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "データベースの整合性署名が一致しません。ファイルが改ざんされた可能性があります。アクセスをブロックしました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "데이터베이스 무결성 서명이 일치하지 않습니다. 파일이 변조되었을 수 있습니다. 접근이 차단되었습니다."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La firma de integridad de la base de datos no coincide. Es posible que el archivo haya sido manipulado. Acceso bloqueado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La signature d'intégrité de la base de données ne correspond pas. Le fichier a peut-être été altéré. Accès bloqué."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توقيع سلامة قاعدة البيانات غير متطابق. قد يكون الملف قد عبث به. تم حظر الوصول."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подпись целостности базы данных не совпадает. Возможно, файл был изменен. Доступ заблокирован."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A assinatura de integridade do banco de dados não corresponde. O arquivo pode ter sido adulterado. Acesso bloqueado."
+          }
+        }
+      }
+    },
+    "security.integrity.resignRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signature drift detected after connection close. Re-signing required to restore integrity tracking."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接关闭后检测到签名漂移，需要重新签名以恢复完整性追踪。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連線關閉後偵測到簽章漂移，需要重新簽章以恢復完整性追蹤。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続クローズ後に署名のドリフトを検出しました。整合性追跡を恢复するために再署名が必要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결 종료 후 서명 드리프트가 감지되었습니다. 무결성 추적을 복원하려면 재서명이 필요합니다."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se detectó deriva de firma tras el cierre de la conexión. Se requiere volver a firmar para restaurar el seguimiento de integridad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une dérive de signature a été détectée après la fermeture de la connexion. Une nouvelle signature est requise pour rétablir le suivi d'intégrité."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم اكتشاف انحراف في التوقيع بعد إغلاق الاتصال. مطلوب إعادة التوقيع لاستعادة تتبع السلامة."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обнаружен дрейф подписи после закрытия соединения. Требуется повторная подпись для восстановления отслеживания целостности."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deriva de assinatura detectada após o fechamento da conexão. É necessária nova assinatura para restaurar o rastreamento de integridade."
+          }
+        }
+      }
+    },
+    "security.database.switchDegraded": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "笔记本切换失败，已降级为临时内存模式。当前会话的新数据在重启后将丢失，请重新选择笔记本或重启应用恢复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "筆記本切換失敗，已降級為臨時記憶體模式。當前會話的新資料在重啟後將丟失，請重新選擇筆記本或重啟應用恢復。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notebook switch failed; reverted to transient memory mode. New data in this session will be lost after relaunch. Please reselect the notebook or restart the app to recover."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ノートブックの切り替えに失敗したため、一時メモリモードに降级しました。このセッションの新しいデータは再起動後に失われます。ノートブックを再選択するか、アプリを再起動して復旧してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노트북 전환에 실패하여 임시 메모리 모드로 전환되었습니다. 이번 세션의 새 데이터는 재시작 후 사라집니다. 노트북을 다시 선택하거나 앱을 재시작하여 복구하세요."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The notebook switch failed; reverted to transient memory mode. New data in this session will be lost after relaunch. Please reselect the notebook or restart the app to recover."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The notebook switch failed; reverted to transient memory mode. New data in this session will be lost after relaunch. Please reselect the notebook or restart the app to recover."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The notebook switch failed; reverted to transient memory mode. New data in this session will be lost after relaunch. Please reselect the notebook or restart the app to recover."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The notebook switch failed; reverted to transient memory mode. New data in this session will be lost after relaunch. Please reselect the notebook or restart the app to recover."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The notebook switch failed; reverted to transient memory mode. New data in this session will be lost after relaunch. Please reselect the notebook or restart the app to recover."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

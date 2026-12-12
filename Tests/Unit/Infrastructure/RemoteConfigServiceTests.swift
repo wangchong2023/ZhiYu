@@ -279,6 +279,109 @@ final class RemoteConfigServiceTests: XCTestCase {
         XCTAssertEqual(manifests.first?.minDeviceMemoryInGb, 0)
     }
 
+    // MARK: - 审计 P2-3 回归：fetchAndApplyCompliancePatch fail-closed 语义
+
+    /// 非 200 响应必须 fail-closed 返回 false（不抛错、不应用 Patch）
+    func testFetchAndApplyCompliancePatch_non200_returnsFalse() async throws {
+        let session = makeMockSession(statusCode: 500, body: Data())
+        let service = RemoteConfigService(session: session)
+        let applied = try await service.fetchAndApplyCompliancePatch()
+        XCTAssertFalse(applied, "非 200 响应必须 fail-closed 返回 false")
+    }
+
+    /// 信封非法（非 JSON / 缺字段 / payload 非 base64）必须 fail-closed 返回 false
+    func testFetchAndApplyCompliancePatch_malformedEnvelope_returnsFalse() async throws {
+        let session = makeMockSession(statusCode: 200, body: Data("not-json".utf8))
+        let service = RemoteConfigService(session: session)
+        let applied = try await service.fetchAndApplyCompliancePatch()
+        XCTAssertFalse(applied, "非法信封必须 fail-closed 返回 false")
+
+        let missingSig: [String: Any] = ["payload": Data("{}".utf8).base64EncodedString()]
+        let session2 = makeMockSession(
+            statusCode: 200,
+            body: (try? JSONSerialization.data(withJSONObject: missingSig)) ?? Data()
+        )
+        let applied2 = try await RemoteConfigService(session: session2).fetchAndApplyCompliancePatch()
+        XCTAssertFalse(applied2, "缺少 signature 字段的信封必须 fail-closed 返回 false")
+
+        let emptyPayload: [String: Any] = ["payload": "", "signature": "c2ln"]
+        let session3 = makeMockSession(
+            statusCode: 200,
+            body: (try? JSONSerialization.data(withJSONObject: emptyPayload)) ?? Data()
+        )
+        let applied3 = try await RemoteConfigService(session: session3).fetchAndApplyCompliancePatch()
+        XCTAssertFalse(applied3, "payload 为空必须 fail-closed 返回 false")
+    }
+
+    /// 网络不可达必须 fail-closed 返回 false（本地规则兜底，不抛错阻断启动链路）
+    func testFetchAndApplyCompliancePatch_networkUnreachable_returnsFalse() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 1.0
+        // 未注入 MockURLProtocol → 真实网络请求必然失败（沙盒内无法解析后端地址）
+        let service = RemoteConfigService(session: URLSession(configuration: config))
+        let applied = try await service.fetchAndApplyCompliancePatch()
+        XCTAssertFalse(applied, "网络不可达必须 fail-closed 返回 false，不得抛错")
+    }
+
+    /// 仓库 AppConfig.json 未配置验签公钥（compliance_public_key_pem = ""）时，
+    /// 即使收到结构合法的信封也必须 fail-closed 跳过应用（防未验签策略注入）
+    func testFetchAndApplyCompliancePatch_missingPublicKey_returnsFalse() async throws {
+        // 前置条件：仓库内 AppConfig.json 公钥为空（fail-closed 配置基线）
+        XCTAssertTrue(AppConfig.compliancePublicKeyPEM.isEmpty, "测试基线假设公钥未配置（fail-closed）")
+
+        let payload = Data("{\"configVersion\":\"test\"}".utf8)
+        let envelope: [String: Any] = [
+            "payload": payload.base64EncodedString(),
+            "signature": "c2ln"
+        ]
+        let session = makeMockSession(
+            statusCode: 200,
+            body: (try? JSONSerialization.data(withJSONObject: envelope)) ?? Data()
+        )
+        let applied = try await RemoteConfigService(session: session).fetchAndApplyCompliancePatch()
+        XCTAssertFalse(applied, "公钥缺失时即使信封合法也必须 fail-closed 拒绝应用")
+    }
+
+    /// 已取消的 Task 必须显式抛出 CancellationError，不得静默降级返回 false
+    func testFetchAndApplyCompliancePatch_whenTaskCancelled_propagatesCancellationError() async {
+        let session = makeMockSession(statusCode: 200, body: Data())
+        let service = RemoteConfigService(session: session)
+
+        let task = Task {
+            try await service.fetchAndApplyCompliancePatch()
+        }
+        task.cancel()
+
+        do {
+            _ = try await task.value
+            XCTFail("已取消的任务必须抛出 CancellationError，不得静默降级返回 false")
+        } catch is CancellationError {
+            // 预期行为
+        } catch {
+            XCTFail("应抛出 CancellationError，实际抛出: \(error)")
+        }
+    }
+
+    /// MockRemoteConfigService 合规契约测试（审计 P2-3 可选补齐）：
+    /// 验证 mockCompliancePatchApplied 注入值与 compliancePatchCallCount 计数行为，
+    /// 确保 AppEnvironment.fetchCompliancePatchIfNeeded 接线测试可依赖该契约。
+    func testMockRemoteConfig_compliancePatchContract() async throws {
+        let mock = MockRemoteConfigService()
+        XCTAssertFalse(mock.mockCompliancePatchApplied, "默认注入值应为 false（fail-closed 基线）")
+        XCTAssertEqual(mock.compliancePatchCallCount, 0, "初始调用计数应为 0")
+
+        // 第一次调用：默认 false
+        let firstResult = try await mock.fetchAndApplyCompliancePatch()
+        XCTAssertFalse(firstResult, "默认 mockCompliancePatchApplied=false 应返回 false")
+        XCTAssertEqual(mock.compliancePatchCallCount, 1, "调用后计数应 +1")
+
+        // 注入 true 后第二次调用
+        mock.mockCompliancePatchApplied = true
+        let secondResult = try await mock.fetchAndApplyCompliancePatch()
+        XCTAssertTrue(secondResult, "注入 mockCompliancePatchApplied=true 后应返回 true")
+        XCTAssertEqual(mock.compliancePatchCallCount, 2, "两次调用后计数应为 2")
+    }
+
     // MARK: - 辅助方法
 
     /// 构造 Mock URLSession，拦截所有请求并返回固定 statusCode + body

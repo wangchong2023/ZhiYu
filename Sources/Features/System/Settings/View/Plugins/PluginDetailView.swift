@@ -85,6 +85,7 @@ struct PluginDetailView: View {
         .background {
             if !usesEmbeddedBackground {
                 PageBackgroundView(accentColor: .appAccent)
+                    .ignoresSafeArea()
             }
         }
         .task {

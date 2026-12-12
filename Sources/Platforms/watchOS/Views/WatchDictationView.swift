@@ -16,46 +16,48 @@ import UFPDesignSystem
 /// Apple Watch 语音笔记采集视图
 /// 负责在手表端通过系统语音输入获取文本，并通过 WatchConnectivity 实时同步至主应用
 struct WatchDictationView: View {
-    @Environment(\.dismiss) private var dismiss
     @Inject private var watchSync: any WatchSyncProtocol // inject_exempt: ObservableObject 不适合 @Dependency
     @State private var text = ""
     @State private var showSyncedBanner = false
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: DesignTokens.Spacing.small) {
-                TextField(L10n.Watch.dictateHint, text: $text)
-                    .padding(.horizontal, DesignTokens.Spacing.small)
+        VStack(spacing: DesignTokens.Spacing.small) {
+            TextField(L10n.Watch.dictateHint, text: $text)
+                .padding(.horizontal, DesignTokens.Spacing.small)
 
-                if showSyncedBanner {
-                    Label(L10n.Widget.syncedToiOS, systemImage: DesignTokens.Icons.checkCircle)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.theme.green)
-                        .transition(.opacity)
-                }
-
-                Spacer()
-
-                HStack(spacing: DesignTokens.Spacing.small) {
-                    if !text.isEmpty {
-                        Button(L10n.Common.cancel) {
-                            text = ""
-                            dismiss()
-                        }
-                        .tint(Color.theme.red)
-                    }
-
-                    Button(L10n.Common.save) {
-                        saveAndSync()
-                    }
-                    .tint(Color.theme.green)
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
+            if showSyncedBanner {
+                Label(L10n.Widget.syncedToiOS, systemImage: DesignTokens.Icons.checkCircle)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.theme.green)
+                    .transition(.opacity)
             }
-            .padding(.horizontal, DesignTokens.Spacing.tiny)
-            .navigationTitle(L10n.Watch.capture)
-            .containerBackground(Color.appAccent.gradient, for: .tabView)
+
+            if watchSync.pendingSyncCount > 0 {
+                Text("\(watchSync.pendingSyncCount)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            HStack(spacing: DesignTokens.Spacing.small) {
+                if !text.isEmpty {
+                    Button(L10n.Common.cancel) {
+                        text = ""
+                    }
+                    .tint(Color.theme.red)
+                }
+
+                Button(L10n.Common.save) {
+                    saveAndSync()
+                }
+                .tint(Color.appAccent)
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
         }
+        .padding(.horizontal, DesignTokens.Spacing.tiny)
+        .navigationTitle(L10n.Watch.capture)
+        .containerBackground(Color.theme.black.gradient, for: .tabView)
     }
 
     /// 保存听写内容并同步至 iPhone

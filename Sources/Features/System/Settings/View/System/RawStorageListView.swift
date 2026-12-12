@@ -289,7 +289,7 @@ struct RawStorageListView: View {
                     .scrollContentBackground(.hidden)
                 }
             }
-            .background(PageBackgroundView(accentColor: .appAccent))
+            .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
         }
         .navigationTitle(L10n.Dashboard.stats.rawStorageTitle)
         .appNavigationBarTitleDisplayMode(.inline)
@@ -376,7 +376,7 @@ struct RawPageDetailView: View {
                 }
                 .commonContentPadding(horizontal: DesignTokens.Spacing.standardPadding, vertical: DesignTokens.Spacing.standardPadding)
             }
-            .background(PageBackgroundView(accentColor: .appAccent))
+            .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
         }
         .navigationTitle(L10n.Dashboard.stats.rawPageDetailTitle)
         .appNavigationBarTitleDisplayMode(.inline)

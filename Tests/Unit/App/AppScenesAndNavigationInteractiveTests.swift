@@ -61,7 +61,6 @@ final class AppScenesAndNavigationInteractiveTests: XCTestCase {
             .search(query: "测试", filterType: .entity),
             .ingest,
             .graph,
-            .quiz,
             .medalWall
         ]
 
@@ -107,7 +106,7 @@ final class AppScenesAndNavigationInteractiveTests: XCTestCase {
         // 切换侧边栏至 AI 对话
         router.sidebarSelection = .tool(.chat)
 
-        // 验证导航路径自动清空，防止 iPad/Catalyst 出现残留覆盖
+        // 验证导航路径自动清空，防止 iPad 出现残留覆盖
         XCTAssertTrue(router.path.isEmpty, "侧边栏切换必须自动清空 path")
         XCTAssertEqual(router.selectedTab, .chat, "选择 chat 工具项应自动同步选中 chat Tab")
 

@@ -157,7 +157,7 @@ struct RAGEvaluationView: View {
                 }
             }
         }
-        .background(PageBackgroundView(accentColor: .appAccent))
+        .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
         .navigationTitle(L10n.Dashboard.stats.benchmark)
         .task { await loadData() }
         .onChange(of: selectedDays) { _, _ in Task { await loadData() } }

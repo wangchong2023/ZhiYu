@@ -175,7 +175,7 @@ struct QuizView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(PageBackgroundView(accentColor: .appAccent))
+        .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
     }
     
     private func selectOption(_ index: Int) {

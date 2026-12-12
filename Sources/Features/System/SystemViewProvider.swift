@@ -23,7 +23,7 @@ struct SystemViewProvider: ViewProvider {
         case .about:
             return AnyView(AboutView().navigationTitle(L10n.Common.about))
         case .help:
-            return AnyView(Text("Help_Coming_Soon").navigationTitle(L10n.Common.help))
+            return AnyView(FeedbackView(isEmbedded: true).navigationTitle(L10n.Common.help))
         case .collab:
             return AnyView(CollaborationView())
         case .pluginMarket:

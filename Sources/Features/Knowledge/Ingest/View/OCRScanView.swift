@@ -24,9 +24,7 @@ struct OCRScanView: View {
     @State private var showResult = false
     @State private var targetTitle = ""
     @State private var targetType: PageType = .source
-    @State private var targetCustomIcon: String?
     @State private var targetTags: [String] = ["OCR", L10n.Ingest.OCR.scanTag]
-    @State private var showIconPicker = false
     @State private var showOCRError = false
     @State private var ocrErrorMessage = ""
     @State private var showAddTagInput = false
@@ -78,9 +76,6 @@ struct OCRScanView: View {
                 .scrollContentBackground(.hidden)
                 .onChange(of: selectedPhoto) { _, newValue in
                     loadImage(from: newValue)
-                }
-                .appAdaptiveSheet(isPresented: $showIconPicker, preset: .standard) {
-                    IconPickerView(selectedIcon: $targetCustomIcon, isPresentedAsSheet: true)
                 }
                 .alert(L10n.Ingest.OCR.scanFailed, isPresented: $showOCRError) {
                     Button(L10n.Common.ok, role: .cancel) {}

@@ -1,11 +1,5 @@
-# 废弃注入冻结白名单（已清理全部历史僵尸条目，当前精准锁死 47 项，禁止新增）
+# 废弃注入冻结白名单（已清理全部历史僵尸条目，当前精准锁死 45 项，禁止新增）
 inject_deprecated_whitelist:
-- file: Sources/Platforms/watchOS/WatchVoiceCaptureView.swift
-  line: 20
-  type: '@Inject'
-  reason: P7 渐进式迁移存量
-  added: '2026-08-12'
-  expiry_check: P7
 - file: Sources/Platforms/watchOS/Resources/ZhiYuWatchApp.swift
   line: 19
   type: ServiceContainer.shared

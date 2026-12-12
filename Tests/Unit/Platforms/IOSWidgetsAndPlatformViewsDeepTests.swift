@@ -29,7 +29,7 @@ final class IOSWidgetsAndPlatformViewsDeepTests: XCTestCase {
     // MARK: - 1. LiveActivityView 灵动岛实装配置测试
 
     func testLiveActivityView_Configuration() {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         let widget = LiveActivityView()
         let body = widget.body
         XCTAssertNotNil(body, "LiveActivityView 应成功构建 WidgetConfiguration")

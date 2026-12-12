@@ -75,6 +75,18 @@ public extension View {
         self.navigationBarTitleDisplayMode(.large)
     }
 
+    /// 为 iOS 18+ 折叠屏（iPhone Duo）展开态启用 `.sidebarAdaptable` TabView 样式，避免横屏下挤压到右侧竖条；
+    /// 仅在 regular 宽度启用：折叠态/紧凑宽度保持系统底部 TabBar，避免右侧悬浮侧栏按钮越出安全区；
+    /// iPadOS 保持原生 `.automatic` 悬浮顶部胶囊（可完整透出页面背景，不产生顶部黑条）。
+    func appTabViewSidebarAdaptable() -> some View {
+        modifier(SidebarAdaptableTabViewModifier())
+    }
+
+    /// 隐藏 TabBar 默认系统底色（需挂载在 Tab 内容视图上，使外层主题背景透出到顶部悬浮 TabBar 后方）
+    func appHiddenTabBarBackground() -> some View {
+        self.toolbarBackground(.hidden, for: .tabBar)
+    }
+
     /// 仅在 iOS 隐藏 Navigation Bar Back Button
     func hideBackButtonIfIOS(_ hidden: Bool = true) -> some View {
         self.navigationBarBackButtonHidden(hidden)
@@ -122,6 +134,21 @@ public extension View {
         }
     }
 }
+
+/// 折叠屏 TabView 侧栏样式修饰器：仅 iPhone（Duo）展开态（regular 宽度）启用，折叠态保持系统底部 TabBar。
+private struct SidebarAdaptableTabViewModifier: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *),
+           UIDevice.current.userInterfaceIdiom == .phone,
+           horizontalSizeClass == .regular {
+            content.tabViewStyle(.sidebarAdaptable)
+        } else {
+            content
+        }
+    }
+}
 #else
 public extension View {
     func inlineNavigationBarTitleIfAvailable() -> some View { self }
@@ -137,6 +164,8 @@ public extension View {
         isSource: Bool = true
     ) -> some View { self }
     func keyboardDismissOnTapIfAvailable() -> some View { self }
+    func appTabViewSidebarAdaptable() -> some View { self }
+    func appHiddenTabBarBackground() -> some View { self }
 }
 #endif
 

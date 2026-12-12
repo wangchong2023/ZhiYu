@@ -52,6 +52,15 @@ public final class TaskCenter {
                 self?.reset()
             }
             .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: .liveActivityCancelRequested)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] notification in
+                if let taskID = notification.object as? UUID {
+                    self?.updateTask(taskID, status: .failed(error: L10n.Common.cancel))
+                }
+            }
+            .store(in: &cancellables)
     }
 
     /// 更新LatestStatus
@@ -181,12 +190,22 @@ public final class TaskCenter {
         }
     }
 
-    /// 完成任务（更新状态文本、发送通知、结束实时活动）
+    /// 完成任务（更新状态文本、发送通知、按生命周期阶段结束实时活动）
     private func finishTask(task: GlobalTask, statusText: String) {
         self.latestStatus = statusText
         NotificationCenter.default.post(name: .taskCompleted, object: task)
+        let phase: ActivityPhase
+        let finalMessage: String?
+        switch task.status {
+        case .failed(let errorMsg):
+            phase = .failed
+            finalMessage = errorMsg
+        case .completed, .pending, .running:
+            phase = .completed
+            finalMessage = statusText
+        }
         Task {
-            await activityService?.endActivity(id: task.id)
+            await activityService?.endActivity(id: task.id, phase: phase, finalMessage: finalMessage)
         }
     }
 

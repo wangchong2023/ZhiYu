@@ -19,4 +19,7 @@ public enum DatabaseError: Error, Equatable {
     case draining
     /// Schema 迁移器未注入（调用 setup/migrate/switchDatabase 前缺少对应迁移器）。
     case migratorNotConfigured(String)
+    /// 重置后 schema 重建失败（erase 已抹除全部表，迁移未成功执行，数据库处于空壳状态）。
+    /// 调用方必须将该错误上报用户并引导重试，严禁静默吞错（审计 P2-13）。
+    case resetMigrationFailed(underlying: String)
 }

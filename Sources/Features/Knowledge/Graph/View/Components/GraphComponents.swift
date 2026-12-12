@@ -338,7 +338,9 @@ struct GraphZoomControls: View {
     /// 缩放控件分隔线，消除 4 处重复的 Divider().frame().background() 链
     @ViewBuilder
     private func zoomDivider() -> some View {
-        Divider().frame(width: DesignTokens.Spacing.borderWidth, height: DesignTokens.Spacing.iconLarge).background(Color.appBorder)
+        Divider()
+            .frame(width: DesignTokens.SystemStroke.divider, height: DesignTokens.Spacing.iconLarge)
+            .background(Color.appBorder.opacity(DesignTokens.SystemOpacity.disabled))
     }
 
     /// 缩放控制按钮，消除 6 处重复的 Image+frame+background 链
@@ -355,7 +357,6 @@ struct GraphZoomControls: View {
                 .font(.body)
                 .foregroundStyle(.appSecondary)
                 .frame(width: DesignSystem.Action.minTouchTarget, height: DesignSystem.Action.minTouchTarget)
-                .background(Color.appCard)
         }
         .accessibilityIdentifier(accessibilityID)
         .accessibilityLabel(accessibilityLabel)

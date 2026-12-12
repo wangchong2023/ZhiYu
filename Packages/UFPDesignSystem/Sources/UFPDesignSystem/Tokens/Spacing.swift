@@ -208,12 +208,17 @@ public enum DesignTokens {
             public static let maxScale: CGFloat = 2.0
             public static let tightPadding: CGFloat = 8
             public static let toolbarPaddingTrailing: CGFloat = 20
-            public static let toolbarPaddingBottomExpanded: CGFloat = 150
+            /// 选中节点时缩放工具栏避让底部详情卡的画布内边距。
+            /// 详情卡背景高 76（图标 44 + 上下内边距 32），卡片底部内外边距 40（16 + 24），
+            /// 与详情卡保留 16 呼吸间距，再扣除画布自身 16 底部内边距，合计 116。
+            public static let toolbarPaddingBottomExpanded: CGFloat = 116
             public static let toolbarPaddingBottomDefault: CGFloat = 20
             public static let layoutPadding: CGFloat = 40
             public static let minLayoutDimension: CGFloat = 100
             public static let highlightedLineWidth: CGFloat = 3.0
             public static let emptyIconSize: CGFloat = 60
+            /// 概念指南图例双列展示的最小内容宽度；窄 inspector 下低于该值时回退单列，避免双列挤压
+            public static let guideTwoColumnMinWidth: CGFloat = 420
 
             public struct ThreeD {
                 public static let baseNodeSize: CGFloat = 3.5
@@ -324,11 +329,11 @@ public enum DesignTokens {
             /// 缺省页图标不透明度
             public static let emptyStateIconOpacity: CGFloat = 0.3
 
-            /// macOS/Catalyst 最小窗口宽度 (800px)
+            /// macOS 最小窗口宽度 (800px)
             public static let minWindowWidth: CGFloat = 800
-            /// macOS/Catalyst 最小窗口高度 (600px)
+            /// macOS 最小窗口高度 (600px)
             public static let minWindowHeight: CGFloat = 600
-            /// macOS/Catalyst 设置侧栏宽度 (240px)
+            /// macOS 设置侧栏宽度 (240px)
             public static let settingsSidebarWidth: CGFloat = 240
             /// 设置图标背景框尺寸 (30px)
             public static let settingsIconFrameSize: CGFloat = 30
@@ -382,7 +387,7 @@ public enum DesignTokens {
             public static let width: CGFloat = 280
             /// 返回按钮点击区域宽度
             public static let backButtonWidth: CGFloat = Action.backButtonWidth
-            /// Mac Catalyst 紧凑模式侧边栏宽度
+            /// macOS 紧凑模式侧边栏宽度
             public static let macCompactWidth: CGFloat = 220
             /// iPad 侧边栏宽度
             public static let padSidebarWidth: CGFloat = 320
@@ -400,6 +405,8 @@ public enum DesignTokens {
             public static let coverHeight: CGFloat = 100
             public static let listCoverSize: CGFloat = 44
             public static let homePadding: CGFloat = 16
+            /// 桌面端（macOS）水平页边距 (32px)，避免大字号 Hero 与卡片紧贴窗口边缘
+            public static let homePaddingDesktop: CGFloat = 32
             public static let homeVerticalPadding: CGFloat = 40
         }
 

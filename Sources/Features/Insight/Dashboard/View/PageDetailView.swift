@@ -26,6 +26,7 @@ struct PageDetailView: View {
     @Environment(AIWorkflowStore.self) var aiStore
     @Environment(Router.self) var router
     @Environment(\.interfaceIdiom) private var idiom
+    @Environment(\.isWideCanvas) private var isWideCanvas
     @State private var recommendations: [KnowledgePage] = []
     @State private var copiedUrl: String?
     @State private var showMacInspector: Bool
@@ -57,11 +58,7 @@ struct PageDetailView: View {
     
     private func backlinksButton(coordinator: PageDetailCoordinator) -> some View {
         Button(action: {
-            if idiom == .mac {
-                withAnimation(.appStandard) { showMacInspector.toggle() }
-            } else {
-                coordinator.showBacklinks.toggle()
-            }
+            withAnimation(.appStandard) { showMacInspector.toggle() }
         }) {
             HStack(spacing: DesignTokens.Spacing.tiny) {
                 Image(systemName: DesignTokens.Icons.link)
@@ -184,14 +181,31 @@ struct PageDetailView: View {
         }
     }
     
+    /// 宽画布下阅读列居中，避免左对齐造成左右留白不对称
+    private var readColumnAlignment: Alignment {
+        guard idiom != .mac, isWideCanvas else { return .leading }
+        return .center
+    }
+
+    /// 宽画布（iPad / iPhone Duo 展开态）顶部工具条下方的避让量；macOS 原生工具栏无需
+    private var safeAreaHeaderTopInset: CGFloat {
+        guard idiom != .mac, appEnv.screenClass != .compact else { return 0 }
+        return FeatureConstants.TaskCenterLayout.wideCanvasDetailTopOffset
+    }
+
+    /// 顶部标题分隔线跟随正文内容列左右内缩，避免横跨整个画布
+    private var headerDividerHorizontalInset: CGFloat {
+        idiom == .mac ? 0 : DesignTokens.Spacing.standardPadding
+    }
+
     @ViewBuilder
     private func mainDetailView(coordinator: PageDetailCoordinator) -> some View {
         let baseContent = ScrollViewReader { _ in
             detailScrollView(coordinator: coordinator)
         }
         .frame(maxWidth: idiom == .mac ? .infinity : DesignSystem.Layout.maxReadWidth, alignment: .leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PageBackgroundView(accentColor: Color.fromModelColorName(coordinator.page.pageType.colorName)))
+        .frame(maxWidth: .infinity, alignment: readColumnAlignment)
+        .background { detailBackground(for: coordinator.page.pageType) }
         .safeAreaInset(edge: .top) {
             VStack(spacing: .zero) {
                 if isEmbeddedInSplitPane {
@@ -209,7 +223,9 @@ struct PageDetailView: View {
                 baseContent.appSubPageToolbar(title: coordinator.page.title) {
                     HStack(spacing: DesignTokens.Spacing.small) {
                         pinButton(coordinator: coordinator)
-                        backlinksButton(coordinator: coordinator)
+                        if idiom == .mac {
+                            backlinksButton(coordinator: coordinator)
+                        }
                         editButton(coordinator: coordinator)
                         aiMenuButton(coordinator: coordinator)
                     }
@@ -217,28 +233,13 @@ struct PageDetailView: View {
             )
         }
 
-        applyLifecycle(
-            applySheetsAndModifiers(content, coordinator: coordinator),
+        applyMacInspector(
+            applyLifecycle(
+                applySheetsAndModifiers(content, coordinator: coordinator),
+                coordinator: coordinator
+            ),
             coordinator: coordinator
         )
-        .inspector(isPresented: Binding(
-            get: { idiom == .mac && showMacInspector },
-            set: { showMacInspector = $0 }
-        )) {
-            ScrollView {
-                PageDetailMetadataSection(
-                    page: coordinator.page,
-                    backlinks: coordinator.backlinks,
-                    recommendations: recommendations
-                )
-                .padding(DesignTokens.Spacing.standardPadding)
-            }
-            .inspectorColumnWidth(
-                min: DesignTokens.Metrics.macSidebarWidth,
-                ideal: DesignTokens.Metrics.snapshotSidebarWidth,
-                max: DesignTokens.Spacing.Sidebar.popoverDefaultWidth
-            )
-        }
         .onReceive(NotificationCenter.default.publisher(for: .toggleInspector)) { _ in
             if idiom == .mac {
                 withAnimation(.appStandard) { showMacInspector.toggle() }
@@ -254,13 +255,54 @@ struct PageDetailView: View {
                 .lineLimit(1)
             Spacer()
             pinButton(coordinator: coordinator)
-            backlinksButton(coordinator: coordinator)
+            if idiom == .mac {
+                backlinksButton(coordinator: coordinator)
+            }
             editButton(coordinator: coordinator)
             aiMenuButton(coordinator: coordinator)
         }
         .padding(.horizontal, DesignTokens.Spacing.standardPadding)
         .padding(.vertical, DesignTokens.Spacing.small)
         .background(Color.appBackground.opacity(DesignTokens.Opacity.prominent))
+    }
+
+    @ViewBuilder
+    private func applyMacInspector<V: View>(_ view: V, coordinator: PageDetailCoordinator) -> some View {
+        if idiom == .mac {
+            view.inspector(isPresented: Binding(
+                get: { showMacInspector },
+                set: { showMacInspector = $0 }
+            )) {
+                ScrollView {
+                    PageDetailMetadataSection(
+                        page: coordinator.page,
+                        backlinks: coordinator.backlinks,
+                        recommendations: recommendations
+                    )
+                    .padding(DesignTokens.Spacing.standardPadding)
+                }
+                .inspectorColumnWidth(
+                    min: DesignTokens.Metrics.macSidebarWidth,
+                    ideal: DesignTokens.Metrics.snapshotSidebarWidth,
+                    max: DesignTokens.Spacing.Sidebar.popoverDefaultWidth
+                )
+            }
+        } else {
+            view
+        }
+    }
+
+    @ViewBuilder
+    private func detailBackground(for pageType: PageType) -> some View {
+        if !isEmbeddedInSplitPane {
+            // 宽画布（iPad / iPhone Duo 展开态）沿用工作台主强调色，避免页面类型色块与工作台背景割裂
+            PageBackgroundView(
+                accentColor: isWideCanvas && idiom != .mac
+                    ? .appAccent
+                    : Color.fromModelColorName(pageType.colorName)
+            )
+            .ignoresSafeArea()
+        }
     }
 
     private func detailScrollView(coordinator: PageDetailCoordinator) -> some View {
@@ -325,13 +367,14 @@ struct PageDetailView: View {
                 .padding(.top, router.navigationHistory.isEmpty ? DesignSystem.Layout.tightPadding : 0)
                 .background(.ultraThinMaterial)
         }
-        // 36pt 是 iPad 悬浮 TabBar 的避让量；macOS 原生工具栏下会增加无谓留白。
-        .padding(.top, idiom != .mac && appEnv.screenClass != .compact ? FeatureConstants.TaskCenterLayout.iPadDetailTopOffset : 0)
+        .padding(.top, safeAreaHeaderTopInset)
         .frame(maxWidth: idiom == .mac ? .infinity : DesignSystem.Layout.maxReadWidth, alignment: .leading)
-        .overlay(
-            Divider().background(Color.appBorder),
-            alignment: .bottom
-        )
+        .overlay(alignment: .bottom) {
+            Divider()
+                .background(Color.appBorder)
+                .padding(.horizontal, headerDividerHorizontalInset)
+        }
+        .frame(maxWidth: .infinity, alignment: readColumnAlignment)
     }
 
     private func applySheetsAndModifiers<V: View>(_ view: V, coordinator: PageDetailCoordinator) -> some View {
@@ -344,9 +387,6 @@ struct PageDetailView: View {
                 Button(L10n.Common.cancel, role: .cancel) {}
             } message: {
                 Text(L10n.Knowledge.Page.deleteMessage)
-            }
-            .appAdaptiveSheet(isPresented: Binding(get: { coordinator.showBacklinks }, set: { coordinator.showBacklinks = $0 }), preset: .standard) {
-                BacklinksView(page: coordinator.page)
             }
             .appAdaptiveSheet(isPresented: Binding(get: { coordinator.showIconPicker }, set: { coordinator.showIconPicker = $0 }), preset: .standard) {
                 IconPickerView(

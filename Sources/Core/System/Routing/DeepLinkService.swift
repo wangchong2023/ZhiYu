@@ -27,6 +27,7 @@ final class DeepLinkService: ObservableObject {
         case ingest
         case graph
         case chat
+        case taskCenter
     }
     
     /// 支持的 DeepLink Host 常量（大小写不敏感匹配）
@@ -39,6 +40,7 @@ final class DeepLinkService: ObservableObject {
         static let ocr = "ocr"
         static let graph = "graph"
         static let chat = "chat"
+        static let taskCenter = "task-center"
     }
 
     /// DeepLink 查询参数与 UserActivity 键常量
@@ -102,6 +104,7 @@ final class DeepLinkService: ObservableObject {
         case Host.ingest, Host.voice, Host.ocr: pendingDeepLink = .ingest; return true
         case Host.graph: pendingDeepLink = .graph; return true
         case Host.chat: pendingDeepLink = .chat; return true
+        case Host.taskCenter: pendingDeepLink = .taskCenter; return true
         default: return false
         }
     }

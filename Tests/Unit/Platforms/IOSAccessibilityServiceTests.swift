@@ -9,7 +9,7 @@
 //  核心职责：iOSAccessibilityService 单元测试，覆盖 VoiceOver 公告发布场景。
 //
 
-#if os(iOS) || targetEnvironment(macCatalyst)
+#if os(iOS)
 import UIKit
 import XCTest
 @testable import ZhiYuUnitTestHost

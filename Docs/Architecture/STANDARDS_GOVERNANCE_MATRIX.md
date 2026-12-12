@@ -323,6 +323,7 @@ Agent 决策树（写 import 时）：
 | **快照测试统一环境注入** | `check-code-snapshot-environment.py --strict` | CI + pre-push | 输出手动 `.environment()` 违规 | Agent 写快照测试时，用 `.snapshotEnvironment()` 一次性注入 | 将手动 `.environment(xxx)` 替换为 `.snapshotEnvironment()` | ✅ 已落地 |
 | **HIG 合规（Apple Human Interface Guidelines）** | `check-design-hig.py` | CI | 输出 HIG 违规项 | Agent 写 UI 时遵循 Apple HIG（导航栏/标签栏/手势规范） | 按 HIG 建议调整 | ✅ 已落地 |
 | **布局规范（Layout 模板复用）** | `check-design-layout.py` | CI | 输出布局违规 | Agent 写布局时，复用 `Layouts/` 下的模板 | 提取布局至 `Layouts/` | ✅ 已落地 |
+| **折叠屏 / iPhone Duo 布局与背景合规** | `audit-foldable-layout.py` | CI + pre-push | 输出安全区/TextEditor/Trait/分栏违规 | 页面背景必配 `.ignoresSafeArea()`、禁用 `PageBackgroundView` `.drawingGroup()`、`TextEditor` 隐藏滚动底色、`PlatformTraits` 兼容 `.phone` 展开态 | 按提示补齐安全区/隐藏背景/解耦 Trait | ✅ 已落地 |
 
 ### 2.2 界面规范缺口
 

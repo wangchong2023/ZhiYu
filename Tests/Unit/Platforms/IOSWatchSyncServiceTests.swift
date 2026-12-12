@@ -180,5 +180,23 @@ final class IOSWatchSyncServiceTests: XCTestCase {
         service.isBriefingLoading = false
         XCTAssertFalse(service.isBriefingLoading)
     }
+
+    // MARK: - syncDashboardSnapshotToWatch
+
+    /// syncDashboardSnapshotToWatch 应同步更新 recentInsights 与 todayCaptureCount，并支持空快照重置
+    func testSyncDashboardSnapshotToWatchUpdatesPublishedState() {
+        let service = iOSWatchSyncService()
+        XCTAssertTrue(service.recentInsights.isEmpty)
+        XCTAssertEqual(service.todayCaptureCount, 0)
+
+        let insights = ["每日洞察 A", "每日洞察 B"]
+        service.syncDashboardSnapshotToWatch(insights: insights, todayCaptureCount: 5)
+        XCTAssertEqual(service.recentInsights, insights)
+        XCTAssertEqual(service.todayCaptureCount, 5)
+
+        service.syncDashboardSnapshotToWatch(insights: [], todayCaptureCount: 0)
+        XCTAssertTrue(service.recentInsights.isEmpty)
+        XCTAssertEqual(service.todayCaptureCount, 0)
+    }
 }
 #endif

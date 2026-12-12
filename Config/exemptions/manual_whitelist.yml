@@ -981,13 +981,13 @@ swiftui_uikit_supplement:
   category:
   - doc-drift
 - symbol: UIApplication
-  reason: UIKit 应用单例（文档描述 Catalyst 替换前符号）
+  reason: UIKit 应用单例（历史文档兼容说明）
   added: 2026-11-19
   expiry_check: true
   category:
   - doc-drift
 - symbol: UIScreen
-  reason: UIKit 屏幕（文档描述 Catalyst 替换前符号）
+  reason: UIKit 屏幕（历史文档兼容说明）
   added: 2026-11-19
   expiry_check: true
   category:
@@ -2195,10 +2195,6 @@ business_magic_exempt:
 - file: Sources/Infrastructure/Storage/Utility/SQLQuerySanitizer.swift
   line: 24
   reason: SQL LIKE 下划线通配符转义字面量，标准 SQL 语法，无法进一步抽象
-  expiry_check: false
-- file: Sources/Features/Knowledge/Graph/View/Graph3DView.swift
-  line: 264
-  reason: 元组索引 $0.0/$0.1 被误判为数字字面量，实为 Swift 元组成员访问语法
   expiry_check: false
 - file: Sources/Features/Insight/Dashboard/View/Subviews/SourceDetailBodyView.swift
   line: 33

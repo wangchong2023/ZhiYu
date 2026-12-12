@@ -15,7 +15,7 @@ import LocalAuthentication
 private enum WatchPlatformErrorSpec {
     static let modelCompilerDomain = "WatchModelCompiler"
     static let noModelCode = -1
-    static let noModelDescription = "watchOS_NoModel"
+    static let noModelDescription = "watchOS does not support model compilation"
 }
 
 // MARK: - 生物识别

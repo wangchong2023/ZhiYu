@@ -19,10 +19,20 @@ import UFPDesignSystem
 /// 统一封装 `⌘K` 快捷键拉起 CommandPaletteView 的交互，避免在多个 TabView 容器中重复书写。
 struct CommandPaletteSheetModifier: ViewModifier {
     @Binding var isPresented: Bool
+    @Environment(Router.self) private var router
+    @Environment(AppStore.self) private var appStore
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $isPresented) {
+            .sheet(isPresented: $isPresented, onDismiss: {
+                // 等待关闭动画结束后再呈现目标 Sheet，避免同一宿主在动画期间竞争呈现
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: AppConstants.Keys.ImportLimits.dismissDelayNS)
+                    router.consumePendingPaletteAction {
+                        appStore.showCreateSheet = true
+                    }
+                }
+            }) {
                 CommandPaletteView()
                     .presentationDetents([.height(DesignTokens.Metrics.commandPaletteHeight)])
                     .presentationBackground(.clear)

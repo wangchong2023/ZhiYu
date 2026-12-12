@@ -12,7 +12,6 @@
 
 import Foundation
 import Observation
-import SwiftUI
 import UFPCore
 import ZhiYuAICore
 import Dependencies

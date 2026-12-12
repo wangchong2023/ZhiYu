@@ -52,8 +52,12 @@ extension DesignTokens {
     // MARK: - SystemRadius（语义圆角）
     public enum SystemRadius {
         public static let none: CGFloat = Reference.Radius.zero
+        /// 图表柱体等微圆角（1pt），去魔鬼化治理新增（审计 P2-10）
+        public static let barCorner: CGFloat = Reference.Radius.one
         public static let micro: CGFloat = Reference.Radius.two
         public static let chip: CGFloat = Reference.Radius.four
+        /// 环形图扇区圆角（6pt），去魔鬼化治理新增（审计 P2-10）
+        public static let sector: CGFloat = Reference.Radius.six
         public static let small: CGFloat = Reference.Radius.eight
         public static let card: CGFloat = Reference.Radius.twelve
         public static let large: CGFloat = Reference.Radius.sixteen

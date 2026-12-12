@@ -154,6 +154,15 @@ struct GraphContainerView: View {
                         .accessibilityLabel(L10n.Graph.accessibility.canvasLabel)
                         .accessibilityHint(L10n.Graph.accessibility.canvasHint)
                     }
+                    .overlay(alignment: .bottomTrailing) {
+                        // 缩放工具栏内嵌于画布卡片，避免悬浮在工作区外或与状态栏错位
+                        if !viewModel.nodes.isEmpty {
+                            zoomControls
+                                .padding(.trailing, DesignSystem.Graph.toolbarPaddingTrailing)
+                                .padding(.bottom, zoomControlsBottomPadding)
+                                .animation(DesignTokens.Animations.Interaction.standardAnimation, value: viewModel.selectedNodeID)
+                        }
+                    }
                     .containerCardStyle()
                     .padding(.horizontal, DesignTokens.Spacing.standardPadding)
                     .padding(.bottom, DesignTokens.Spacing.standardPadding)
@@ -167,7 +176,23 @@ struct GraphContainerView: View {
             default: break
             }
         }
-        .appTabToolbar(title: L10n.Graph.title)
+        // macOS 3D 原位铺满时进入沉浸模式，隐藏右上角用户头像，避免遮挡 3D 控件
+        .appTabToolbar(title: L10n.Graph.title, showUserProfileMenu: !(idiom == .mac && viewModel.show3D)) {
+            if idiom == .mac && !viewModel.show3D {
+                Button {
+                    withAnimation(DesignTokens.Animations.Interaction.standardAnimation) {
+                        viewModel.showInsights.toggle()
+                    }
+                } label: {
+                    Image(systemName: DesignTokens.Icons.sidebarToggle)
+                        .scaleEffect(x: -1, y: 1)
+                }
+                .appToolbarButtonStyle()
+                .accessibilityIdentifier(FeatureConstants.GraphAccessibilityID.insightsToggle)
+                .accessibilityLabel(L10n.Graph.insights)
+                .help(L10n.Graph.insights)
+            }
+        }
         .appToolbarBackgroundHidden()
         .onChange(of: store.pages.map(\.id)) { _, _ in layoutGraph() }
         // Bug #68 修复：filterType 变化时刷新边过滤缓存，无需重新布局。
@@ -192,37 +217,12 @@ struct GraphContainerView: View {
         ), preset: .large) {
             insightsPanel
         }
-        .modifier(MacGraphInspectorModifier(isMac: idiom == .mac, viewModel: viewModel, onSelectNode: { nodeID in
-            if let node = viewModel.nodes.first(where: { $0.id == nodeID }) {
-                handleNodeTap(node)
-            }
-        }))
         .appFullScreenCover(isPresented: Binding(
             get: { idiom != .mac && viewModel.show3D },
             set: { viewModel.show3D = $0 }
         )) {
             NavigationStack {
                 Graph3DView(selectedNodeID: $viewModel.selectedNodeID, isFullScreen: $viewModel.show3D)
-            }
-        }
-        .overlay(alignment: .bottomTrailing) {
-            // 3. 动态联动的缩放工具栏（macOS 处于 3D 模式时隐藏 2D 工具栏）
-            if !viewModel.nodes.isEmpty && !(idiom == .mac && viewModel.show3D) {
-                GraphZoomControls(
-                    scale: $viewModel.scale,
-                    lastScale: $viewModel.lastScale,
-                    offset: $viewModel.offset,
-                    lastOffset: $viewModel.lastOffset,
-                    show3D: $viewModel.show3D,
-                    onRelayout: layoutGraph,
-                    onFitToScreen: fitToScreen
-                )
-                .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.standardRadius))
-                .overlay(RoundedRectangle(cornerRadius: DesignTokens.Spacing.standardRadius).stroke(Color.appBorder.opacity(DesignTokens.Colors.Opacity.disabledOpacity), lineWidth: DesignTokens.Spacing.borderWidth))
-                .padding(.trailing, DesignSystem.Graph.toolbarPaddingTrailing)
-                .padding(.bottom, viewModel.selectedNodeID != nil ? DesignSystem.Graph.toolbarPaddingBottomExpanded : DesignSystem.Graph.toolbarPaddingBottomDefault)
-                .animation(DesignTokens.Animations.Interaction.standardAnimation, value: viewModel.selectedNodeID)
             }
         }
         .overlay(alignment: .bottom) {
@@ -235,6 +235,42 @@ struct GraphContainerView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        // 洞察侧栏需在缩放浮层之后挂载，避免浮层以含侧栏的整窗宽度定位而越出图谱工作区
+        .modifier(MacGraphInspectorModifier(isMac: idiom == .mac, viewModel: viewModel, onSelectNode: { nodeID in
+            if let node = viewModel.nodes.first(where: { $0.id == nodeID }) {
+                handleNodeTap(node)
+            }
+        }))
+    }
+
+    /// 缩放工具栏距画布底部的内边距：
+    /// macOS 与左下角节点详情卡保持同一条底边，iOS/watch 选中节点时上移避让详情卡。
+    private var zoomControlsBottomPadding: CGFloat {
+        if idiom == .mac {
+            return DesignTokens.Spacing.loosePadding
+        }
+        return viewModel.selectedNodeID != nil
+            ? DesignSystem.Graph.toolbarPaddingBottomExpanded
+            : DesignSystem.Graph.toolbarPaddingBottomDefault
+    }
+
+    /// 2D 图谱缩放工具栏（统一浮层样式）
+    private var zoomControls: some View {
+        GraphZoomControls(
+            scale: $viewModel.scale,
+            lastScale: $viewModel.lastScale,
+            offset: $viewModel.offset,
+            lastOffset: $viewModel.lastOffset,
+            show3D: $viewModel.show3D,
+            onRelayout: layoutGraph,
+            onFitToScreen: fitToScreen
+        )
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.standardRadius))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Spacing.standardRadius)
+                .stroke(Color.appBorder.opacity(DesignTokens.Colors.Opacity.disabledOpacity), lineWidth: DesignTokens.Spacing.borderWidth)
+        )
     }
 
     /**
@@ -442,6 +478,8 @@ private struct MacGraphInspectorModifier: ViewModifier {
                     nodes: viewModel.nodes,
                     onSelectNode: onSelectNode
                 )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(FeatureConstants.GraphAccessibilityID.insightsPanel)
                 .inspectorColumnWidth(
                     min: DesignTokens.Metrics.snapshotSidebarWidth,
                     ideal: DesignTokens.Spacing.Sidebar.popoverDefaultWidth,

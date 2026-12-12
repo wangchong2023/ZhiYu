@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import SwiftUI
 #if canImport(AVFoundation)
 import AVFoundation
 #endif

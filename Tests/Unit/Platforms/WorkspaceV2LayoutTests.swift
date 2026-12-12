@@ -13,15 +13,15 @@ import XCTest
 
 final class WorkspaceV2LayoutTests: XCTestCase {
 
-    // MARK: - UT-MAC-10: isWideCanvas 四形态断点判定
+    // MARK: - UT-MAC-10 & UT-DUO-01: isWideCanvas 四形态断点与折叠屏展开态判定
 
     func testWideCanvasLayoutDistributionAcrossDeviceIdioms() {
         XCTAssertTrue(isWideCanvasLayout(idiom: .mac, isCompactWidth: false))
         XCTAssertTrue(isWideCanvasLayout(idiom: .mac, isCompactWidth: true))
-        XCTAssertTrue(isWideCanvasLayout(idiom: .macCatalyst, isCompactWidth: false))
         XCTAssertTrue(isWideCanvasLayout(idiom: .iPad, isCompactWidth: false))
         XCTAssertFalse(isWideCanvasLayout(idiom: .iPad, isCompactWidth: true))
-        XCTAssertFalse(isWideCanvasLayout(idiom: .iPhone, isCompactWidth: false))
+        // UT-DUO-01: 折叠屏 iPhone Duo 展开态（non-compact）启用宽画布，折叠态保持单栏
+        XCTAssertTrue(isWideCanvasLayout(idiom: .iPhone, isCompactWidth: false))
         XCTAssertFalse(isWideCanvasLayout(idiom: .iPhone, isCompactWidth: true))
         XCTAssertFalse(isWideCanvasLayout(idiom: .watch, isCompactWidth: false))
     }
@@ -122,6 +122,17 @@ final class WorkspaceV2LayoutTests: XCTestCase {
 
         // 未写入时返回 defaultWidth
         XCTAssertEqual(SplitPaneWidthStore.load(forKey: "missing.key", defaultWidth: 360, min: 260, max: 640, defaults: defaults), 360)
+    }
+
+    func testSplitPaneWidthStoreResolvesTightContainerRatioWithoutStarvingTrailingPane() {
+        XCTAssertEqual(
+            SplitPaneWidthStore.resolvedLeadingWidth(preferred: 340, totalWidth: 1000, min: 240, max: 520),
+            340,
+            accuracy: 0.001
+        )
+        let tightWidth: CGFloat = 520
+        let resolved = SplitPaneWidthStore.resolvedLeadingWidth(preferred: 340, totalWidth: tightWidth, min: 240, max: 520)
+        XCTAssertEqual(resolved, tightWidth * SplitPaneWidthStore.maxLeadingWidthRatio, accuracy: 0.001)
     }
 
     // MARK: - UT-MAC-09: Mermaid 围栏分段解析与未闭合容错

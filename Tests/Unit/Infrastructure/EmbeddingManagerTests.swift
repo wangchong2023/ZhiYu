@@ -230,4 +230,96 @@ final class EmbeddingManagerTests: XCTestCase {
         XCTAssertNil(cached[page.id], "已取消的同步任务不应写入内存缓存")
         XCTAssertNil(persisted[page.id], "已取消的同步任务不应持久化至向量仓库")
     }
+
+    // MARK: - 审计 P1-3 回归：removeEmbeddings 删除页面后清理向量缓存与磁盘分块
+
+    /// 删除页面后调用 removeEmbeddings，磁盘分块与内存缓存必须同步清空，
+    /// 且重载后不得被 RAG 召回（已删除内容幽灵命中回归）。
+    func testRemoveEmbeddings_clearsChunksFromCacheAndRepository() async throws {
+        let pageID = UUID()
+        let chunk = PageChunk(
+            id: "delete-me-chunk",
+            pageID: pageID,
+            content: "即将被删除页面的分块内容",
+            anchorPath: "Section",
+            index: 0
+        )
+
+        // 前置：索引分块并确认已落库 + 可被检索
+        let indexed = await manager.indexChunks(pageID: pageID, chunks: [chunk])
+        XCTAssertTrue(indexed, "indexChunks 应返回落库成功")
+        let persistedBefore = try await mockRepository.fetchAllChunksWithEmbeddings()
+        XCTAssertEqual(persistedBefore.count, 1, "前置条件：分块应已持久化")
+        let hitsBefore = await manager.multiQuerySearch(query: chunk.content, topK: 5)
+        XCTAssertFalse(hitsBefore.isEmpty, "前置条件：分块应可被检索")
+
+        // 执行：删除页面向量清理
+        await manager.removeEmbeddings(for: pageID)
+
+        // 断言 1：磁盘分块已显式删除
+        let persistedAfter = try await mockRepository.fetchChunks(for: pageID)
+        XCTAssertTrue(persistedAfter.isEmpty, "removeEmbeddings 必须删除磁盘分块，不能仅依赖外键 cascade")
+
+        // 断言 2：重载后检索不再命中（内存缓存已清空）
+        await manager.clearCacheAndReload()
+        let hitsAfter = await manager.multiQuerySearch(query: chunk.content, topK: 5)
+        XCTAssertTrue(hitsAfter.isEmpty, "已删除页面的分块不得继续参与 RAG 召回")
+    }
+
+    /// removeEmbeddings 仅清理目标页面的分块，不得误伤其他页面的向量索引。
+    func testRemoveEmbeddings_doesNotAffectOtherPages() async throws {
+        let targetPageID = UUID()
+        let otherPageID = UUID()
+        let targetChunk = PageChunk(id: "target-chunk", pageID: targetPageID, content: "目标页面分块", index: 0)
+        let otherChunk = PageChunk(id: "other-chunk", pageID: otherPageID, content: "其他页面分块", index: 0)
+
+        _ = await manager.indexChunks(pageID: targetPageID, chunks: [targetChunk])
+        _ = await manager.indexChunks(pageID: otherPageID, chunks: [otherChunk])
+
+        await manager.removeEmbeddings(for: targetPageID)
+
+        // 目标页面分块已删，其他页面分块完好
+        let targetChunks = try await mockRepository.fetchChunks(for: targetPageID)
+        let otherChunks = try await mockRepository.fetchChunks(for: otherPageID)
+        XCTAssertTrue(targetChunks.isEmpty, "目标页面分块应被删除")
+        XCTAssertEqual(otherChunks.count, 1, "其他页面分块不得被误删")
+
+        // 重载后仅其他页面可被召回
+        await manager.clearCacheAndReload()
+        let hits = await manager.multiQuerySearch(query: "其他页面分块", topK: 5)
+        XCTAssertTrue(hits.contains { $0.chunk.pageID == otherPageID }, "其他页面应仍可召回")
+        XCTAssertFalse(hits.contains { $0.chunk.pageID == targetPageID }, "已删除页面不得召回")
+    }
+
+    /// indexChunks 落库失败时必须返回 false，且不得把未落库的分块写入内存缓存
+    /// （审计 P2-9：先落库后写缓存，防止缓存/磁盘不一致）。
+    func testIndexChunks_persistFailureReturnsFalseAndSkipsCache() async throws {
+        let failingRepository = FailingChunkPersistVectorRepository()
+        let failingManager = EmbeddingManager(repository: failingRepository)
+        let pageID = UUID()
+        let chunk = PageChunk(id: "fail-chunk", pageID: pageID, content: "落库失败分块", index: 0)
+
+        let result = await failingManager.indexChunks(pageID: pageID, chunks: [chunk])
+
+        XCTAssertFalse(result, "saveChunks 抛错时 indexChunks 必须返回 false")
+        // 缓存未写入：检索不应命中
+        let hits = await failingManager.multiQuerySearch(query: chunk.content, topK: 5)
+        XCTAssertTrue(hits.isEmpty, "落库失败的分块不得进入内存缓存参与召回")
+    }
+}
+
+// MARK: - 落库失败注入仓库（审计 P2-9 回归专用）
+
+/// saveChunks 恒抛错的向量仓库桩，用于验证 indexChunks 的失败回滚语义。
+private final class FailingChunkPersistVectorRepository: VectorRepository, @unchecked Sendable {
+    func saveChunks(_ chunks: [PageChunk], for pageID: UUID) async throws {
+        struct PersistFailure: Error {}
+        throw PersistFailure()
+    }
+    func fetchChunks(for pageID: UUID) async throws -> [PageChunk] { [] }
+    func fetchAllChunksWithEmbeddings() async throws -> [PageChunk] { [] }
+    func deleteChunks(for pageID: UUID) async throws {}
+    func cleanupOrphanedChunks() async throws -> Int { 0 }
+    func saveEmbedding(id: UUID, vector: [Float], modelName: String) async throws {}
+    func fetchAllEmbeddings() async throws -> [UUID: [Float]] { [:] }
 }

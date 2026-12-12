@@ -337,6 +337,59 @@ final class GenericDatabaseManagerTests: XCTestCase {
             "切换失败降级后 dbURL 应为 nil（不应残留指向失败新库的半开状态）")
     }
 
+    /// 审计 P1-4 回归：切换失败降级时必须广播 `onDatabaseSwitchDegraded`，
+    /// 且不得误发成功回调 `onDatabaseDidSwitch`。
+    /// 背景：降级后 state 被复位为 .ready，若上层收不到降级通知，
+    /// 各 Store 内存缓存将永久滞留旧 Vault 数据（UI 显示旧数据、底层已是空内存库）。
+    func testSwitchDatabase_WhenCreateMigrateFails_BroadcastsDegradedEvent() async throws {
+        // Given — 正常 setup + 注入成功/降级两个回调
+        let firstPath = tempDir.appendingPathComponent("switch_degrade_a.sqlite3")
+        try engine.setup(at: firstPath, globalDatabaseName: "global.sqlite3")
+
+        let vaultID = UUID()
+        let didSwitch = Box<(UUID, URL)?>(nil)
+        let degraded = Box<(UUID, URL)?>(nil)
+        engine.onDatabaseDidSwitch = { id, url in didSwitch.value = (id, url) }
+        engine.onDatabaseSwitchDegraded = { id, url in degraded.value = (id, url) }
+
+        // When — 切到必然创建失败的非法路径
+        let invalidPath = URL(fileURLWithPath: "/dev/null/cannot_create_db/switch_degrade.sqlite3")
+        do {
+            try await engine.switchDatabase(to: vaultID, at: invalidPath)
+            XCTFail("切到非法路径应抛出异常")
+        } catch {
+            // 预期抛出异常
+        }
+
+        // Then — 降级回调恰好触发一次且携带目标 vaultID/URL；成功回调不得触发
+        XCTAssertEqual(degraded.value?.0, vaultID, "降级回调应携带目标 vaultID")
+        XCTAssertEqual(degraded.value?.1.path, invalidPath.path, "降级回调应携带切换目标 URL")
+        XCTAssertNil(didSwitch.value, "切换失败降级时不得误发成功回调 onDatabaseDidSwitch")
+        XCTAssertNotNil(engine.dbWriter, "降级后应已挂载内存库")
+        XCTAssertNil(engine.dbURL, "降级后 dbURL 应为 nil")
+    }
+
+    /// 审计 P1-4 回归：切换成功路径只触发 `onDatabaseDidSwitch`，不得触发降级回调。
+    func testSwitchDatabase_Success_OnlyBroadcastsDidSwitch() async throws {
+        // Given
+        let firstPath = tempDir.appendingPathComponent("switch_success_a.sqlite3")
+        try engine.setup(at: firstPath, globalDatabaseName: "global.sqlite3")
+
+        let didSwitch = Box<(UUID, URL)?>(nil)
+        let degraded = Box<(UUID, URL)?>(nil)
+        engine.onDatabaseDidSwitch = { id, url in didSwitch.value = (id, url) }
+        engine.onDatabaseSwitchDegraded = { id, url in degraded.value = (id, url) }
+
+        // When
+        let vaultID = UUID()
+        let secondPath = tempDir.appendingPathComponent("switch_success_b.sqlite3")
+        try await engine.switchDatabase(to: vaultID, at: secondPath)
+
+        // Then
+        XCTAssertNotNil(didSwitch.value, "切换成功应触发成功回调")
+        XCTAssertNil(degraded.value, "切换成功不得触发降级回调")
+    }
+
     // MARK: - 注入闭包覆盖
 
     /// 验证 setup 在有存量文件时会触发完整性校验异步闭包。

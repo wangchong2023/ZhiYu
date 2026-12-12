@@ -32,7 +32,6 @@ final class AuthViewLayoutTraitTests: XCTestCase {
         XCTAssertTrue(AuthView.isDesktopLayout(.mac), "idiom == .mac 应分派到桌面布局")
         XCTAssertFalse(AuthView.isDesktopLayout(.iPhone), "idiom == .iPhone 应分派到紧凑布局")
         XCTAssertFalse(AuthView.isDesktopLayout(.iPad), "idiom == .iPad 应分派到紧凑布局")
-        XCTAssertFalse(AuthView.isDesktopLayout(.macCatalyst), "idiom == .macCatalyst 应分派到紧凑布局")
         XCTAssertFalse(AuthView.isDesktopLayout(.watch), "idiom == .watch 应分派到紧凑布局")
     }
 

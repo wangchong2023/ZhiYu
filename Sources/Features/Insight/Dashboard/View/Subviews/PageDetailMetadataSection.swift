@@ -20,14 +20,71 @@ struct PageDetailMetadataSection: View {
     let recommendations: [KnowledgePage]
     
     @State private var copiedUrl: String?
-    
+    @State private var outgoingPages: [KnowledgePage] = []
+
+    @Environment(AppStore.self) private var store
+
     @Dependency(\.pasteboard) var pasteboard: any PasteboardProtocol
-    
+
     var body: some View {
         VStack(spacing: 0) {
             provenanceSection
             semanticRecommendationsSection
+            outgoingSection
             backlinksSection
+        }
+        .task(id: page.outgoingLinks) {
+            await resolveOutgoingPages()
+        }
+    }
+
+    /// 出链仅存标题，这里解析为可导航页面，补回非 macOS 移除反链 Sheet 后丢失的出链入口
+    private func resolveOutgoingPages() async {
+        guard !page.outgoingLinks.isEmpty else {
+            outgoingPages = []
+            return
+        }
+        var resolved: [KnowledgePage] = []
+        for title in page.outgoingLinks {
+            guard let linked = await store.pageByTitle(title) else { continue }
+            if !resolved.contains(where: { $0.id == linked.id }) {
+                resolved.append(linked)
+            }
+        }
+        outgoingPages = resolved
+    }
+
+    @ViewBuilder
+    private var outgoingSection: some View {
+        if !page.outgoingLinks.isEmpty {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.medium) {
+                HStack {
+                    Image(systemName: DesignTokens.Icons.arrowRight).foregroundStyle(.appAccent)
+                    Text(L10n.Vault.Backlinks.outgoing(outgoingPages.count)).font(.headline).foregroundStyle(.appText)
+                }
+
+                if outgoingPages.isEmpty {
+                    Text(L10n.Components.noOutgoing).font(.caption).foregroundStyle(.appSecondary).padding(.vertical, DesignTokens.Spacing.small)
+                } else {
+                    ForEach(outgoingPages) { linkedPage in
+                        NavigationLink(value: AppRoute.pageDetail(id: linkedPage.id)) {
+                            HStack(spacing: DesignTokens.Spacing.medium) {
+                                pageTypeIcon(page: linkedPage)
+                                Text(linkedPage.title).font(.subheadline).foregroundStyle(.appText)
+                                forwardArrow
+                            }
+                            .cardStyle(
+                                horizontalPadding: DesignTokens.Spacing.tightPadding,
+                                verticalPadding: DesignTokens.Spacing.small,
+                                backgroundOpacity: DesignTokens.Opacity.solid,
+                                cornerRadius: DesignTokens.Spacing.smallRadius
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding()
         }
     }
     

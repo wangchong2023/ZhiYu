@@ -22,17 +22,26 @@ import UFPDesignSystem
 
 /// 详情行组件：标题 + 副标题 + 箭头，消除 GraphSelectedNodeCard 与 GraphInsightsPanel 的重复布局
 @ViewBuilder
-private func detailChevronRow(title: String, subtitle: String, titleWeight: Font.Weight = .semibold) -> some View {
+private func detailChevronRow(
+    title: String,
+    subtitle: String,
+    titleWeight: Font.Weight = .semibold,
+    chevronIcon: String = DesignTokens.Icons.forward,
+    titleLineLimit: Int? = nil,
+    subtitleLineLimit: Int? = nil
+) -> some View {
     VStack(alignment: .leading, spacing: DesignTokens.SystemSpacing.atomic) {
         Text(title)
             .font(.subheadline.weight(titleWeight))
             .foregroundStyle(.appText)
+            .lineLimit(titleLineLimit)
         Text(subtitle)
             .font(.caption)
             .foregroundStyle(.appSecondary)
+            .lineLimit(subtitleLineLimit)
     }
     Spacer()
-    Image(systemName: DesignTokens.Icons.forward)
+    Image(systemName: chevronIcon)
         .foregroundStyle(.appSecondary)
 }
 
@@ -77,7 +86,9 @@ struct GraphSelectedNodeCard: View {
 
             detailChevronRow(
                 title: page.title,
-                subtitle: "\(page.pageType.displayName)  \(page.wordCount) \(L10n.Knowledge.Page.wordCountUnit)  \(page.outgoingLinks.count) \(L10n.Knowledge.Page.outLinkUnit)"
+                subtitle: "\(page.pageType.displayName)  \(page.wordCount) \(L10n.Knowledge.Page.wordCountUnit)  \(page.outgoingLinks.count) \(L10n.Knowledge.Page.outLinkUnit)",
+                titleLineLimit: 1,
+                subtitleLineLimit: 1
             )
         }
         .cardStyle(
@@ -106,14 +117,16 @@ struct GraphInsightsPanel: View {
 
     @Environment(ThemeManager.self) private var themeManager
     @State private var expandedSections: Set<String> = ["surprising", "orphans", "sparse", "bridges"]
-    @State private var showGuide = false
+    @State private var isGuideExpanded = false
     
     var body: some View {
         ScrollView {
             VStack(spacing: DesignTokens.Spacing.standardPadding) {
                 // 概念图解指南入口卡片 (Glassmorphism + Hover effect)
                 Button {
-                    showGuide = true
+                    withAnimation(.appStandard) {
+                        isGuideExpanded.toggle()
+                    }
                 } label: {
                     HStack(spacing: DesignTokens.Spacing.medium) {
                         Image(systemName: DesignTokens.Icons.questionmarkCircleFill)
@@ -123,7 +136,8 @@ struct GraphInsightsPanel: View {
                         detailChevronRow(
                             title: L10n.Graph.guide.entryTitle,
                             subtitle: L10n.Graph.guide.entrySubtitle,
-                            titleWeight: .bold
+                            titleWeight: .bold,
+                            chevronIcon: isGuideExpanded ? DesignTokens.Icons.down : DesignTokens.Icons.forward
                         )
                     }
                     .padding()
@@ -137,9 +151,17 @@ struct GraphInsightsPanel: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.bottom, DesignTokens.Spacing.small)
-                .appAdaptiveSheet(isPresented: $showGuide, preset: .standard) {
-                    GraphConceptGuideSheet()
+
+                // 概念指南直接在洞察面板内联展开，避免「弹窗套弹窗」增加操作层级。
+                // 独立裁切容器 + 纯淡入：折叠/展开过渡那几帧内容按最终尺寸绘制、而容器高度尚在扩张，
+                // 不加裁切会溢出到上方入口卡片文字区域；clipped 把过渡帧限制在本容器边界内
+                VStack(spacing: 0) {
+                    if isGuideExpanded {
+                        GraphConceptGuideContent()
+                            .transition(.opacity)
+                    }
                 }
+                .clipped()
 
                 insightSection(
                     id: "surprising",
@@ -179,7 +201,7 @@ struct GraphInsightsPanel: View {
             }
             .padding()
         }
-        .background(themeManager.pageBackground())
+        .background(themeManager.pageBackground().ignoresSafeArea())
     }
     
     /// 提取 Header view 以缩短函数长度，完美打消 SwiftLint 警告
@@ -321,44 +343,63 @@ struct GraphInsightsPanel: View {
 // MARK: - Graph Concept Guide Sheet
 /// 知识图谱概念大白话指南弹窗 Sheet (双列卡片网格布局，信息结构清晰美观)
 struct GraphConceptGuideSheet: View {
-    @Environment(\.dismiss) var dismiss
-    
     var body: some View {
         AppSheetContainer(title: L10n.Graph.guide.sheetTitle, mode: .inspector()) {
             ScrollView {
-            VStack(spacing: DesignTokens.Spacing.huge) {
-                // 2. 3D 概念指南干净的图示
-                VStack(spacing: 0) {
-                    Image("graph_concepts_guide_clean")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.mediumRadius))
-                        .shadow(color: Color.theme.black.opacity(DesignTokens.Colors.Opacity.translucentOpacity), radius: DesignTokens.Spacing.shadowRadius)
+                VStack(spacing: DesignTokens.Spacing.huge) {
+                    GraphConceptGuideContent()
+                    Spacer(minLength: DesignTokens.Spacing.huge)
                 }
-                .appContainer(background: Color.appCard.opacity(DesignTokens.Colors.Opacity.surfaceOpacity), padding: false)
-                
-                // 3. SwiftUI 图例对照与大白话描述 (适配 iPad/Mac 的双列卡片网格布局，颜色与上图严格呼应)
-                LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: DesignTokens.Spacing.medium),
-                        GridItem(.flexible(), spacing: DesignTokens.Spacing.medium)
-                    ],
-                    spacing: DesignTokens.Spacing.medium
-                ) {
-                    guideRow(color: .appAccent, icon: "circle.fill", title: L10n.Graph.guide.legendNodeTitle, desc: L10n.Graph.guide.legendNodeDesc)
-                    guideRow(color: .appSecondary, icon: "minus", title: L10n.Graph.guide.legendLinkTitle, desc: L10n.Graph.guide.legendLinkDesc)
-                    guideRow(color: .appAccent, icon: "circle.fill", title: L10n.Graph.guide.typeConceptTitle, desc: L10n.Graph.guide.typeConceptDesc) // 对应图中蓝色左大簇
-                    guideRow(color: .appEntity, icon: "circle.fill", title: L10n.Graph.guide.typeEntityTitle, desc: L10n.Graph.guide.typeEntityDesc) // 对应图中金色右大簇
-                    guideRow(color: Color.theme.purple, icon: "circle.fill", title: L10n.Graph.guide.bridgeTitle, desc: L10n.Graph.guide.bridgeDesc) // 对应中间的紫色桥点
-                    guideRow(color: Color.theme.orange, icon: "circle.fill", title: L10n.Graph.guide.sparseTitle, desc: L10n.Graph.guide.sparseDesc) // 对应左上角稀疏橙色簇
-                    guideRow(color: Color.theme.gray, icon: "circle.fill", title: L10n.Graph.guide.orphanTitle, desc: L10n.Graph.guide.orphanDesc) // 对应右下角孤立灰色点
-                    guideRow(color: .appComparison, icon: "bolt.fill", title: L10n.Graph.guide.surprisingTitle, desc: L10n.Graph.guide.surprisingDesc) // 对应中间粉红桥接线
-                }
-                
-                Spacer(minLength: DesignTokens.Spacing.huge)
+                .padding(DesignTokens.Spacing.huge)
             }
-            .padding(DesignTokens.Spacing.huge)
+        }
+    }
+}
+
+// MARK: - Graph Concept Guide Content
+/// 知识图谱概念指南内容：图示 + 双列图例卡片。
+/// 供洞察面板内联展开与独立 Sheet 共同复用，避免「弹窗套弹窗」。
+struct GraphConceptGuideContent: View {
+    @State private var contentWidth: CGFloat = .greatestFiniteMagnitude
+
+    /// 宽面板双列、窄 inspector 单列，避免概念指南在侧栏内被挤压换行
+    private var legendColumns: [GridItem] {
+        contentWidth >= DesignSystem.Graph.guideTwoColumnMinWidth
+            ? [GridItem(.flexible(), spacing: DesignTokens.Spacing.medium), GridItem(.flexible(), spacing: DesignTokens.Spacing.medium)]
+            : [GridItem(.flexible())]
+    }
+
+    var body: some View {
+        VStack(spacing: DesignTokens.Spacing.huge) {
+            // 3D 概念指南干净的图示
+            VStack(spacing: 0) {
+                Image("graph_concepts_guide_clean")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.mediumRadius))
+                    .shadow(color: Color.theme.black.opacity(DesignTokens.Colors.Opacity.translucentOpacity), radius: DesignTokens.Spacing.shadowRadius)
+            }
+            .appContainer(background: Color.appCard.opacity(DesignTokens.Colors.Opacity.surfaceOpacity), padding: false)
+
+            // SwiftUI 图例对照与大白话描述 (宽面板双列、窄 inspector 单列，颜色与上图严格呼应)
+            LazyVGrid(
+                columns: legendColumns,
+                spacing: DesignTokens.Spacing.medium
+            ) {
+                guideRow(color: .appAccent, icon: "circle.fill", title: L10n.Graph.guide.legendNodeTitle, desc: L10n.Graph.guide.legendNodeDesc)
+                guideRow(color: .appSecondary, icon: "minus", title: L10n.Graph.guide.legendLinkTitle, desc: L10n.Graph.guide.legendLinkDesc)
+                guideRow(color: .appAccent, icon: "circle.fill", title: L10n.Graph.guide.typeConceptTitle, desc: L10n.Graph.guide.typeConceptDesc) // 对应图中蓝色左大簇
+                guideRow(color: .appEntity, icon: "circle.fill", title: L10n.Graph.guide.typeEntityTitle, desc: L10n.Graph.guide.typeEntityDesc) // 对应图中金色右大簇
+                guideRow(color: Color.theme.purple, icon: "circle.fill", title: L10n.Graph.guide.bridgeTitle, desc: L10n.Graph.guide.bridgeDesc) // 对应中间的紫色桥点
+                guideRow(color: Color.theme.orange, icon: "circle.fill", title: L10n.Graph.guide.sparseTitle, desc: L10n.Graph.guide.sparseDesc) // 对应左上角稀疏橙色簇
+                guideRow(color: Color.theme.gray, icon: "circle.fill", title: L10n.Graph.guide.orphanTitle, desc: L10n.Graph.guide.orphanDesc) // 对应右下角孤立灰色点
+                guideRow(color: .appComparison, icon: "bolt.fill", title: L10n.Graph.guide.surprisingTitle, desc: L10n.Graph.guide.surprisingDesc) // 对应中间粉红桥接线
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { width in
+                contentWidth = width
             }
         }
     }

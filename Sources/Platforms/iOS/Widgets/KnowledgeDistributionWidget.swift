@@ -118,7 +118,7 @@ struct KnowledgeDistributionWidgetEntryView: View {
             }
             .padding(.top, WidgetVisualConstants.spacingCompact)
         }
-        .padding(14)
+        .padding(WidgetVisualConstants.cardContentPadding)
     }
 
     private var largeView: some View {
@@ -145,7 +145,7 @@ struct KnowledgeDistributionWidgetEntryView: View {
                 }
             }
         }
-        .padding(14)
+        .padding(WidgetVisualConstants.cardContentPadding)
     }
 
     private func legendItem(label: String, ratio: Double, color: Color) -> some View {

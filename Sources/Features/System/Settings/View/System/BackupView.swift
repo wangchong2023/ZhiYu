@@ -92,7 +92,7 @@ struct BackupView: View {
             }
             .appListRowBackground()
         }
-        .background(themeManager.pageBackground())
+        .background(themeManager.pageBackground().ignoresSafeArea())
         .navigationTitle(L10n.Backup.title)
         .appNavigationBarTitleDisplayMode(.inline)
         .confirmationDialog(

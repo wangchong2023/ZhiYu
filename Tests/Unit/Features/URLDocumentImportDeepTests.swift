@@ -116,10 +116,10 @@ final class URLDocumentImportDeepTests: XCTestCase {
 
     func testFinalizeSmartIngestBuildsRelationsToExistingPages() async {
         // 预置两个已有页面，标题匹配 relatedTitles
-        let existingPage1 = try? await pageStore.createPage(title: "已有概念A", pageType: .concept, customIcon: nil, content: "概念A内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
-        let existingPage2 = try? await pageStore.createPage(title: "已有概念B", pageType: .concept, customIcon: nil, content: "概念B内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
+        let existingPage1 = try? await pageStore.createPage(pageID: nil, title: "已有概念A", pageType: .concept, customIcon: nil, content: "概念A内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
+        let existingPage2 = try? await pageStore.createPage(pageID: nil, title: "已有概念B", pageType: .concept, customIcon: nil, content: "概念B内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
         // 预置一个不匹配的页面
-        _ = try? await pageStore.createPage(title: "不相关页面", pageType: .concept, customIcon: nil, content: "不相关", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
+        _ = try? await pageStore.createPage(pageID: nil, title: "不相关页面", pageType: .concept, customIcon: nil, content: "不相关", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
 
         let result = SmartIngestResultDTO(
             title: "新页面",
@@ -303,7 +303,7 @@ final class URLDocumentImportDeepTests: XCTestCase {
     }
 
     func testPerformIngestPassesDeepScanFlag() async throws {
-        // useDeepScan=true 会触发 prepareContent 中的 RAG pipeline 路径
+        // useDeepScan=true 会触发 ingestRawContent 页面落库后的 RAG pipeline 路径
         // 在 mock 环境下 pipeline 可能降级，但不应崩溃
         let page = try await ingestStore.performIngest(
             title: "深度扫描",

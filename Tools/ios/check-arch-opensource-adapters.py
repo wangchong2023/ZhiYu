@@ -30,6 +30,29 @@ from gatekeeper_reporter import GatekeeperReporter
 
 PROJECT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SOURCES_DIR = os.path.join(PROJECT_DIR, "Sources")
+TESTS_DIR = os.path.join(PROJECT_DIR, "Tests")
+
+# 审计 P1-9 门禁增强：Tests/ 目录纳入开源库直接 import 扫描。
+# 历史存量（直接 import GRDB 绕过 UFPStorage 封装）以基线冻结，禁止新增；
+# 存量清理完毕后把 MAX_TESTS_GRDB_VIOLATIONS 降为 0。
+MAX_TESTS_GRDB_VIOLATIONS = 12
+
+# Tests/ 层 GRDB 直接 import 基线白名单（相对 Tests/ 的路径）。
+# 这些测试依赖 GRDB 原生类型做数据库层断言，迁移到 UFPStorage 重导出后逐项移除。
+TESTS_GRDB_BASELINE = {
+    "Shared/Mocks/DatabaseManager+Testing.swift",
+    "Shared/SystemStatsDeepTestMocks.swift",
+    "Unit/Features/FileImportDeepTests.swift",
+    "Unit/Features/RawContentImportDeepTests.swift",
+    "Unit/Features/SystemStatsCleanupDeepTests.swift",
+    "Unit/Features/SystemStatsFetchDeepTests.swift",
+    "Unit/Features/SystemStatsLoadDeepTests.swift",
+    "Unit/Features/URLDocumentImportDeepTests.swift",
+    "Unit/Infrastructure/FTS5TokenizerCorruptionRecoveryTests.swift",
+    "Unit/Infrastructure/SQLiteStoreFailureEdgeTests.swift",
+    "Unit/Infrastructure/SQLiteTransactionConcurrencyStressTests.swift",
+    "Unit/Infrastructure/VectorRepositoryFailureTests.swift",
+}
 
 # 开源库注册表：每个库的允许引用白名单（只有这些路径可以直接 import）
 # Key = import 名称, Value = list of allowed path prefixes (相对于 Sources/)
@@ -183,8 +206,66 @@ def print_audit_result(errors: list[dict], warnings: list[dict], other_errors: l
         print("\n✅ [Open-Source Adapter Audit] 审计通过（GRDB 渐进迁移中，其余库完全合规）。")
 
 
+def check_tests_grdb_baseline() -> list:
+    """审计 P1-9：扫描 Tests/ 目录直接 import GRDB 绕过 UFPStorage 封装的违规。
+
+    返回不在基线白名单内的新增违规（相对 Tests/ 的路径列表）。
+    基线内存量违规由 MAX_TESTS_GRDB_VIOLATIONS 阈值另行管控。
+    """
+    if not os.path.isdir(TESTS_DIR):
+        return []
+    import_pattern = re.compile(r'^(?:@preconcurrency\s+)?import\s+GRDB\b', re.MULTILINE)
+    new_violations = []
+    for root, dirs, files in os.walk(TESTS_DIR):
+        dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS]
+        for f in files:
+            if not f.endswith(".swift"):
+                continue
+            filepath = os.path.join(root, f)
+            rel_path = os.path.relpath(filepath, TESTS_DIR)
+            try:
+                with open(filepath, encoding='utf-8') as fh:
+                    content = fh.read()
+            except Exception:
+                continue
+            if import_pattern.search(content) and rel_path not in TESTS_GRDB_BASELINE:
+                new_violations.append(rel_path)
+    return new_violations
+
+
+def report_tests_grdb_baseline():
+    """输出 Tests/ GRDB 绕过基线审计报告（审计 P1-9）。"""
+    new_violations = check_tests_grdb_baseline()
+    baseline_count = sum(
+        1 for rel in TESTS_GRDB_BASELINE
+        if os.path.isfile(os.path.join(TESTS_DIR, rel))
+    )
+    total = baseline_count + len(new_violations)
+
+    if new_violations:
+        print(f"\n❌ [Tests GRDB 基线] 发现 {len(new_violations)} 个新增直接 import GRDB 的测试文件（基线外）：")
+        for rel in sorted(new_violations):
+            print(f"   - Tests/{rel}")
+        print(f"   请改用 import UFPStorage（GRDBReexport 重导出）或登记入基线白名单。")
+        return 1
+
+    if total > MAX_TESTS_GRDB_VIOLATIONS:
+        print(f"\n❌ [Tests GRDB 基线] 直接 import GRDB 的测试文件数 {total} 超过阈值 {MAX_TESTS_GRDB_VIOLATIONS}！")
+        return 1
+
+    print(f"\n✅ [Tests GRDB 基线] 直接 import GRDB 的测试文件数：{total}/{MAX_TESTS_GRDB_VIOLATIONS}（基线冻结，无新增）")
+    return 0
+
+
 def main():
     """主逻辑：扫描 Sources/ 层开源库直接 import 情况并校验适配器封装规则"""
+    # 审计 P1-9：Tests/ 目录 GRDB 绕过基线审计先执行并独立熔断。
+    # 必须置于 reporter.report() 之前——GatekeeperReporter.report() 内部自带 sys.exit，
+    # 置于其后将永不执行；且基线违规需以本脚本自身退出码熔断，不受 reporter 退出码覆盖。
+    tests_exit = report_tests_grdb_baseline()
+    if tests_exit != 0:
+        sys.exit(tests_exit)
+
     reporter = GatekeeperReporter("Open-Source Adapter Audit")
     violations = check_direct_imports(SOURCES_DIR)
 

@@ -55,6 +55,30 @@ public actor EmbeddingManager: EmbeddingProvider {
         return vectorCache
     }
 
+    /// 审计 P1-3 修复：页面删除后清理其向量缓存与磁盘分块。
+    ///
+    /// 背景：`KnowledgePageRepository.delete(id:)` 仅删 KnowledgePage 行，磁盘分块靠外键
+    /// cascade 清理，但 `vectorCache`/`chunkVectorCache`/`chunkMetadata` 内存缓存无删除钩子，
+    /// 导致已删除页面的向量继续参与 RAG 召回（单 Vault 内永不自愈）。
+    ///
+    /// - Parameter pageID: 被删除页面的 UUID
+    public func removeEmbeddings(for pageID: UUID) async {
+        vectorCache.removeValue(forKey: pageID)
+        let staleChunkIDs = chunkMetadata.compactMap { entry in
+            entry.value.pageID == pageID ? entry.key : nil
+        }
+        for chunkID in staleChunkIDs {
+            chunkVectorCache.removeValue(forKey: chunkID)
+            chunkMetadata.removeValue(forKey: chunkID)
+        }
+        // 磁盘侧显式清理（外键 cascade 是兜底，不依赖其生效）
+        do {
+            try await repository.deleteChunks(for: pageID)
+        } catch {
+            Logger.shared.error(" [Embedding] Failed to" + " delete chunks" + " for page" + " \(pageID): \(error)", error: error)
+        }
+    }
+
     public init(repository: any VectorRepository) {
         self.repository = repository
         self.embeddingModel = NLEmbedding.sentenceEmbedding(for: .simplifiedChinese)
@@ -133,7 +157,13 @@ public actor EmbeddingManager: EmbeddingProvider {
     }
 
     /// 批量索引页面分块（先清理同页旧分块缓存防止幽灵命中，空分块同步清库，挂起恢复校验代次防跨库污染）
-    public func indexChunks(pageID: UUID, chunks: [PageChunk]) async {
+    ///
+    /// 审计 P0-1/P2-9 修复：
+    /// 1. `saveChunks` 失败不再 `try?` 静默吞错——落库失败时回滚内存缓存写入，
+    ///    避免"缓存可检索但磁盘无记录"的幽灵分块；
+    /// 2. 内存缓存写入移到落库成功之后，保证缓存与磁盘一致。
+    @discardableResult
+    public func indexChunks(pageID: UUID, chunks: [PageChunk]) async -> Bool {
         let capturedGeneration = cacheGeneration
 
         // 清理该页面在内存中的历史旧分块，避免缩减分块数量后残留幽灵分块
@@ -146,15 +176,20 @@ public actor EmbeddingManager: EmbeddingProvider {
         }
 
         guard !chunks.isEmpty else {
-            guard !Task.isCancelled, cacheGeneration == capturedGeneration else { return }
-            try? await repository.saveChunks([], for: pageID)
-            return
+            guard !Task.isCancelled, cacheGeneration == capturedGeneration else { return false }
+            do {
+                try await repository.saveChunks([], for: pageID)
+                return true
+            } catch {
+                Logger.shared.error(" [Embedding] Failed to" + " clear chunks" + " for page" + " \(pageID): \(error)", error: error)
+                return false
+            }
         }
 
         // 1. 生成向量
         let contents = chunks.map { $0.content }
         let vectors = await vectorizeChunks(chunks: contents)
-        guard !Task.isCancelled, cacheGeneration == capturedGeneration else { return }
+        guard !Task.isCancelled, cacheGeneration == capturedGeneration else { return false }
 
         // 2. 物理入库：将向量转换为 Data 并赋值给分块实体，之后进行持久化保存
         var updatedChunks = chunks
@@ -163,13 +198,22 @@ public actor EmbeddingManager: EmbeddingProvider {
             // 将 [Float] 向量序列化为二进制 Data 存入 embedding
             let data = vector.withUnsafeBufferPointer { Data(buffer: $0) }
             updatedChunks[index].embedding = data
-
-            let chunkID = updatedChunks[index].id
-            chunkVectorCache[chunkID] = vector
-            chunkMetadata[chunkID] = updatedChunks[index]
         }
 
-        try? await repository.saveChunks(updatedChunks, for: pageID)
+        // 3. 先落库，成功后再写内存缓存（审计 P2-9：防止落库失败时缓存与磁盘不一致）
+        do {
+            try await repository.saveChunks(updatedChunks, for: pageID)
+        } catch {
+            Logger.shared.error(" [Embedding] Failed to" + " persist chunks" + " for page" + " \(pageID): \(error)", error: error)
+            return false
+        }
+
+        for chunk in updatedChunks {
+            guard let data = chunk.embedding, let vector = Self.decodeFloatVector(from: data) else { continue }
+            chunkVectorCache[chunk.id] = vector
+            chunkMetadata[chunk.id] = chunk
+        }
+        return true
     }
 
     /// 为一组分块文本生成向量

@@ -158,3 +158,16 @@
 **决策**: **ZhiYuMac 从 Mac Catalyst 升级为原生 macOS target**——`project.yml` 的 `ZhiYuMac` 改 `platform: macOS`，删除 `SUPPORTS_MACCATALYST`/`SDKROOT: iphoneos`/`TARGETED_DEVICE_FAMILY: 2`；整文件删除未接入死代码 `AppWindowSceneDelegate.swift`（Catalyst 手动建窗逻辑，原生 macOS 不编译）；清理 20 处 `#if targetEnvironment(macCatalyst)` 分支（原生 macOS 下 `os(iOS)` 为假自动排除，直接删除）；Shared/Features 层 UIKit 改用跨平台抽象或 AppKit（`UIPasteboard`→`PasteboardProtocol`、`UIApplication` scene 查询→`connectedScenes` 抽象等）；`MacInfo.plist` 删除 UIKit 专属键（`UIApplicationSceneManifest`/`UILaunchScreen`/`UIUserInterfaceStyle`/`NSSupportsLiveActivities`）；保留 `LSApplicationCategoryType`。
 **影响**: `ZhiYuMac` 变更为原生 macOS target；删除 AppWindowSceneDelegate（-102 行）；清理 Catalyst 分支（-224 行），残留 10 处全在 `Platforms/iOS`（合法保留）；Bridging Header 的 `#if !TARGET_OS_MACCATALYST` 改 `#if TARGET_OS_IOS`（避免原生 macOS 误编 iOS 专属头）；新增跨平台 Pasteboard 抽象（`CrossPlatform.swift` 的 `AppPasteboard`）。
 **后果**: iOS/macOS/watchOS **三平台编译通过**（`make ios && make mac && make watch`）；完整静态分析全绿（22 项门禁 + 编译告警清零）；SPM 全包单测通过；App 单元测试 2601 用例非快照全过（快照失败为既有基线漂移，台账记录）；原生 macOS 获得原生窗口/菜单/拖放体验。详见 `Docs/Architecture/CROSS_PLATFORM_EXPANSION.md` §6.3。
+
+## ADR-017 离线 3D 图谱渲染由 UFPDesignSystem 封装
+
+2026-12-10。iOS 与 macOS 共用 `3d-force-graph` v1.80.3，通过 `Bundle.module` 加载图谱资源。SwiftUI 业务只接触 Swift 节点、边、交互状态与回调。包内维护 WebKit 生命周期和相机同步，智宇侧负责页面关联、筛选与详情导航。适配包已通过单测，双端 App 视觉验收待完成。
+
+## ADR-018: ZhiYuFeatures 物理包定位为迁移期占位（P1-11 文档对齐）
+
+**日期**: 2026-12-11
+**状态**: 已实施（文档对齐）
+**背景**: 2026-12-11 设计与代码审计 P1-11 发现：`Packages/ZhiYuFeatures/` 物理包仅 76 行空壳（3 个返回 "Ready" 字符串的模块入口类），全仓 0 处 import；而规范声称的 L2 业务功能层实际由主 target 内 `Sources/Features/`（约 300 文件 / 5.9 万行）承载。`Docs/Architecture/LAYERING_L0_L3.md` 与 `HIGH_LEVEL_DESIGN.md` 将 `Packages/ZhiYuFeatures/` 描述为 L2 物理路径，名实不符，误导后续开发按包路径定位业务代码。
+**决策**: **确认 `Packages/ZhiYuFeatures/` 为渐进式迁移占位包，不做立即迁移**。理由：① `Sources/Features/` 内业务代码与主 target 强耦合（@Dependency 键、ViewFactory 注册、Bridging Header），一次性物理迁移属大规模重构，风险/收益不匹配当前阶段；② 分层红线（单向依赖、L10n、Token、去魔鬼化）当前由 `Sources/Features/` 目录内门禁保障（audit-arch-dependency 按物理目录分层），占位包不破坏红线；③ 迁移决策留待跨平台扩展（KMP/原生 macOS 分型）真正需要包级隔离时再执行。
+**影响**: `Docs/Architecture/LAYERING_L0_L3.md` 与 `HIGH_LEVEL_DESIGN.md` 的 L2 行增加"迁移期占位"标注，指明当前 L2 业务代码物理位于 `Sources/Features/`；占位包 3 个模块入口保留作为迁移锚点。
+**后果**: 文档与物理现实对齐；审计 P1-11 由"未解决"转为"已解决（文档对齐）"；后续若启动 L2 物理迁移，以本 ADR 为基线另立迁移 ADR。

@@ -17,7 +17,7 @@ final class iOSHapticService: HapticFeedbackProtocol {
     /// trigger
     /// - Parameter pattern: pattern
     func trigger(_ pattern: HapticPattern) {
-        #if !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
+        #if !targetEnvironment(simulator)
         switch pattern {
         case .success:
             UINotificationFeedbackGenerator().notificationOccurred(.success)

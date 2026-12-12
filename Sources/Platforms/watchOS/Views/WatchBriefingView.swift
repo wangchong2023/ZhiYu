@@ -17,62 +17,90 @@ import UFPDesignSystem
 /// 手表端语音简报收听界面
 @MainActor
 struct WatchBriefingView: View {
-    @Environment(\.dismiss) private var dismiss
     @Inject private var watchSync: any WatchSyncProtocol // inject_exempt: ObservableObject 不适合 @Dependency
     
+    private enum SpeechSpeed: Float, CaseIterable {
+        case normal = 0.5
+        case fast = 0.58
+        case faster = 0.65
+
+        var label: String {
+            switch self {
+            case .normal: return "1.0x"
+            case .fast: return "1.25x"
+            case .faster: return "1.5x"
+            }
+        }
+
+        mutating func advance() {
+            let all = Self.allCases
+            if let idx = all.firstIndex(of: self) {
+                self = all[(idx + 1) % all.count]
+            }
+        }
+    }
+
     @State private var isPlaying = false
+    @State private var speechSpeed: SpeechSpeed = .normal
     @State private var synthesizer = AVSpeechSynthesizer()
     @State private var delegate = SpeechDelegate()
     
     var body: some View {
-        NavigationStack {
-            VStack(spacing: DesignTokens.SystemSpacing.medium) {
-                if watchSync.isBriefingLoading {
-                    ProgressView(L10n.Watch.briefingSynthesizing)
-                        .foregroundStyle(Color.theme.purple)
-                } else if let briefing = watchSync.latestBriefing {
-                    ScrollView {
-                        Text(briefing)
-                            .font(.body)
-                            .padding()
+        VStack(spacing: DesignTokens.SystemSpacing.medium) {
+            if watchSync.isBriefingLoading {
+                ProgressView(L10n.Watch.briefingSynthesizing)
+                    .foregroundStyle(Color.appAccent)
+            } else if let briefing = watchSync.latestBriefing {
+                ScrollView {
+                    Text(briefing)
+                        .font(.body)
+                        .foregroundStyle(Color.appText)
+                        .padding()
+                }
+            } else {
+                VStack(spacing: DesignTokens.SystemSpacing.element) {
+                    Image(systemName: "headphones")
+                        .font(.largeTitle)
+                        .foregroundStyle(Color.appAccent)
+                    Text(L10n.Watch.briefingGetToday)
+                        .font(.headline)
+                    Button(L10n.Watch.briefingGenerateNow) {
+                        watchSync.requestDailyBriefing()
                     }
-                } else {
-                    VStack(spacing: DesignTokens.SystemSpacing.element) {
-                        Image(systemName: "headphones")
-                            .font(.largeTitle)
-                            .foregroundStyle(Color.theme.purple)
-                        Text(L10n.Watch.briefingGetToday)
-                            .font(.headline)
-                        Button(L10n.Watch.briefingGenerateNow) {
-                            watchSync.requestDailyBriefing()
-                        }
-                        .tint(Color.theme.purple)
-                    }
+                    .tint(Color.appAccent)
                 }
             }
-            .navigationTitle(L10n.Watch.briefingAudioBriefing)
-            .toolbar {
-                if let briefing = watchSync.latestBriefing {
-                    ToolbarItemGroup(placement: .bottomBar) {
-                        Button(action: { togglePlayback(briefing: briefing) }) {
-                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        }
-                        .tint(Color.theme.purple)
-
-                        Spacer()
-
-                        Button(action: {
-                            synthesizer.stopSpeaking(at: .immediate)
-                            isPlaying = false
-                        }) {
-                            Image(systemName: "stop.fill")
-                        }
-                        .tint(Color.theme.red)
-                    }
-                }
-            }
-            .containerBackground(Color.theme.purple.gradient, for: .tabView)
         }
+        .navigationTitle(L10n.Watch.briefingAudioBriefing)
+        .toolbar {
+            if let briefing = watchSync.latestBriefing {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button(action: { togglePlayback(briefing: briefing) }) {
+                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    }
+                    .tint(Color.appAccent)
+
+                    Button(speechSpeed.label) {
+                        speechSpeed.advance()
+                    }
+                    .font(.caption2.monospacedDigit())
+
+                    Button(action: { watchSync.requestDailyBriefing() }) {
+                        Image(systemName: DesignTokens.Icons.refresh)
+                    }
+                    .disabled(watchSync.isBriefingLoading)
+
+                    Button(action: {
+                        synthesizer.stopSpeaking(at: .immediate)
+                        isPlaying = false
+                    }) {
+                        Image(systemName: "stop.fill")
+                    }
+                    .tint(Color.theme.red)
+                }
+            }
+        }
+        .containerBackground(Color.theme.black.gradient, for: .tabView)
         .onAppear {
             setupAudioSession()
             synthesizer.delegate = delegate
@@ -111,7 +139,7 @@ struct WatchBriefingView: View {
     private func startSpeaking(text: String) {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
-        utterance.rate = 0.5
+        utterance.rate = speechSpeed.rawValue
         utterance.pitchMultiplier = 1.0
         synthesizer.speak(utterance)
     }

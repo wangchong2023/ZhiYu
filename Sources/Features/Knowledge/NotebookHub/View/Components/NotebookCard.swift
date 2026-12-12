@@ -83,14 +83,17 @@ struct NotebookCard: View {
                 RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius, style: .continuous)
                     .strokeBorder(.primary.opacity(DesignTokens.Opacity.faint), lineWidth: 0.5)
             )
-            .premiumAmbientShadow(color: .primary.opacity(DesignTokens.Opacity.light), radius: 10)
+            .shadow(
+                color: idiom == .mac ? .clear : .primary.opacity(DesignTokens.Opacity.light),
+                radius: idiom == .mac ? .zero : DesignTokens.SystemShadow.radiusMedium
+            )
             .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Spacing.cardRadius, style: .continuous))
         }
         // 绑定 Task 2 微动效交互的核心成果，使用户物理压下卡片时得到即时的 Spring 回弹与下沉反馈
         .buttonStyle(AppCardButtonStyle())
-        // Mac 卡片右上角直接暴露编辑与删除快捷入口（放在 Button 外层避免吞掉点击）
+        // 宽画布（Mac / iPad 横屏 / iPhone Duo 展开态）卡片右上角直接暴露编辑与删除快捷入口（放在 Button 外层避免吞掉点击）
         .overlay(alignment: .topTrailing) {
-            if idiom == .mac {
+            if isWideCanvas {
                 macQuickActions
                     .padding(DesignTokens.Spacing.medium)
             }
@@ -155,18 +158,25 @@ struct NotebookCard: View {
         }
     }
 
-    /// 页面数量胶囊徽章
+    /// 页面数量元信息（桌面端采用安静等宽数字，移动端保持胶囊）
+    @ViewBuilder
     private var pageCountBadge: some View {
-        Label(
-            "\(notebook.pageCount) \(L10n.Vault.pageCountSuffix)",
-            systemImage: DesignTokens.Icons.document
-        )
-        .font(.caption2.weight(.semibold))
-        .foregroundStyle(colorForVault)
-        .padding(.horizontal, DesignTokens.Spacing.small)
-        .padding(.vertical, DesignTokens.Spacing.atomic)
-        .background(colorForVault.opacity(DesignTokens.Opacity.subtle))
-        .clipShape(Capsule())
+        if idiom == .mac {
+            Text("\(notebook.pageCount) \(L10n.Vault.pageCountSuffix)")
+                .font(.caption2.weight(.medium).monospacedDigit())
+                .foregroundStyle(.appSecondary)
+        } else {
+            Label(
+                "\(notebook.pageCount) \(L10n.Vault.pageCountSuffix)",
+                systemImage: DesignTokens.Icons.document
+            )
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(colorForVault)
+            .padding(.horizontal, DesignTokens.Spacing.small)
+            .padding(.vertical, DesignTokens.Spacing.atomic)
+            .background(colorForVault.opacity(DesignTokens.Opacity.subtle))
+            .clipShape(Capsule())
+        }
     }
 
     /// 相对编辑时间标签（去除额外透明度叠加，提升深色卡片对比度）

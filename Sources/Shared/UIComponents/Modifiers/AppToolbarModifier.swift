@@ -14,13 +14,13 @@ import UFPDesignSystem
 // MARK: - 跨平台工具栏位置适配 (收敛至文件作用域单点抽象)
 #if os(macOS)
 @MainActor
-private extension ToolbarItemPlacement {
+extension ToolbarItemPlacement {
     static let platformTopBarTrailing: ToolbarItemPlacement = .primaryAction
     static let platformTopBarLeading: ToolbarItemPlacement = .navigation
 }
 #else
 @MainActor
-private extension ToolbarItemPlacement {
+extension ToolbarItemPlacement {
     static let platformTopBarTrailing: ToolbarItemPlacement = .topBarTrailing
     static let platformTopBarLeading: ToolbarItemPlacement = .topBarLeading
 }
@@ -33,10 +33,12 @@ struct AppTabToolbarModifier<Trailing: View>: ViewModifier {
     let title: String
     let trailingItems: Trailing
     let showVaultBadge: Bool
-    
-    init(title: String, showVaultBadge: Bool = true, @ViewBuilder trailing: () -> Trailing) {
+    let showUserProfileMenu: Bool
+
+    init(title: String, showVaultBadge: Bool = true, showUserProfileMenu: Bool = true, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.showVaultBadge = showVaultBadge
+        self.showUserProfileMenu = showUserProfileMenu
         self.trailingItems = trailing()
     }
     
@@ -71,20 +73,30 @@ struct AppTabToolbarModifier<Trailing: View>: ViewModifier {
                             ToolbarSpacer(.fixed)
                         }
                     }
-                    ToolbarItem(placement: .primaryAction) {
-                        UserProfileMenu()
+                    if showUserProfileMenu {
+                        ToolbarItem(placement: .primaryAction) {
+                            UserProfileMenu()
+                        }
                     }
                 } else {
                     ToolbarItem(placement: .platformTopBarTrailing) {
-                        trailingToolbarContent(trailingItems)
+                        trailingToolbarContent(trailingItems, showUserProfileMenu: showUserProfileMenu)
                     }
                 }
             }
             .appToolbarBackgroundHidden()
+            .appHiddenTabBarBackground()
     }
 }
 
 // MARK: - Sub Page Toolbar
+/// 标题与 VaultBadge 垂直堆叠时的布局常量（去魔鬼化治理 审计 P2-10；
+/// 泛型 ViewModifier 不支持嵌套 static 存储属性，故提升至文件作用域）
+private enum SubPageToolbarLayoutConstants {
+    /// 徽标负向顶部偏移（视觉紧凑化）
+    static let vaultBadgeTopOffset: CGFloat = -4
+}
+
 /// 子页面工具栏修饰符 (解决返回按钮重叠)
 struct AppSubPageToolbarModifier<Trailing: View>: ViewModifier {
     @Environment(\.interfaceIdiom) private var idiom
@@ -105,6 +117,7 @@ struct AppSubPageToolbarModifier<Trailing: View>: ViewModifier {
         content
             .navigationTitle(idiom == .mac ? title : "")
             .appNavigationBarTitleDisplayMode(.inline)
+            .appToolbarBackgroundHidden()
             .toolbar {
                 if idiom == .watch {
                     ToolbarItem(placement: .platformTopBarLeading) {
@@ -123,8 +136,8 @@ struct AppSubPageToolbarModifier<Trailing: View>: ViewModifier {
                             
                             if showVaultBadge {
                                 VaultBadge()
-                                    .scaleEffect(0.85)
-                                    .padding(.top, -4)
+                                    .scaleEffect(DesignTokens.Animations.toolbarBadgeScale)
+                                    .padding(.top, SubPageToolbarLayoutConstants.vaultBadgeTopOffset)
                             }
                         }
                     }
@@ -155,26 +168,30 @@ struct AppSubPageToolbarModifier<Trailing: View>: ViewModifier {
 /// 构建 trailing 区域：非空时显示 trailingItems + UserProfileMenu，消除两处重复的 HStack + EmptyView 判断。
 @ViewBuilder
 @MainActor
-private func trailingToolbarContent<Trailing: View>(_ trailingItems: Trailing) -> some View {
+private func trailingToolbarContent<Trailing: View>(_ trailingItems: Trailing, showUserProfileMenu: Bool = true) -> some View {
     HStack(spacing: DesignTokens.Spacing.atomic) {
         if Trailing.self != EmptyView.self {
             trailingItems
         }
-        UserProfileMenu()
+        if showUserProfileMenu {
+            UserProfileMenu()
+        }
     }
 }
 
 extension View {
     /// 应用主标签页统一工具栏 (根页面使用)
-    func appTabToolbar<Trailing: View>(title: String, showVaultBadge: Bool = true, @ViewBuilder trailing: @escaping () -> Trailing) -> some View {
-        self.modifier(AppTabToolbarModifier(title: title, showVaultBadge: showVaultBadge, trailing: trailing))
+    /// - Parameter showUserProfileMenu: 是否注入右上角用户头像菜单（全屏沉浸场景可关闭）
+    func appTabToolbar<Trailing: View>(title: String, showVaultBadge: Bool = true, showUserProfileMenu: Bool = true, @ViewBuilder trailing: @escaping () -> Trailing) -> some View {
+        self.modifier(AppTabToolbarModifier(title: title, showVaultBadge: showVaultBadge, showUserProfileMenu: showUserProfileMenu, trailing: trailing))
     }
     
     /// appTabToolbar
     /// - Parameter title: title
     /// - Parameter showVaultBadge: 展示 VaultBadge
-    func appTabToolbar(title: String, showVaultBadge: Bool = true) -> some View {
-        self.modifier(AppTabToolbarModifier(title: title, showVaultBadge: showVaultBadge, trailing: { EmptyView() }))
+    /// - Parameter showUserProfileMenu: 是否注入右上角用户头像菜单
+    func appTabToolbar(title: String, showVaultBadge: Bool = true, showUserProfileMenu: Bool = true) -> some View {
+        self.modifier(AppTabToolbarModifier(title: title, showVaultBadge: showVaultBadge, showUserProfileMenu: showUserProfileMenu, trailing: { EmptyView() }))
     }
     
     /// 应用子页面统一工具栏 (解决重叠，保留返回路径)

@@ -90,6 +90,17 @@
 | TC-GRF-05 | GraphNode | 节点选中与高亮 | 点击节点后显示详情卡片，入/出边高亮，再次点击取消选中。 | P1 |
 | TC-GRF-06 | GraphLayout | 孤立节点检测 | 无连接节点的页面应在图谱中显示为孤立点并被洞察系统识别。 | P2 |
 
+方案 A 的回归用例按职责归属组织。
+
+| 用例 | 测试入口 | 验证内容 |
+|---|---|---|
+| TC-GRF3D-01～05 | `Graph3DDeepTests` 对应编号方法 | 空集、去重、自环、悬空引用、标题编码及筛选后的选中态 |
+| TC-GRF3D-06～08 | `Graph3DRendererTests` 对应编号方法 | 非法消息、就绪前缓存、生命周期和进程恢复 |
+| TC-GRF3D-09～11 | `Graph3DDeepTests` 对应编号方法 | 大图构建、控件与检查卡渲染、多语言文案 |
+| TC-GRF3D-12 | `GraphTests.testGraph3DControlsCanBeRestoredAndDismissed` 已编写；双端视觉验收待执行 | 紧凑和宽屏下筛选、选中、相机复位、全屏退出与遮挡检查 |
+| TC-GRF3D-13 | `Graph3DRendererTests.testTC_GRF3D_13_FirstFrameRenderedEventContract` | 宿主页 `rendered` 事件与桥接常量一致，事件可解析并触发首帧回调（加载占位收起） |
+| TC-GRF3D-14 | `Graph3DRendererTests.testTC_GRF3D_14_FirstFrameBudgetGuards` | 首帧预算与视觉常量约束：球体首帧低分段、首帧后升级高分段防棱角且不被筛选降级、缩短 warmup、粒子延后启用、材质分帧、辉光层已移除与曲率连线 |
+
 ---
 
 ## 6. 插件沙箱 (Plugin Sandbox)
@@ -209,8 +220,23 @@
   - `UT-MAC-06`：任务中心 4-KPI 状态计数与筛选后选中回退。
   - `UT-MAC-08`：`SplitPaneWidthStore` 过窄/过宽极值持久化钳制与缺失 Key 默认值。
   - `UT-MAC-09`：`MermaidSegmentParser` 多块提取与未闭合围栏优雅降级。
-  - `UT-MAC-10`：`isWideCanvasLayout` 在 macOS / Mac Catalyst / iPadOS（Regular vs Compact）/ iPhone / watchOS 下的全形态分发断言。
+  - `UT-MAC-10`：`isWideCanvasLayout` 在 macOS / iPadOS（Regular vs Compact）/ iPhone / watchOS 下的全形态分发断言。
 - **macOS UI 自动化测试**（[MacNativeUITests.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Tests/UI_Mac/MacNativeUITests.swift)）：
   - `UI-MAC-01` ~ `UI-MAC-06`：全局底部状态栏可见性、`⌘1`~`⌘6` / `⌘⇧F` / `⌥⌘I` 快捷导航与宽画布三栏/双栏无弹窗切换验收。
   - `UT-MAC-11` ~ `UT-MAC-15`：V3 新增双栏持久化 Key 唯一性校验（`lint` / `tagCloud` / `pluginCenter` 等 8 个工作台分栏无冲突）。
   - `UT-MAC-16`：`IngestGridColumnResolver` 三端响应断点（宽画布 6 列 / Regular 竖屏 5 列 / iPhone Compact 3 列）。
+  - `UT-MAC-17`：`SpacingTokenHierarchyTests` 校验桌面端工作台页边距 Token（`homePaddingDesktop = 32`）大于移动端（`homePadding = 16`），防止 Hero 与卡片贴边。
+
+## 折叠屏 / iPhone Duo 适配测试用例矩阵
+
+- **单元测试**（[PlatformTraitsTests.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Tests/Unit/Platforms/PlatformTraitsTests.swift) / [WorkspaceV2LayoutTests.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Tests/Unit/Platforms/WorkspaceV2LayoutTests.swift)）：
+  - `UT-DUO-01`：`isWideCanvasLayout(idiom: .iPhone, isCompactWidth: false)` 返回 `true`（展开态启用宽画布），`isCompactWidth: true` 返回 `false`（折叠态保持单栏）。
+  - `UT-DUO-02`：`PrefersTabNavigationKey.read(from:)` 在 `userInterfaceIdiom == .phone` 且 `horizontalSizeClass == .regular` 时返回 `true`，在 `.compact` 时返回 `false`。
+  - `UT-DUO-03`：动态布局策略（`ContentView` 侧边栏/分栏切换逻辑）在 `.compact` 与 `.regular` 间切换时不丢失 `Router` 当前路由与选定知识库。
+  - `UT-DUO-04`：`AdaptiveSplitPane` 在 iPhone 展开态（`.regular`）下使用触控友好固定比例分栏，不渲染 macOS 桌面拖拽热区。
+  - `UT-DUO-05`：`SplitPaneWidthStore.resolvedLeadingWidth` 在窄容器（如 `520pt` 三栏并存）下按 `0.44` 上限收敛左栏，防止右栏卡片挤压重叠。
+  - `UT-DUO-06`：`Tools/Tests/test_foldable_layout.py` 覆盖 `audit-foldable-layout.py` 全部 7 条 CI 门禁规则（安全区背景、子页导航底色、`.drawingGroup()` 禁用、`TextEditor` 透明底、嵌入式详情页防双层背景、Trait 解耦与分栏比例）。
+- **iOS / iPhone Duo 模拟器验收测试**：
+  - `UI-DUO-01`：`iPhone Duo` 模拟器折叠态（`.compact`）下呈现单栏导航与抽屉侧边栏，无内容截断。
+  - `UI-DUO-02`：展开/旋转至 `.regular` 宽屏态后自动切换 `AdaptiveSplitPane` 双栏工作台（笔记列表+预览 / AI 对话+引用 / 图谱+详情），且当前打开页面保持连续不重置。
+  - `UI-DUO-03`：展开态下弹窗（Sheet / Popover）与悬浮胶囊避开屏幕中线折痕区，关键按钮可正常点击。

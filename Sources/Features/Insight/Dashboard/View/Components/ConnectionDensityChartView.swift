@@ -23,6 +23,7 @@ struct DensityBarRatios: Equatable, Sendable {
 /// 采用每行独立「标题 + 水平堆叠条」垂直组合，严格拉开行间间距与行内间距，
 /// 消除 Swift Charts 默认分类 Y 轴导致的标签贴条与跨行粘连问题。
 struct ConnectionDensityChartView: View {
+    @Environment(\.interfaceIdiom) private var idiom
     let items: [DensityInfo]
 
     var body: some View {
@@ -65,15 +66,29 @@ struct ConnectionDensityChartView: View {
 
     private func rowView(for item: DensityInfo, maxTotal: Double) -> some View {
         let ratios = Self.ratios(for: item, maxTotal: maxTotal)
+        let total = Int(max(0, item.outbound) + max(0, item.inbound))
         return VStack(alignment: .leading, spacing: DesignTokens.SystemSpacing.small) {
-            Text(item.name)
-                .font(.system(size: DesignTokens.Typography.captionFontSize, weight: .medium, design: .rounded))
-                .foregroundStyle(.appSource)
-                .lineLimit(DesignTokens.SystemLineLimit.single)
-                .truncationMode(.tail)
+            HStack(spacing: DesignTokens.Spacing.small) {
+                Text(item.name)
+                    .font(.system(size: DesignTokens.Typography.captionFontSize, weight: .medium, design: .rounded))
+                    .foregroundStyle(.appSource)
+                    .lineLimit(DesignTokens.SystemLineLimit.single)
+                    .truncationMode(.tail)
+
+                if idiom == .mac {
+                    Spacer(minLength: DesignTokens.Spacing.small)
+                    Text("\(total)")
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.appSecondary)
+                }
+            }
 
             stackedBar(ratios: ratios)
         }
+    }
+
+    private var inboundBarColor: Color {
+        idiom == .mac ? Color.appSecondary.opacity(DesignTokens.Opacity.prominent) : Color.theme.purple
     }
 
     private func stackedBar(ratios: DensityBarRatios) -> some View {
@@ -94,7 +109,7 @@ struct ConnectionDensityChartView: View {
                         }
                         if widths.inbound > 0 {
                             Rectangle()
-                                .fill(segmentGradient(color: Color.theme.purple))
+                                .fill(segmentGradient(color: inboundBarColor))
                                 .frame(width: widths.inbound, height: DesignTokens.SystemSpacing.contentMedium)
                         }
                     }

@@ -164,10 +164,13 @@ sequenceDiagram
 
 ### 5.2 空间分布 (Spatial Distribution)
 
-针对 3D 图谱，采用 **Fibonacci Sphere (斐波那契球)** 分布算法：
+知识图谱由 `Graph3DDataBuilder` 将可见页面和引用映射为节点与有向边，剔除自环、重复边和筛选范围外的端点。`AppGraph3DView` 在离线 WebGL 宿主页中运行三维力导向布局，按节点度数调整球体大小，用定向粒子展示引用方向。选中节点时相机移向焦点，并突出一阶邻居。标签投影到屏幕坐标后执行重叠检测。
 
-- **动态半径**: 球体半径 $R = \max(40, \min(150, \sqrt{N} \times 12))$。该公式确保节点间的平均弧长在不同节点规模 ($N$) 下保持视觉舒适。
-- **层级深度**: 选中节点及其一阶邻居会通过 `SCNTransaction` 进行平滑的“向前推移”，利用 Z 轴深度突出展示上下文。
+业务层持有筛选条件、选中页面和相机指令。UFP 协调器收到宿主页就绪事件后依次下发拓扑、显示选项、选中态及待执行相机动作。WebContent 进程重启时重新加载包内资源并重放最新状态。
+
+首帧性能按「先出图、后补细节」策略控制：球体首帧采用低分段（16/10）几何并缩短力导向预热轮数，首帧可见后升级到高分段（32/20）消除大球体的多边形棱角，升级后保持高分段不被筛选降级；定向粒子在首次构图完成后延后启用（用户手动切换时立即生效）；材质刷新分摊到连续动画帧，避免首帧同步创建全部 Mesh。画布真正绘制出节点后回传 `rendered` 事件，SwiftUI 侧据此收起加载占位，并保留兜底超时防止宿主页异常时占位常驻。
+
+视觉层采用「轻量自发光 + CSS 星尘/暗角」：不绘制节点外扩光晕（DOM 辉光层与球壳 halo 均已移除），仅以材质自发光强度区分选中/邻居/普通/暗化态，避免光晕干扰节点辨识；节点尺寸按度数幂函数放大（3d-force-graph 会开立方，故 nodeVal 取 degree^1.4 才形成可见层级），连线改为曲率路径；标签按视口宽度/节点密度收敛、按相机距离淡出，并以屏幕半径作为锚点偏移，同时避让球体与已放置标签。另叠加 CSS 星尘与暗角增强纵深（浅色外观自动降低强度）。节点数超过 200 时回落低细分几何，保证大图下帧率优先。
 
 ## 6. 生物认证与安全隐私 (Biometric Authentication & Security)
 
@@ -177,10 +180,13 @@ sequenceDiagram
 
 - **LAContext 状态机隔离**: 认证流程通过 `BiometricAuthProviderProtocol` (位于 `Sources/Core/System/`) 进行封装。`LAContext` 在单次认证事务中进行生命周期销毁，避免上下文状态缓存泄露；在主线程 (`@MainActor`) 调用以保障 UI 交互线程安全性。
 - **Secure Enclave 与 Keychain 硬件级保护**:
-  - 本地局部保险箱 (Vault) 的物理加密密钥不存储于常规沙盒。系统将派生出的 **DEK (Database Encryption Key)** 存入 iOS/macOS 的 **Keychain** 中。
-  - 创建该 Keychain 节点时，强制附加 `SecAccessControl` 配置，将访问权限限定为 `kSecAccessControlBiometryAny` (即必须通过 FaceID 或 TouchID 活体检测)。
-  - 当且仅当生物识别校验通过，Keychain 才会向内存安全空间短暂释放 DEK，用于 GRDB 驱动的 SQLCipher 引擎执行全盘流解密。
-- **三层密钥派生架构 (Key Derivation)**:
+  - 敏感令牌（API Key 等第三方凭证）由 `SecureEnclaveCryptoService` 使用 Secure Enclave 硬件私钥加解密；设备不支持时优雅降级为应用级 AES-GCM 密文。
+  - 创建 Keychain 节点时，强制附加 `SecAccessControl` 配置，将访问权限限定为 `kSecAccessControlBiometryAny` (即必须通过 FaceID 或 TouchID 活体检测)。
+  - 内容级加密（笔记正文等敏感字段）通过 `SecurityManager.encrypt/decrypt` 调用 `AESGCMCryptoHelper` 执行 **AES-256-GCM** 字段级加密，密钥派生自系统 Keychain。
+- **数据库文件静态加密现状（重要澄清）**:
+  - 当前 SQLite 数据库文件本身**未加密**（未集成 SQLCipher）。防篡改依靠 `file_signatures` 表的 HMAC-SHA256 指纹签名 + 冷启动 `verifyTargetIntegrity` fail-closed 校验（详见 `DatabaseManager.verifyTargetIntegrity`）。
+  - SQLCipher 静态加密经评估后**推迟至阶段四**（见 `Docs/Requirements/ROADMAP.md` Non-Goals），现阶段不得在文档或代码注释中宣称"数据库全盘加密"。
+- **三层密钥派生架构 (Key Derivation)**（规划中，服务于阶段四 SQLCipher 集成）:
   1. **MEK (Master Encryption Key)**: 位于 Secure Enclave 内部，通过硬件级别保护。
   2. **KEK (Key Encryption Key)**: 由用户的 PIN 码或口令通过 `PBKDF2-HMAC-SHA256` 算法派生得出。
   3. **DEK (Database Encryption Key)**: 利用 MEK 和 KEK 双向异或派生，用作数据库流式加密的核心种子。
@@ -224,25 +230,25 @@ graph TD
 sequenceDiagram
     autonumber
     participant App as 主应用/DatabaseManager
-    participant SQLCipher as SQLite / SQLCipher (WAL)
-    participant Sec as Secure Enclave / Keychain (UUID Salt)
+    participant DB as SQLite (WAL, 未加密文件)
+    participant Sec as Keychain (Salt)
 
-    Note over App, SQLCipher: 阶段一：金库释放与 HMAC 指纹动态更新
-    App->>SQLCipher: close() 关闭数据库连接并释放 WAL 共享连接
-    App->>SQLCipher: select count(*), group_concat(id) from pages... (读取核心内容特征摘要)
-    SQLCipher-->>App: 返回特征指纹载荷
-    App->>Sec: 读取受硬件 Secure Enclave 保护的 Hardware Salt (Keychain)
-    Sec-->>App: 返回唯一硬件盐值 (UUID)
-    App->>App: 基于盐值使用 HMAC-SHA256 计算新数据指纹 (Hash)
-    App->>SQLCipher: update local_signatures set signature = Hash (写入 DB 签名库)
-    App->>SQLCipher: checkpoint & physical close (确保 WAL 日志完全合入并安全落盘)
+    Note over App, DB: 阶段一：金库释放与 HMAC 指纹动态更新
+    App->>DB: close() 关闭数据库连接并释放 WAL 共享连接
+    App->>DB: 读取物理文件字节 (mappedIfSafe)
+    DB-->>App: 返回文件内容载荷
+    App->>Sec: 读取持久化随机盐值 Salt (Keychain)
+    Sec-->>App: 返回盐值
+    App->>App: 以 Salt 为密钥使用 HMAC-SHA256 计算文件指纹 (Hash)
+    App->>DB: file_signatures 表 saveSignature(filePath, signature, salt)
+    App->>DB: checkpoint & physical close (确保 WAL 日志完全合入并安全落盘)
 
-    Note over App, SQLCipher: 阶段二：冷启动挂载与防篡改指纹强校验
-    App->>SQLCipher: open() 挂载并打开加密金库
-    App->>SQLCipher: read local_signatures (提取已保存的 HMAC Hash)
-    SQLCipher-->>App: 返回保存的 HMAC Hash
-    App->>App: 重新读取当前数据，以硬件盐值计算实时 HMAC-SHA256
-    
+    Note over App, DB: 阶段二：冷启动挂载与防篡改指纹强校验
+    App->>DB: open() 挂载并打开金库文件
+    App->>DB: fetchSignature(forFilePath:) (提取已保存的 HMAC Hash)
+    DB-->>App: 返回保存的 HMAC Hash
+    App->>App: 重新读取当前文件，以 Salt 计算实时 HMAC-SHA256
+
     alt 实时 HMAC == 保存的 HMAC (数据指纹匹配，未被物理修改)
         App-->>App: 正常加载金库 (Read-Write 读写模式)
     else HMAC 校验不匹配 (指纹冲突/发生篡改/沙盒目录漂移)
@@ -251,8 +257,8 @@ sequenceDiagram
             App->>App: 自动重签名对齐 (重新将当前 HMAC 写入 DB)
             App-->>App: 放行并允许正常打开进行开发调试
         else 处于 RELEASE (生产环境高等级防御)
-            App->>App: 阻断加载进程，抛出 SignatureMismatchException
-            App->>App: 降级为 403 Read-Only 只读模式，强行拉起生物认证二次校验
+            App->>App: verifyTargetIntegrity fail-closed：健康文件也阻断，抛出 403 篡改嫌疑异常
+            App-->>App: 阻断加载进程，提示用户核验后显式重签 (resignDatabaseSignature)
         end
     end
 ```

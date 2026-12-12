@@ -38,7 +38,7 @@ struct PerformanceDashboardView: View {
                 }
             } else {
                 metricsScrollContent
-                    .background(PageBackgroundView(accentColor: .appAccent))
+                    .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
                     .navigationTitle(L10n.Common.Perf.title)
                     .appNavigationBarTitleDisplayMode(.inline)
                     .toolbar {

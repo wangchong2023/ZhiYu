@@ -130,6 +130,22 @@ extension L10n {
             }
             public static var title: String { Localized.tr("spatial.feature.3dGraph", table: "Common") }
             public static var description: String { Localized.tr("graph3d.description", table: t) }
+            public static var toggleParticles: String { Localized.tr("graph3d.toggleParticles", table: t) }
+            /// 开启流动粒子后的即时提示
+            public static var particlesOn: String { Localized.tr("graph3d.particlesOn", table: t) }
+            /// 关闭流动粒子后的即时提示
+            public static var particlesOff: String { Localized.tr("graph3d.particlesOff", table: t) }
+            public static var toggleLabels: String { Localized.tr("graph3d.toggleLabels", table: t) }
+            public static var showControls: String { Localized.tr("graph3d.showControls", table: t) }
+            public static var relatedNodesTitle: String { Localized.tr("graph3d.relatedNodesTitle", table: t) }
+            /// 节点关联数格式化文案
+            /// - Parameter count: 关联条数
+            /// - Returns: 本地化格式化文案
+            public static func connectionsCountFormat(_ count: Int) -> String { Localized.trf("graph3d.connectionsCountFormat", table: t, count) }
+            /// 节点总数格式化文案
+            /// - Parameter count: 节点总数
+            /// - Returns: 本地化格式化文案
+            public static func nodesCountFormat(_ count: Int) -> String { Localized.trf("graph3d.nodesCountFormat", table: t, count) }
             /// FPS 格式化文案
             /// - Parameter fps: 帧率值
             /// - Returns: 本地化格式化文案

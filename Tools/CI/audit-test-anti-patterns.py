@@ -286,31 +286,44 @@ def print_report(all_violations, test_dir):
     print("=" * BANNER_WIDTH)
 
 
-def main():
-    """
-    门禁主入口函数。
-    """
+def _parse_args():
+    """解析命令行参数（从 main 拆出以满足圈复杂度门禁）。"""
     parser = argparse.ArgumentParser(description="单元测试质量反模式扫描门禁")
     parser.add_argument("--test-dir", default="Tests/Unit", help="测试目录路径")
     parser.add_argument("--report-only", action="store_true", help="仅报告模式，不触发退出码阻断")
     parser.add_argument("--strict", action="store_true", help="严格模式：浅层视图断言等全量反模式均阻断")
-    args = parser.parse_args()
+    return parser.parse_args()
 
-    all_violations = []
-    for root, _, files in os.walk(args.test_dir):
+
+def _scan_directory(test_dir):
+    """递归扫描测试目录下全部 Swift 文件，汇总违规列表。"""
+    violations = []
+    for root, _, files in os.walk(test_dir):
         for file in files:
             if file.endswith(".swift"):
-                fp = os.path.join(root, file)
-                v = scan_file(fp)
-                if v:
-                    all_violations.extend(v)
+                found = scan_file(os.path.join(root, file))
+                if found:
+                    violations.extend(found)
+    return violations
 
+
+def main():
+    """
+    门禁主入口函数。
+    """
+    args = _parse_args()
+    all_violations = _scan_directory(args.test_dir)
     print_report(all_violations, args.test_dir)
 
     blocking_violations = all_violations if args.strict else [v for v in all_violations if v["severity"] == "CRITICAL"]
     if blocking_violations and not args.report_only:
         print(f"❌ 门禁失败：发现 {len(blocking_violations)} 处致命单元测试反模式违规（无断言/常量断言/命名违规），请消除后重新提交！")
         sys.exit(1)
+
+    # 审计 P1-12 修复：--report-only 模式下存在违规时不得打印"门禁通过"（误导性输出）
+    if blocking_violations and args.report_only:
+        print(f"⚠️ 报告模式：发现 {len(blocking_violations)} 处致命测试反模式违规，仅报告不阻断（非门禁通过）。")
+        sys.exit(0)
 
     print("✅ 门禁通过：未发现致命测试反模式违规（无断言/常量断言/任务与优先级命名已彻底清零）。")
     sys.exit(0)

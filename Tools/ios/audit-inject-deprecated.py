@@ -56,6 +56,62 @@ def load_whitelist():
         sys.exit(1)
 
 
+# ==================== 白名单老化（expiry_check 自动过期） ====================
+# 审计 P2-13：inject_exempt 行尾标记与白名单条目均无自动老化，构成永久自豁免通道。
+# 规则：条目 added 日期 + WHITELIST_TTL_DAYS 天后视为过期，过期条目在审计输出中
+# 以 WARNING 列出并计入「待清理」统计（不阻断构建，避免存量迁移期误伤），
+# 超过 GRACE_DAYS 宽限期后升级为 ERROR 阻断，强制清理或显式续期（更新 added 日期）。
+
+WHITELIST_TTL_DAYS = 180
+WHITELIST_GRACE_DAYS = 30
+
+
+def _parse_added_date(entry):
+    """解析条目 added 字段（支持 'YYYY-MM-DD' 字符串或 date 对象），失败返回 None。"""
+    added = entry.get("added")
+    if added is None:
+        return None
+    if hasattr(added, "year"):  # yaml 自动解析为 datetime.date
+        return added
+    try:
+        from datetime import datetime
+        return datetime.strptime(str(added).strip("'\""), "%Y-%m-%d").date()
+    except (ValueError, TypeError):
+        return None
+
+
+def check_whitelist_aging(whitelist):
+    """检查白名单条目老化状态。
+
+    Returns:
+        (warnings, errors): 过期但处于宽限期的条目列表、超过宽限期的条目列表。
+    """
+    from datetime import date, timedelta
+
+    today = date.today()
+    warnings = []
+    errors = []
+    for (rel_path, line_num), entry in whitelist.items():
+        added = _parse_added_date(entry)
+        if added is None:
+            continue  # 无 added 字段的老条目不参与老化（人工评审兜底）
+        age_days = (today - added).days
+        if age_days <= WHITELIST_TTL_DAYS:
+            continue
+        item = {
+            "file": rel_path,
+            "line": line_num,
+            "age_days": age_days,
+            "added": str(added),
+            "reason": entry.get("reason", ""),
+        }
+        if age_days <= WHITELIST_TTL_DAYS + WHITELIST_GRACE_DAYS:
+            warnings.append(item)
+        else:
+            errors.append(item)
+    return warnings, errors
+
+
 def _is_line_exempt(line_num, comment_lines, exempt_marked_lines, exempt_ranges=None, is_service_container=False):
     """判断某行是否被豁免（注释行、inject_exempt 标记、DependencyKey 范围）"""
     if line_num in comment_lines:
@@ -184,7 +240,34 @@ def scan_swift_files():
 
 
 def main():
+    """执行废弃注入门禁审计主流程。
+
+    依次执行：① 扫描 Sources/ 检测未注册的 @Inject/ServiceContainer.shared 使用；
+    ② 校验白名单条目老化状态（超过 TTL 输出 WARNING，超过宽限期升级为 ERROR 阻断）。
+    任一违规即返回非零退出码阻断构建。
+    """
     violations, whitelist_count = scan_swift_files()
+    whitelist = load_whitelist()
+    aging_warnings, aging_errors = check_whitelist_aging(whitelist)
+
+    exit_code = 0
+
+    if aging_warnings:
+        print(f"⚠️  [Inject Deprecated Audit] 白名单老化提醒：{len(aging_warnings)} 个条目已超过 "
+              f"{WHITELIST_TTL_DAYS} 天（宽限期 {WHITELIST_GRACE_DAYS} 天内，暂不阻断）：", file=sys.stderr)
+        for item in aging_warnings:
+            print(f"   {item['file']}:{item['line']}: warning: 白名单条目已存在 {item['age_days']} 天"
+                  f"（added {item['added']}），请尽快迁移至 @Dependency 后删除条目，或更新 added 日期显式续期。",
+                  file=sys.stderr)
+
+    if aging_errors:
+        print(f"❌ [Inject Deprecated Audit] 白名单条目超过 {WHITELIST_TTL_DAYS + WHITELIST_GRACE_DAYS} 天宽限期，"
+              f"{len(aging_errors)} 个条目必须清理或续期：", file=sys.stderr)
+        for item in aging_errors:
+            print(f"   {item['file']}:{item['line']}: error: 白名单条目已存在 {item['age_days']} 天"
+                  f"（added {item['added']}），迁移完成后删除条目，或更新 added 日期显式续期。",
+                  file=sys.stderr)
+        exit_code = 1
 
     if violations:
         print(f"❌ [Inject Deprecated Audit] 审计失败：发现 {len(violations)} 个未注册的废弃注入使用\n",
@@ -195,10 +278,11 @@ def main():
                   f"未在白名单注册。请迁移至 @Dependency 或在 inject_deprecated_whitelist.yml 添加。",
                   file=sys.stderr)
         print(f"\n   当前白名单共 {whitelist_count} 项。", file=sys.stderr)
-        sys.exit(1)
-    else:
+        exit_code = 1
+    elif exit_code == 0:
         print(f"✅ [Inject Deprecated Audit] 审计通过：所有废弃注入均在白名单内（{whitelist_count} 项）。")
-        sys.exit(0)
+
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":

@@ -24,7 +24,17 @@ public protocol EmbeddingProvider: Sendable {
     func updateEmbedding(for page: KnowledgePage) async
 
     /// 批量索引页面分块（支持异步向量化与持久化）
-    func indexChunks(pageID: UUID, chunks: [PageChunk]) async
+    ///
+    /// 审计 P0-1/P2-9 修复：返回是否成功落库——失败时内存缓存不写入，
+    /// 调用方可感知索引失败并决定是否重试或上报。
+    @discardableResult
+    func indexChunks(pageID: UUID, chunks: [PageChunk]) async -> Bool
+
+    /// 审计 P1-3 修复：页面删除后清理其页面级向量与分块级缓存（含磁盘分块显式删除）。
+    ///
+    /// 背景：仓储删除仅清 KnowledgePage 行，向量内存缓存若无钩子会导致
+    /// 已删除内容持续参与 RAG 召回。
+    func removeEmbeddings(for pageID: UUID) async
 
     /// 为一组分块文本生成向量
     func vectorizeChunks(chunks: [String]) async -> [[Float]]
@@ -76,7 +86,8 @@ public final class NoOpEmbeddingProvider: EmbeddingProvider, Sendable {
     public func getAllEmbeddings() async -> [UUID: [Float]] { [:] }
     public func syncEmbeddings(pages: [KnowledgePage]) async {}
     public func updateEmbedding(for page: KnowledgePage) async {}
-    public func indexChunks(pageID: UUID, chunks: [PageChunk]) async {}
+    public func indexChunks(pageID: UUID, chunks: [PageChunk]) async -> Bool { true }
+    public func removeEmbeddings(for pageID: UUID) async {}
     public func vectorizeChunks(chunks: [String]) async -> [[Float]] { [] }
     public func search(query: String, topK: Int) async -> [(id: UUID, score: Float)] { [] }
     public func multiQuerySearch(query: String, topK: Int) async -> [(chunk: PageChunk, score: Float)] { [] }

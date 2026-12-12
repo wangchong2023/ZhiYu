@@ -152,6 +152,7 @@ final class SQLiteStoreSupplementTests: XCTestCase {
         // 在没有完整 DI 环境的情况下，createPage 可能失败
         // Bug #136 修复：失败时应返回 nil 而非空 KnowledgePage
         let page = await store.anyCreatePage(
+            pageID: nil,
             title: "Test", pageType: .concept, customIcon: nil,
             content: "c", tags: [], sourceURL: nil, rawSnippet: nil,
             fileSize: nil, sourceType: nil, forceDeepScan: false

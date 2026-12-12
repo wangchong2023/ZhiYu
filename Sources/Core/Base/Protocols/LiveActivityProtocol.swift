@@ -19,6 +19,13 @@ public enum ActivityKind: String, Codable, Hashable, Sendable {
     case voiceNote
 }
 
+/// 实时活动生命周期阶段（用于灵动岛完成/失败短暂停留摘要渲染）
+public enum ActivityPhase: String, Codable, Hashable, Sendable {
+    case running
+    case completed
+    case failed
+}
+
 /// [Infra] 实时活动服务协议
 /// 旨在抹平 iOS 灵动岛 (Live Activity) 与其他平台的差异，实现业务层无宏。
 @MainActor
@@ -61,6 +68,19 @@ public protocol LiveActivityProtocol: Sendable {
     /// 结束实时活动
     /// - Parameter id: 任务 UUID
     func endActivity(id: UUID) async
+
+    /// 按指定生命周期阶段结束实时活动（完成/失败态短暂停留后再收起）
+    func endActivity(id: UUID, phase: ActivityPhase, finalMessage: String?) async
+}
+
+public extension Notification.Name {
+    static let liveActivityCancelRequested = Notification.Name("live_activity_cancel_requested")
+}
+
+public extension LiveActivityProtocol {
+    func endActivity(id: UUID, phase: ActivityPhase, finalMessage: String?) async {
+        await endActivity(id: id)
+    }
 }
 
 // MARK: - DependencyKey

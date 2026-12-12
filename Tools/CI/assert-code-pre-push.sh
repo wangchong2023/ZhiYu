@@ -211,6 +211,11 @@ run_check "系统存储目录直写审计" \
     "python3 Tools/ios/check-code-storage-directory.py" \
     || exit 1
 
+# 1.21 iPhone Duo / 折叠屏自适应布局合规审计（阻断）
+run_check "折叠屏布局合规审计" \
+    "python3 Tools/ios/audit-foldable-layout.py" \
+    || exit 1
+
 # quick 模式在此结束
 if [ "$MODE" = "quick" ]; then
     summary && echo -e "${GREEN}${BOLD}✅ 快速门禁通过！${NC}" && exit 0

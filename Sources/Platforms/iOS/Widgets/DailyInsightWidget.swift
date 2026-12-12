@@ -134,7 +134,7 @@ struct DailyInsightWidgetEntryView: View {
                     .lineLimit(1)
             }
         }
-        .padding(14)
+        .padding(WidgetVisualConstants.cardContentPadding)
     }
 
     private var largeView: some View {
@@ -160,7 +160,7 @@ struct DailyInsightWidgetEntryView: View {
                 )
             }
         }
-        .padding(14)
+        .padding(WidgetVisualConstants.cardContentPadding)
     }
 
     private var accessoryView: some View {

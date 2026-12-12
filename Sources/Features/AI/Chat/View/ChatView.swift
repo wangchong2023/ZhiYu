@@ -48,6 +48,13 @@ struct ChatViewContent: View {
     @State private var selectedPrompt: String?
     @State var showPromptWorkshop = false
     @State private var showMacContextInspector = true
+    @State private var showContextSheet = false
+
+    /// 仅 macOS 使用原生 inspector；iPad/iPhone/iPhone Duo 使用自适应 Sheet，
+    /// 避免 iPadOS 26 的 inspector 修饰符把主内容包成内嵌圆角卡片而在顶部产生大块黑边。
+    private var usesNativeContextInspector: Bool {
+        idiom == .mac
+    }
     @State private var showWideHistoryDrawer = false
     @State var scrollTargetMessageID: UUID?
     @State var contextFilterText = ""
@@ -90,7 +97,13 @@ struct ChatViewContent: View {
                     .appToolbarButtonStyle()
 
                     Button {
-                        withAnimation(.appStandard) { showMacContextInspector.toggle() }
+                        withAnimation(.appStandard) {
+                            if usesNativeContextInspector {
+                                showMacContextInspector.toggle()
+                            } else {
+                                showContextSheet.toggle()
+                            }
+                        }
                     } label: {
                         Image(systemName: DesignTokens.Icons.sidebarToggle)
                             .scaleEffect(x: -1, y: 1)
@@ -100,20 +113,21 @@ struct ChatViewContent: View {
                 chatMenu
             }
         }
-        .inspector(isPresented: Binding(
-            get: { isWideCanvas && showMacContextInspector },
-            set: { showMacContextInspector = $0 }
-        )) {
-            macContextInspectorPane
-                .inspectorColumnWidth(
-                    min: DesignTokens.Metrics.macSidebarWidth,
-                    ideal: DesignTokens.Metrics.snapshotSidebarWidth,
-                    max: DesignTokens.Spacing.Sidebar.popoverDefaultWidth
-                )
-        }
+        .modifier(ChatContextInspectorModifier(
+            idiom: idiom,
+            isWideCanvas: isWideCanvas,
+            isPresented: usesNativeContextInspector ? $showMacContextInspector : $showContextSheet,
+            inspectorContent: { macContextInspectorPane }
+        ))
         .onReceive(NotificationCenter.default.publisher(for: .toggleInspector)) { _ in
             if isWideCanvas {
-                withAnimation(.appStandard) { showMacContextInspector.toggle() }
+                withAnimation(.appStandard) {
+                    if usesNativeContextInspector {
+                        showMacContextInspector.toggle()
+                    } else {
+                        showContextSheet.toggle()
+                    }
+                }
             }
         }
         .onChange(of: coordinator.exportURL?.id) { _, newID in
@@ -220,6 +234,7 @@ struct ChatViewContent: View {
                     .environment(coordinator)
                     .frame(maxWidth: DesignTokens.Metrics.macReadableContentWidth)
                     Spacer(minLength: DesignTokens.Spacing.standardPadding)
+                    Spacer(minLength: DesignTokens.Spacing.huge)
                 }
                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
@@ -500,6 +515,41 @@ struct ChatViewContent: View {
     func sendQuestion(_ question: String) {
         Task {
             await coordinator.sendMessage(query: question, pages: store.pages)
+        }
+    }
+}
+
+/// 跨端上下文检查器：macOS 挂载原生 .inspector，iOS/iPhone Duo 使用自适应 Sheet 避免 UIKit inspector 黑底容器
+private struct ChatContextInspectorModifier<InspectorContent: View>: ViewModifier {
+    let idiom: InterfaceIdiom
+    let isWideCanvas: Bool
+    @Binding var isPresented: Bool
+    @ViewBuilder let inspectorContent: () -> InspectorContent
+
+    func body(content: Content) -> some View {
+        if idiom == .mac {
+            content.inspector(isPresented: Binding(
+                get: { isWideCanvas && isPresented },
+                set: { isPresented = $0 }
+            )) {
+                inspectorContent()
+                    .inspectorColumnWidth(
+                        min: DesignTokens.Metrics.macSidebarWidth,
+                        ideal: DesignTokens.Metrics.snapshotSidebarWidth,
+                        max: DesignTokens.Spacing.Sidebar.popoverDefaultWidth
+                    )
+            }
+        } else {
+            content.appAdaptiveSheet(
+                isPresented: Binding(
+                    get: { isWideCanvas && isPresented },
+                    set: { isPresented = $0 }
+                ),
+                preset: .standard
+            ) {
+                inspectorContent()
+                    .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
+            }
         }
     }
 }

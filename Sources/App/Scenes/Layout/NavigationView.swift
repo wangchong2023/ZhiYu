@@ -17,6 +17,7 @@ import WebKit
 struct NavigationView: View {
     @Environment(AppStore.self) var store
     @Environment(Router.self) var router
+    @Environment(ThemeManager.self) var themeManager
     @Binding var selectedTab: AppTab
     var heroNamespace: Namespace.ID
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
@@ -36,9 +37,11 @@ struct NavigationView: View {
                     .navigationDestination(for: KnowledgePage.self) { page in
                         ViewFactory.makeView(for: .pageDetail(id: page.id))
                     }
+                    .appHiddenTabBarBackground()
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .background(themeManager.pageBackground().ignoresSafeArea())
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name.splashDismissed)) { _ in
             router.path = NavigationPath()
             renderNonce = UUID()
@@ -55,6 +58,7 @@ struct DetailContentView: View {
     @Binding var selectedTab: AppTab
     @Environment(AppStore.self) var store
     @Environment(Router.self) var router
+    @Environment(ThemeManager.self) var themeManager
     
     var body: some View {
         @Bindable var router = router

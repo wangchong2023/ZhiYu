@@ -7,6 +7,8 @@
 //
 //  系统层级：[L2] 业务功能层
 //  核心职责：负责 Chat 业务流的导航路由与协作管理。
+//  架构偏差（台账 #394）：toggleSelectionMode 调用 SwiftUI withAnimation 驱动
+//  选中态过渡动画，属已知 L2/L3 边界偏差，待动画编排下沉 L3 后收敛。
 //
 import SwiftUI
 import UFPCore

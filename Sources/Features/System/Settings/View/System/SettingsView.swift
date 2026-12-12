@@ -47,6 +47,7 @@ struct SettingsView: View {
     @Environment(ThemeManager.self) var themeManager
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.interfaceIdiom) private var idiom
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     
     /// 设置分类枚举，表示各个设置大类（人工智能与插件中心已统一收敛至头像菜单独立入口）
     enum SettingsSection: String, CaseIterable, Identifiable {
@@ -123,11 +124,16 @@ struct SettingsView: View {
     /// 当前悬停的设置分类（用于桌面端即时悬停反馈）
     @State private var hoveredSection: SettingsSection?
     
+    /// iPad 常规宽度与 macOS 共用侧栏 + 详情双栏，紧凑宽度才回退单列列表
+    private var usesSplitLayout: Bool {
+        idiom == .mac || (idiom == .iPad && horizontalSizeClass != .compact)
+    }
+
     var body: some View {
         @Bindable var router = router
         
         Group {
-            if idiom == .macCatalyst || idiom == .mac {
+            if usesSplitLayout {
                 ZStack {
                     themeManager.pageBackground()
                         .ignoresSafeArea()
@@ -140,7 +146,10 @@ struct SettingsView: View {
                             .opacity(DesignTokens.Opacity.soft)
 
                         VStack(spacing: 0) {
-                            macDetailHeaderBar
+                            // 自定义内联标题栏仅用于 macOS；iPad 由内层 NavigationStack 的系统导航栏提供标题，避免双行重复
+                            if idiom == .mac {
+                                macDetailHeaderBar
+                            }
 
                             NavigationStack(path: $detailPath) {
                                 detailColumn(for: selectedSection, router: router)
@@ -337,25 +346,31 @@ struct SettingsView: View {
     @ViewBuilder
     private func detailColumn(for section: SettingsSection?, router: Router) -> some View {
         if let section = section {
-            Group {
-                switch section {
-                case .about:
-                    AboutView(showsDismissButton: false, usesEmbeddedBackground: true)
-                case .feedback:
-                    FeedbackView(isEmbedded: true)
-                        .environment(themeManager)
-                #if DEBUG
-                case .developer:
-                    developerSettingsDestination
-                #endif
-                default:
-                    defaultSettingsList(for: section)
+            ZStack {
+                // 内层 NavigationStack 默认不透明背景会盖住外层主题渐变，这里补一层主题背景
+                themeManager.pageBackground()
+                    .ignoresSafeArea()
+
+                Group {
+                    switch section {
+                    case .about:
+                        AboutView(showsDismissButton: false, usesEmbeddedBackground: true)
+                    case .feedback:
+                        FeedbackView(isEmbedded: true)
+                            .environment(themeManager)
+                    #if DEBUG
+                    case .developer:
+                        developerSettingsDestination
+                    #endif
+                    default:
+                        defaultSettingsList(for: section)
+                    }
                 }
             }
             .navigationTitle(section.displayName)
             .appNavigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !(idiom == .macCatalyst || idiom == .mac) {
+                if idiom != .mac {
                     ToolbarItem(placement: .confirmationAction) {
                         doneButton(router: router)
                     }

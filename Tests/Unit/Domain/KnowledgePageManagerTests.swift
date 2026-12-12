@@ -1,5 +1,6 @@
 import XCTest
 import UFPCore
+import Dependencies
 @testable import ZhiYuUnitTestHost
 
 /// KnowledgePage processor 协议测试（不依赖 DI）
@@ -126,6 +127,59 @@ final class KnowledgePageDeleteMarkDirtyTests: XCTestCase {
         let dirtyFlag = tempDir.appendingPathComponent(".knowledge-management_dirty")
         XCTAssertFalse(FileManager.default.fileExists(atPath: dirtyFlag.path), "空白重命名应早退，不应标记备份脏位")
     }
+
+    // MARK: - 审计 P1-3 回归：deletePage 必须同步清理向量缓存与磁盘分块
+
+    /// 删除页面后必须调用 embeddingProvider.removeEmbeddings 清理向量，
+    /// 否则已删除页面的向量继续参与 RAG 召回（单 Vault 内永不自愈）。
+    @MainActor
+    func testDeletePage_callsRemoveEmbeddingsForDeletedPage() async throws {
+        setupFullMockEnvironment()
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ZhiYuP13Test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        ServiceContainer.shared.register(BackupService(baseDirectory: tempDir), for: BackupService.self)
+
+        // 注入记录型 EmbeddingProvider，捕获 removeEmbeddings 调用
+        let recordingProvider = RecordingEmbeddingProvider()
+        let manager = withDependencies {
+            $0.embeddingProvider = recordingProvider
+        } operation: {
+            KnowledgePageManager()
+        }
+
+        let page = KnowledgePage(title: "P1-3 清理测试", pageType: .concept, content: "内容")
+        try await manager.deletePage(page, currentPages: [page])
+
+        XCTAssertEqual(
+            recordingProvider.removedPageIDs,
+            [page.id],
+            "deletePage 必须调用 removeEmbeddings 清理被删页面的向量缓存与磁盘分块 (审计 P1-3)"
+        )
+    }
+}
+
+// MARK: - 记录型 EmbeddingProvider（审计 P1-3 回归专用）
+
+/// 记录 removeEmbeddings 调用的 EmbeddingProvider 桩。
+private final class RecordingEmbeddingProvider: EmbeddingProvider, @unchecked Sendable {
+    nonisolated(unsafe) var removedPageIDs: [UUID] = []
+
+    func getAllEmbeddings() async -> [UUID: [Float]] { [:] }
+    func syncEmbeddings(pages: [KnowledgePage]) async {}
+    func updateEmbedding(for page: KnowledgePage) async {}
+    func indexChunks(pageID: UUID, chunks: [PageChunk]) async -> Bool { true }
+    func removeEmbeddings(for pageID: UUID) async { removedPageIDs.append(pageID) }
+    func vectorizeChunks(chunks: [String]) async -> [[Float]] { [] }
+    func search(query: String, topK: Int) async -> [(id: UUID, score: Float)] { [] }
+    func multiQuerySearch(query: String, topK: Int) async -> [(chunk: PageChunk, score: Float)] { [] }
+    func hydeSearch(query: String, topK: Int) async -> [(chunk: PageChunk, score: Float)] { [] }
+    func selfReflectionSearch(query: String, candidates: [(chunk: PageChunk, score: Float)]) async -> [(chunk: PageChunk, score: Float)] { candidates }
+    func advancedSearch(query: String, topK: Int) async -> [(chunk: PageChunk, score: Float)] { [] }
+    func loadInitialCache() async {}
+    func clearCacheAndReload() async {}
 }
 
 // MARK: - 测试用 Processor

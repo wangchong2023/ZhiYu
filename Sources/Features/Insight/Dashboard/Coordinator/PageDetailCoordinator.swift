@@ -8,7 +8,6 @@
 //  系统层级：[L2] 业务功能层
 //  核心职责：负责 PageDetail 业务流的导航路由与协作管理。
 //
-import SwiftUI
 import UFPCore
 import Observation
 import Dependencies
@@ -19,7 +18,6 @@ final class PageDetailCoordinator {
     @ObservationIgnored @Dependency(\.toastService) private var toastManager
     var page: KnowledgePage
     var isEditing = false
-    var showBacklinks = false
     var showDeleteConfirmation = false
     var showAliasEditor = false
     var newAlias = ""

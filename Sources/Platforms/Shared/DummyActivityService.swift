@@ -57,4 +57,8 @@ final class DummyActivityService: LiveActivityProtocol, Sendable {
     func endActivity(id: UUID) async {
         // 非支持平台不执行任何操作
     }
+
+    func endActivity(id: UUID, phase: ActivityPhase, finalMessage: String?) async {
+        // 非支持平台不执行任何操作
+    }
 }

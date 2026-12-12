@@ -116,6 +116,10 @@ final class SpacingTokenHierarchyTests: XCTestCase {
         XCTAssertEqual(DesignTokens.Spacing.Chip.horizontalPadding, 6)
         XCTAssertEqual(DesignTokens.Spacing.Sidebar.width, 280)
         XCTAssertEqual(DesignTokens.Spacing.Vault.gridCardMin, 160)
+        XCTAssertEqual(DesignTokens.Spacing.Vault.homePaddingDesktop, 32)
+        XCTAssertGreaterThan(DesignTokens.Spacing.Vault.homePaddingDesktop,
+                             DesignTokens.Spacing.Vault.homePadding,
+                             "桌面端页边距必须大于移动端，避免大字号 Hero 贴边")
         XCTAssertEqual(DesignTokens.Spacing.Decorator.shadowRadiusSmall, 8)
     }
 

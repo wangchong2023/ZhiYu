@@ -88,7 +88,7 @@ public struct LocalModelManagerView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(themeManager.pageBackground())
+        .background(themeManager.pageBackground().ignoresSafeArea())
     }
 
     // MARK: - 顶层分栏控制器

@@ -20,7 +20,8 @@ private final class LocalMockEmbeddingProvider: EmbeddingProvider, @unchecked Se
     func getAllEmbeddings() async -> [UUID: [Float]] { [:] }
     func syncEmbeddings(pages: [KnowledgePage]) async {}
     func updateEmbedding(for page: KnowledgePage) async {}
-    func indexChunks(pageID: UUID, chunks: [PageChunk]) async {}
+    func indexChunks(pageID: UUID, chunks: [PageChunk]) async -> Bool { true }
+    func removeEmbeddings(for pageID: UUID) async {}
     func vectorizeChunks(chunks: [String]) async -> [[Float]] { [] }
     func search(query: String, topK: Int) async -> [(id: UUID, score: Float)] { forcedResults }
     func multiQuerySearch(query: String, topK: Int) async -> [(chunk: PageChunk, score: Float)] { [] }

@@ -9,7 +9,7 @@
 //  核心职责：实现 Activity 模块的核心业务逻辑服务。
 //
 import Foundation
-#if os(iOS) && !targetEnvironment(macCatalyst)
+#if os(iOS)
 @preconcurrency import ActivityKit
 #endif
 
@@ -25,6 +25,11 @@ final class ActivityService: LiveActivityProtocol {
         static let maxProgress: Double = 1.0
         static let percentScale: Double = 100.0
         static let maxConcurrentActivities: Int = 5
+        /// 完成/失败状态在灵动岛上保留展示的时长（秒）
+        static let completionStaySeconds: TimeInterval = 6.0
+        static let appGroupSuite: String = "group.top.izhiyu.app"
+        static let cancelTaskIDKey: String = "live_activity_cancel_task_id"
+        static let cancelDarwinNotification: String = "com.zhiyu.liveActivity.cancelTask"
     }
 
     /// 归一化实时活动进度值至 [0.0, 1.0]：拦截 NaN/Infinity 防止 Int(progress * 100) 触发 Swift 运行时崩溃
@@ -38,7 +43,7 @@ final class ActivityService: LiveActivityProtocol {
         Int((sanitizedProgress(rawProgress) * ActivityLimits.percentScale).rounded())
     }
 
-    #if os(iOS) && !targetEnvironment(macCatalyst)
+    #if os(iOS)
     /// 任务 ID 与实时活动的映射表，支持多任务并发展示
     /// `Activity` 非 Sendable，但所有访问均在 `@MainActor` 上下文，由类级隔离保证线程安全。
     private var activeActivities: [UUID: Activity<AIProcessingAttributes>] = [:]
@@ -48,7 +53,32 @@ final class ActivityService: LiveActivityProtocol {
     private var cancelledBeforeStartIDs: Set<UUID> = []
     #endif
 
-    private init() {}
+    private init() {
+        #if os(iOS)
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let name = CFNotificationName(ActivityLimits.cancelDarwinNotification as CFString)
+        CFNotificationCenterAddObserver(
+            center,
+            Unmanaged.passUnretained(self).toOpaque(),
+            { _, _, _, _, _ in
+                Task { @MainActor in
+                    ActivityService.shared.forwardRemoteCancelIfNeeded()
+                }
+            },
+            name.rawValue,
+            nil,
+            .deliverImmediately
+        )
+        #endif
+    }
+
+    private func forwardRemoteCancelIfNeeded() {
+        let defaults = UserDefaults(suiteName: ActivityLimits.appGroupSuite)
+        guard let rawID = defaults?.string(forKey: ActivityLimits.cancelTaskIDKey),
+              let taskID = UUID(uuidString: rawID) else { return }
+        defaults?.removeObject(forKey: ActivityLimits.cancelTaskIDKey)
+        NotificationCenter.default.post(name: .liveActivityCancelRequested, object: taskID)
+    }
 
     /// 遵从 LiveActivityProtocol 基础协议的启动接口
     func startActivity(id: UUID, name: String, target: String) {
@@ -73,14 +103,14 @@ final class ActivityService: LiveActivityProtocol {
         currentFileName: String = "",
         estimatedSecondsRemaining: Int = 0
     ) {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         cancelledBeforeStartIDs.remove(id)
         
         Task { @MainActor in
             Logger.shared.debug("DynamicIsland_Preparing")
             
-            let attributes = AIProcessingAttributes(taskName: name, startTime: Date())
+            let attributes = AIProcessingAttributes(taskName: name, startTime: Date(), taskID: id.uuidString)
             let contentState = AIProcessingAttributes.ContentState(
                 progress: ActivityLimits.initialProgress,
                 status: target,
@@ -142,7 +172,7 @@ final class ActivityService: LiveActivityProtocol {
         currentFileName: String = "",
         estimatedSecondsRemaining: Int = 0
     ) async {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         guard let activity = activeActivities[id] else { return }
         
         let safeProgress = Self.sanitizedProgress(progress)
@@ -164,9 +194,9 @@ final class ActivityService: LiveActivityProtocol {
         #endif
     }
 
-    /// 结束指定任务的实时活动
+    /// 结束指定任务的实时活动（立即收起，适用于取消/清除）
     func endActivity(id: UUID) async {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if os(iOS)
         guard let activity = activeActivities.removeValue(forKey: id) else {
             cancelledBeforeStartIDs.insert(id)
             return
@@ -177,6 +207,34 @@ final class ActivityService: LiveActivityProtocol {
         
         let content = ActivityContent(state: activity.content.state, staleDate: nil)
         await activity.end(content, dismissalPolicy: .immediate)
+        #endif
+    }
+
+    /// 按生命周期阶段结束实时活动（完成/失败时短暂停留结果摘要，再自动收起）
+    func endActivity(id: UUID, phase: ActivityPhase, finalMessage: String?) async {
+        #if os(iOS)
+        guard let activity = activeActivities.removeValue(forKey: id) else {
+            cancelledBeforeStartIDs.insert(id)
+            return
+        }
+        activityOrder.removeAll { $0 == id }
+
+        var finalState = activity.content.state
+        finalState.phase = phase
+        finalState.estimatedSecondsRemaining = 0
+        if phase == .completed {
+            finalState.progress = ActivityLimits.maxProgress
+        }
+        if let finalMessage, !finalMessage.isEmpty {
+            finalState.status = finalMessage
+            if phase == .failed {
+                finalState.errorMessage = finalMessage
+            }
+        }
+
+        let content = ActivityContent(state: finalState, staleDate: nil)
+        let dismissalDate = Date().addingTimeInterval(ActivityLimits.completionStaySeconds)
+        await activity.end(content, dismissalPolicy: .after(dismissalDate))
         #endif
     }
 }

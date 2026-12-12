@@ -17,6 +17,8 @@ public final class RemoteConfigService: RemoteConfigCapabilities, Sendable {
     private enum RemoteConfigConstants {
         static let allowlistPath = "/api/ai/models/allowlist"
         static let skillsPath = "/api/ai/skills/list"
+        /// 云端合规策略 Patch 包端点（审计 P2-3：验签后合并敏感词与告示文案覆盖）
+        static let compliancePatchPath = "/api/compliance/patch"
         static let allowlistTimeoutSeconds: TimeInterval = 3.0
         static let defaultTemperature: Double = 0.7
         static let defaultTopP: Double = 0.9
@@ -102,7 +104,61 @@ public final class RemoteConfigService: RemoteConfigCapabilities, Sendable {
             return getFallbackAgentSkills()
         }
     }
-    
+
+    /// 异步拉取云端合规策略 Patch 包并验签合并（审计 P2-3：云端策略热更新接线）。
+    /// 响应结构：`{"payload": "<base64 JSON>", "signature": "<base64 RSA-SHA256>"}`；
+    /// RSA 公钥由 DynamicComplianceManager 侧注入（AppConfig.security.compliance_public_key_pem）。
+    /// 验签失败/载荷非法时返回 false（fail-closed，不抛错、不应用 Patch）。
+    public func fetchAndApplyCompliancePatch() async throws -> Bool {
+        try Task.checkCancellation()
+        let endpoint = URL(string: AppConfig.backendBaseURL + RemoteConfigConstants.compliancePatchPath)
+        guard let url = endpoint else {
+            throw NetworkError.invalidURL
+        }
+
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = RemoteConfigConstants.allowlistTimeoutSeconds
+            let (data, response) = try await session.data(for: request)
+            guard let httpResponse = response as? HTTPURLResponse,
+                  httpResponse.statusCode == SystemConstants.HTTPStatusCode.ok else {
+                throw NetworkError.serverError(SystemConstants.HTTPStatusCode.internalServerError, "Fetch compliance patch failed.")
+            }
+
+            // 解析 Patch 信封：payload(base64 JSON) + signature(base64 RSA-SHA256)
+            guard let envelope = try? JSONDecoder().decode(CompliancePatchEnvelope.self, from: data),
+                  let payloadData = Data(base64Encoded: envelope.payload),
+                  !payloadData.isEmpty else {
+                throw NetworkError.unexpected("Compliance patch payload is empty.")
+            }
+
+            // 验签并合并：公钥缺失时 fail-closed 拒绝应用
+            let publicKeyPEM = AppConfig.compliancePublicKeyPEM
+            guard !publicKeyPEM.isEmpty else {
+                Logger.shared.warning("[RemoteConfigService] compliance_patch_skipped_missing_public_key")
+                return false
+            }
+            return DynamicComplianceManager.shared.verifyAndApplyPatch(
+                payloadData: payloadData,
+                signatureBase64: envelope.signature,
+                publicKeyPEM: publicKeyPEM
+            )
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            // 合规 Patch 拉取失败不抛错：本地规则兜底继续生效
+            Logger.shared.info("[RemoteConfigService] compliance_patch_unreachable: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// 云端合规 Patch 信封结构（payload=base64 JSON 策略包，signature=base64 RSA-SHA256 签名）
+    private struct CompliancePatchEnvelope: Decodable {
+        let payload: String
+        let signature: String
+    }
+
     // MARK: - 离线预设与灾备机制 (High-Availability Presets)
     
     /// 从 model_allowlist.json 加载离线预设模型清单

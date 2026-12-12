@@ -80,7 +80,7 @@
 
 ### 6.5 图表与可视化组件 (Graph & Visualization)
 - **GraphComponents** (`GraphComponents.swift`): 图谱节点渲染、选中态高亮、物理动画。
-- **Graph3DComponents** (`Graph3DComponents.swift`): 3D 场景节点与相机控制。
+- **AppGraph3DView** 提供 3D 节点、粒子、标签和相机控制，智宇的 `Graph3DOverlayComponents.swift` 提供筛选和检查卡。
 - **GraphLOD** (`GraphLOD.swift`): 基于缩放级别的细节层次切换。
 
 ### 6.6 编辑器组件 (Editor Components)
@@ -122,7 +122,7 @@ graph TD
 
     Tab --> Graph[GraphContainerView]
     Graph --> Graph2D[GraphCanvasView / GraphNodeView]
-    Graph --> Graph3D[Graph3DView / Graph3DComponents]
+    Graph --> Graph3D[Graph3DView / AppGraph3DView]
 
     Tab --> Search[SearchView]
 

@@ -27,7 +27,7 @@
 | `#if os(iOS)` / `#if os(macOS)` / `#if os(watchOS)` | 运行时 Trait (`interfaceIdiom`) 或 DI 容器 |
 | `#if !os(watchOS)` | `#if canImport(UIKit)` 或 `hiddenOnWatch()` modifier |
 | `#elseif os()` / `#elseif !os()` | ViewBuilder 运行时分支 |
-| `#if targetEnvironment(macCatalyst)` | `InterfaceIdiom.macCatalyst` 运行时判断 |
+| `#if targetEnvironment(macCatalyst)` | 桌面端统一 `idiom == .mac` 运行时判断（Catalyst 已废弃） |
 
 ### 2.2 允许形式
 
@@ -200,7 +200,7 @@ struct iOSPlatformRegistrar {
 | ViewBuilder 运行时分支 | 6 | `@Environment(\.interfaceIdiom) private var idiom` + `if idiom == .watch { ... } else { ... }` |
 | 业务逻辑 DI 容器 | 12 | 移除宏包裹，依赖 `WatchPlatformRegistrar` 不注册 watchOS 不支持的服务 |
 | 框架依赖 canImport | 8 | `#if canImport(UIKit)` 替代 `#if !os(watchOS)` |
-| Mac Catalyst 运行时判断 | 1 | `InterfaceIdiom.macCatalyst` 替代 `#if targetEnvironment(macCatalyst)` |
+| Mac Catalyst 运行时判断（已废弃） | 1 | 原生 macOS 升级后删除，桌面端统一 `.mac` 运行时判断 |
 | 复合条件简化 | 1 | `#if canImport(AppAuth)` 替代 `#if canImport(AppAuth) && !os(watchOS)` |
 
 ### 4.3 历史阶段消除明细
@@ -232,9 +232,9 @@ struct iOSPlatformRegistrar {
 
 | Trait | 类型 | 说明 |
 |-------|------|------|
-| `interfaceIdiom` | `InterfaceIdiom` (enum) | `.phone` / `.pad` / `.mac` / `.macCatalyst` / `.watch` / `.tv` |
+| `interfaceIdiom` | `InterfaceIdiom` (enum) | `.iPhone` / `.iPad` / `.mac` / `.watch` |
 | `prefersTabNavigation` | `Bool` | iPad/Mac 偏好 TabView，iPhone/watch 偏好 NavigationStack |
-| `supportsTouch` | `Bool` | iPhone/iPad/watch 支持触摸，Mac/Catalyst 不支持 |
+| `supportsTouch` | `Bool` | iPhone/iPad/watch 支持触摸，Mac 不支持 |
 | `supportsFullScreenImmersive` | `Bool` | iPhone/iPad 支持全屏沉浸，watch/Mac 不支持 |
 
 ### 5.2 使用示例
@@ -257,17 +257,12 @@ struct AdaptiveNavigationView: View {
 }
 ```
 
-### 5.3 Mac Catalyst 运行时判断
+### 5.3 桌面端运行时判断（Catalyst 已废弃）
 
 ```swift
-// ❌ 旧模式 — 编译期宏
-#if targetEnvironment(macCatalyst)
-let isCatalyst = true
-#endif
-
-// ✅ 新模式 — 运行时 Trait
+// ✅ 原生 macOS 统一判断
 @Environment(\.interfaceIdiom) private var idiom
-let isCatalyst = (idiom == .macCatalyst)
+let isDesktop = (idiom == .mac)
 ```
 
 ---
@@ -465,6 +460,6 @@ macOS 分支进一步由 `MacSceneBuilder`（`Sources/Platforms/macOS/Scenes/Mac
 
 ## 宽画布响应式 Trait（`isWideCanvas`）与分栏桥接约定
 
-- **运行时 Trait**：[PlatformTraits.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Sources/Shared/Platforms/Adaptor/PlatformTraits.swift) 暴露 `@Environment(\.isWideCanvas)`（底层纯函数 `isWideCanvasLayout(idiom:isCompactWidth:)`），替代业务层硬编码 `idiom == .mac` 或 `#if os(macOS)`。
-- **拖拽分栏降级**：[AdaptiveSplitPane.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Sources/Shared/UIComponents/Layout/AdaptiveSplitPane.swift) 在 macOS 启用可拖拽分隔条并按强类型 Key 持久化栏宽；在 iPadOS 宽画布下自动退化为固定比例 `HStack + Divider`。
-- **拖拽导入兼容**：`IngestView` 使用跨平台 `.dropDestination(for: URL.self)`，同时支持 macOS Finder 与 iPadOS 文件 App 分屏拖入。
+- **运行时 Trait**：[PlatformTraits.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Sources/Shared/Platforms/Adaptor/PlatformTraits.swift) 暴露 `@Environment(\.isWideCanvas)`（底层纯函数 `isWideCanvasLayout(idiom:isCompactWidth:)`），替代业务层硬编码 `idiom == .mac` 或 `#if os(macOS)`。针对折叠屏设备（如 `iPhone Duo`），`PrefersTabNavigationKey` 与 `isWideCanvasLayout` 需响应 `horizontalSizeClass != .compact`，不再将 `.iPhone` 静态锁定为窄屏单栏。
+- **拖拽分栏降级**：[AdaptiveSplitPane.swift](file:///Users/constantine/Documents/work/code/projects/ZhiYu/Sources/Shared/UIComponents/Layout/AdaptiveSplitPane.swift) 在 macOS 启用可拖拽分隔条并按强类型 Key 持久化栏宽；在 iPadOS 与折叠屏展开态（`.regular` 宽画布）下自动退化为触控友好的固定比例 `HStack + Divider`。
+- **拖拽导入兼容**：`IngestView` 使用跨平台 `.dropDestination(for: URL.self)`，同时支持 macOS Finder 与 iPadOS / 折叠屏文件 App 分屏拖入。

@@ -25,8 +25,14 @@ public protocol KnowledgeRepository: Sendable {
     func fetch(id: UUID) async throws -> KnowledgePage?
 
     /// 保存
+    ///
+    /// 审计 P1-1 修复：返回实际持久化使用的 ID。
+    /// 同名标题 Upsert 时仓储复用既有行 id，调用方必须拿到真实 id
+    /// 而非入参对象的过期 id（否则后续 fetch/update/delete 全部 miss）。
     /// - Parameter page: page
-    func save(_ page: KnowledgePage) async throws
+    /// - Returns: 实际持久化使用的页面 ID
+    @discardableResult
+    func save(_ page: KnowledgePage) async throws -> UUID
 
     /// 删除
     /// - Parameter id: id
@@ -96,7 +102,8 @@ public final class NoOpKnowledgeRepository: KnowledgeRepository, Sendable {
     public init() {}
     public func fetchAll() async throws -> [KnowledgePage] { [] }
     public func fetch(id: UUID) async throws -> KnowledgePage? { nil }
-    public func save(_ page: KnowledgePage) async throws {}
+    @discardableResult
+    public func save(_ page: KnowledgePage) async throws -> UUID { page.id }
     public func delete(id: UUID) async throws {}
     public func search(query: String) async throws -> [KnowledgePage] { [] }
     public func fetchBacklinks(for id: UUID) async throws -> [UUID] { [] }

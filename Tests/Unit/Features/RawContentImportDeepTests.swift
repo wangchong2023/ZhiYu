@@ -4,7 +4,7 @@
 //
 //  系统层级：[Test] 单元测试
 //  核心职责：IngestImport 深度测试 — RawContent 原始内容导入（元数据/概念链接/清洗/Drain）、
-//            URL 文档导入、文件夹批量导入、prepareContent/applyConceptLinks 辅助。
+//            URL 文档导入、文件夹批量导入、applyConceptLinks 辅助。
 //
 
 import Dependencies
@@ -110,7 +110,7 @@ final class RawContentImportDeepTests: XCTestCase {
 
     func testIngestRawContentAppliesConceptLinks() async throws {
         // 预置已有页面，标题应被识别为概念
-        _ = try await pageStore.createPage(title: "已有概念", pageType: .concept, customIcon: nil, content: "概念内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
+        _ = try await pageStore.createPage(pageID: nil, title: "已有概念", pageType: .concept, customIcon: nil, content: "概念内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
 
         let page = try await service.ingestRawContent(
             title: "新页面",
@@ -123,7 +123,7 @@ final class RawContentImportDeepTests: XCTestCase {
     }
 
     func testIngestRawContentNoConceptLinksWhenNoMatch() async throws {
-        _ = try await pageStore.createPage(title: "不相关概念", pageType: .concept, customIcon: nil, content: "内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
+        _ = try await pageStore.createPage(pageID: nil, title: "不相关概念", pageType: .concept, customIcon: nil, content: "内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
 
         let originalContent = "这段内容没有匹配任何已有概念"
         let page = try await service.ingestRawContent(
@@ -349,8 +349,74 @@ final class RawContentImportDeepTests: XCTestCase {
         // mock 环境下 pipeline 可能降级，但不应崩溃
     }
 
+    /// 审计 P0-1 核心回归：深度扫描摄入后，磁盘 page_chunks 分块的 pageID
+    /// 必须与最终持久化页面的 id 严格一致。
+    /// 历史缺陷：IngestService 预生成 pageID 贯穿 pipeline 分块，但 anyCreatePage
+    /// 不传 pageID → 页面以新 UUID 落库 → 分块成孤儿（外键失败或永久孤儿），
+    /// LLMContextBuilder 按 chunk.pageID 检索必然 miss，AI 摄入内容永久不可召回。
+    func testIngestDeepScan_chunkPageIDMatchesPersistedPageID() async throws {
+        let content = "RAG pageID 契约回归测试内容。Swift 并发与 SQLite 持久化。"
+        let page = try await service.ingestRawContent(
+            title: "P0-1 契约页",
+            content: content,
+            type: .source,
+            forceDeepScan: true,
+            llmService: nil,
+            pageStore: pageStore
+        )
+
+        // 从物理库读取该页分块：pageID 必须等于持久化页面 id
+        let writer = try XCTUnwrap(DatabaseManager.shared.dbWriter, "测试环境应有可用 dbWriter")
+        let chunks = try await writer.read { db in
+            try PageChunk
+                .filter(PageChunk.Columns.pageID == page.id)
+                .fetchAll(db)
+        }
+        XCTAssertFalse(chunks.isEmpty, "深度扫描摄入必须产生分块并持久化")
+        for chunk in chunks {
+            XCTAssertEqual(
+                chunk.pageID, page.id,
+                "分块 pageID 必须与持久化页面 id 一致 (审计 P0-1)；孤儿分块将导致 RAG 检索永久 miss"
+            )
+        }
+    }
+
+    /// 审计 P1-1 回归：同名标题 Upsert 时 createPage 必须返回真实持久化 id，
+    /// 而非调用方传入的未持久化过期 id。
+    func testIngestSameTitleTwice_returnsPersistedIDWithoutOrphanChunks() async throws {
+        let content = "同名覆盖测试内容，第二次摄入应覆盖第一次。"
+        let first = try await service.ingestRawContent(
+            title: "同名契约页",
+            content: content,
+            type: .source,
+            forceDeepScan: true,
+            llmService: nil,
+            pageStore: pageStore
+        )
+        let second = try await service.ingestRawContent(
+            title: "同名契约页",
+            content: content + " 追加内容。",
+            type: .source,
+            forceDeepScan: true,
+            llmService: nil,
+            pageStore: pageStore
+        )
+
+        // Upsert 语义：同标题覆盖，id 保持不变
+        XCTAssertEqual(second.id, first.id, "同名标题 Upsert 必须复用既有页面 id")
+
+        // 分块 pageID 必须与真实页面 id 一致，不得残留孤儿分块
+        let writer = try XCTUnwrap(DatabaseManager.shared.dbWriter)
+        let chunkCount = try await writer.read { db in
+            try PageChunk
+                .filter(PageChunk.Columns.pageID == second.id)
+                .fetchCount(db)
+        }
+        XCTAssertGreaterThan(chunkCount, 0, "第二次摄入的分块必须挂在真实页面 id 下")
+    }
+
     func testApplyConceptLinksCaseInsensitive() async throws {
-        _ = try await pageStore.createPage(title: "Machine Learning", pageType: .concept, customIcon: nil, content: "内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
+        _ = try await pageStore.createPage(pageID: nil, title: "Machine Learning", pageType: .concept, customIcon: nil, content: "内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
 
         let page = try await service.ingestRawContent(
             title: "新页面",
@@ -365,8 +431,8 @@ final class RawContentImportDeepTests: XCTestCase {
     }
 
     func testApplyConceptLinksMatchesMultipleConcepts() async throws {
-        _ = try await pageStore.createPage(title: "概念A", pageType: .concept, customIcon: nil, content: "内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
-        _ = try await pageStore.createPage(title: "概念B", pageType: .concept, customIcon: nil, content: "内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
+        _ = try await pageStore.createPage(pageID: nil, title: "概念A", pageType: .concept, customIcon: nil, content: "内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
+        _ = try await pageStore.createPage(pageID: nil, title: "概念B", pageType: .concept, customIcon: nil, content: "内容", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
 
         let page = try await service.ingestRawContent(
             title: "多概念页面",

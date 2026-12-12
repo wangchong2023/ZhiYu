@@ -243,7 +243,7 @@ struct ImportRecordCard: View {
         case ImportRecordStatus.failed:
             Image(systemName: DesignTokens.Icons.errorCircle).foregroundStyle(.red)
         default:
-            ProgressView().scaleEffect(0.8)
+            ProgressView().scaleEffect(DesignTokens.Animations.inlineProgressScale)
         }
     }
 

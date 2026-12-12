@@ -63,6 +63,79 @@ final class MaintenanceServiceDeepTests: XCTestCase {
         await service.clearAllDeveloperData()
     }
 
+    // MARK: - 缺陷 #398 回归：resetDatabase 迁移失败必须显式上报，不得静默吞错
+
+    /// 重置失败（pageStore.resetDatabase 抛错）时：返回 false、不发布 pagesCleared、记录 .error 日志
+    func testClearAllDeveloperData_resetFailureReturnsFalseAndSuppressesEvent() async {
+        let failingStore = ResetFailingPageStoreCapabilities()
+        let spyLogger = MockLogger()
+
+        let service = withDependencies {
+            $0.pageStoreCapabilities = failingStore
+            $0.logger = spyLogger
+        } operation: {
+            MaintenanceService()
+        }
+
+        // 订阅 pagesCleared 事件（AppEventBus.publish 经 DispatchQueue.main.async 派发，需异步等待）
+        var receivedPagesCleared = false
+        let eventTask = Task { @MainActor in
+            for await event in AppEventBus.shared.subscribe().values {
+                if case .pagesCleared = event {
+                    receivedPagesCleared = true
+                    break
+                }
+            }
+        }
+
+        let succeeded = await service.clearAllDeveloperData()
+
+        XCTAssertFalse(succeeded, "重置失败时 clearAllDeveloperData 必须返回 false")
+        XCTAssertEqual(failingStore.resetDatabaseCallCount, 1, "应恰好调用一次 resetDatabase")
+        XCTAssertTrue(
+            spyLogger.logEntries.contains { $0.action == .error },
+            "重置失败必须记录 .error 级别日志供用户排查"
+        )
+
+        // 给事件总线一个派发窗口；失败路径下不应收到 pagesCleared
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        eventTask.cancel()
+        XCTAssertFalse(receivedPagesCleared, "重置失败时严禁发布 pagesCleared 事件误导 UI")
+    }
+
+    /// 重置成功时：返回 true 并发布 pagesCleared 事件、不记录错误日志
+    func testClearAllDeveloperData_resetSuccessReturnsTrueAndPublishesEvent() async {
+        let okStore = ResetSucceedingPageStoreCapabilities()
+        let spyLogger = MockLogger()
+
+        let service = withDependencies {
+            $0.pageStoreCapabilities = okStore
+            $0.logger = spyLogger
+        } operation: {
+            MaintenanceService()
+        }
+
+        var receivedPagesCleared = false
+        let eventTask = Task { @MainActor in
+            for await event in AppEventBus.shared.subscribe().values {
+                if case .pagesCleared = event {
+                    receivedPagesCleared = true
+                    break
+                }
+            }
+        }
+
+        let succeeded = await service.clearAllDeveloperData()
+
+        XCTAssertTrue(succeeded, "重置成功时 clearAllDeveloperData 必须返回 true")
+        XCTAssertEqual(okStore.resetDatabaseCallCount, 1, "应恰好调用一次 resetDatabase")
+        XCTAssertTrue(spyLogger.logEntries.allSatisfy { $0.action != .error }, "成功路径不应记录错误日志")
+
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        eventTask.cancel()
+        XCTAssertTrue(receivedPagesCleared, "重置成功必须发布 pagesCleared 事件")
+    }
+
     // MARK: - 切库恢复、防重入与空白名防御回归 (#320)
 
     /// generateInitialNotebooks 结束后应恢复用户原本选中的笔记本，而非停留在最后一个遍历的 Vault
@@ -264,4 +337,89 @@ final class FileImportFileStoreDeepTests: XCTestCase {
 
         XCTAssertNil(store.copyFile(at: tempDir, category: .file), "copyFile 必须拒绝目录路径")
     }
+}
+
+// MARK: - 缺陷 #398 回归专用 PageStore Stub
+
+/// resetDatabase 总是抛错的页面存储能力 Stub（模拟 erase 后迁移失败的空壳状态）
+private final class ResetFailingPageStoreCapabilities: AnyPageStoreCapabilities, @unchecked Sendable {
+    private(set) var resetDatabaseCallCount: Int = 0
+    let embeddingProvider: any EmbeddingProvider = NoOpEmbeddingProvider()
+
+    var pages: [KnowledgePage] { get async { [] } }
+    func fetchAllPages() async throws -> [KnowledgePage] { [] }
+    func reloadFromDisk() async {}
+    func replaceAllPages(_ newPages: [KnowledgePage]) async {}
+    func resetDatabase() async throws {
+        resetDatabaseCallCount += 1
+        throw DatabaseError.resetMigrationFailed(underlying: "simulated migration failure")
+    }
+    func performBatchWrite(_ block: @escaping @Sendable (Database) throws -> Void) async throws {}
+    func createPage(
+        pageID: UUID?, title: String, pageType: PageType, customIcon: String?,
+        content: String, tags: [String], sourceURL: String?, rawSnippet: String?,
+        fileSize: Int64?, sourceType: String?
+    ) async throws -> KnowledgePage {
+        KnowledgePage(id: pageID ?? UUID(), title: title, pageType: pageType, customIcon: customIcon, content: content, tags: tags, sourceURL: sourceURL, rawTextSnippet: rawSnippet, fileSize: fileSize, sourceType: sourceType)
+    }
+    @discardableResult
+    func anyCreatePage(
+        pageID: UUID?, title: String, pageType: PageType, customIcon: String?,
+        content: String, tags: [String], sourceURL: String?, rawSnippet: String?,
+        fileSize: Int64?, sourceType: String?, forceDeepScan: Bool
+    ) async -> KnowledgePage? {
+        KnowledgePage(id: pageID ?? UUID(), title: title, pageType: pageType, customIcon: customIcon, content: content, tags: tags, sourceURL: sourceURL, rawTextSnippet: rawSnippet, fileSize: fileSize, sourceType: sourceType)
+    }
+    func updatePage(_ page: KnowledgePage) async throws {}
+    func anyUpdatePage(_ page: KnowledgePage, forceDeepScan: Bool) async {}
+    func deletePage(_ page: KnowledgePage) async throws {}
+    func anyDeletePage(_ page: KnowledgePage) async {}
+    func syncRemotePage(_ page: KnowledgePage) async {}
+    func fetchBacklinksByID(for id: UUID) async -> [KnowledgePage] { [] }
+    func searchPages(query: String) async -> [KnowledgePage] { [] }
+    func renameTag(_ oldTag: String, to newTag: String) async {}
+    func deleteTag(_ tag: String) async {}
+    func seedDefaultContent(logger: @escaping @Sendable (LogAction, String, String) -> Void) async {}
+    func addLog(action: LogAction, target: String, details: String, duration: TimeInterval?, startTime: Date?, endTime: Date?, module: String?) {}
+    func getStorageStats() async -> StorageStats { StorageStats(databaseSize: 0, logsSize: 0, exportsSize: 0) }
+}
+
+/// resetDatabase 正常成功的页面存储能力 Stub
+private final class ResetSucceedingPageStoreCapabilities: AnyPageStoreCapabilities, @unchecked Sendable {
+    private(set) var resetDatabaseCallCount: Int = 0
+    let embeddingProvider: any EmbeddingProvider = NoOpEmbeddingProvider()
+
+    var pages: [KnowledgePage] { get async { [] } }
+    func fetchAllPages() async throws -> [KnowledgePage] { [] }
+    func reloadFromDisk() async {}
+    func replaceAllPages(_ newPages: [KnowledgePage]) async {}
+    func resetDatabase() async throws { resetDatabaseCallCount += 1 }
+    func performBatchWrite(_ block: @escaping @Sendable (Database) throws -> Void) async throws {}
+    func createPage(
+        pageID: UUID?, title: String, pageType: PageType, customIcon: String?,
+        content: String, tags: [String], sourceURL: String?, rawSnippet: String?,
+        fileSize: Int64?, sourceType: String?
+    ) async throws -> KnowledgePage {
+        KnowledgePage(id: pageID ?? UUID(), title: title, pageType: pageType, customIcon: customIcon, content: content, tags: tags, sourceURL: sourceURL, rawTextSnippet: rawSnippet, fileSize: fileSize, sourceType: sourceType)
+    }
+    @discardableResult
+    func anyCreatePage(
+        pageID: UUID?, title: String, pageType: PageType, customIcon: String?,
+        content: String, tags: [String], sourceURL: String?, rawSnippet: String?,
+        fileSize: Int64?, sourceType: String?, forceDeepScan: Bool
+    ) async -> KnowledgePage? {
+        KnowledgePage(id: pageID ?? UUID(), title: title, pageType: pageType, customIcon: customIcon, content: content, tags: tags, sourceURL: sourceURL, rawTextSnippet: rawSnippet, fileSize: fileSize, sourceType: sourceType)
+    }
+    func updatePage(_ page: KnowledgePage) async throws {}
+    func anyUpdatePage(_ page: KnowledgePage, forceDeepScan: Bool) async {}
+    func deletePage(_ page: KnowledgePage) async throws {}
+    func anyDeletePage(_ page: KnowledgePage) async {}
+    func syncRemotePage(_ page: KnowledgePage) async {}
+    func fetchBacklinksByID(for id: UUID) async -> [KnowledgePage] { [] }
+    func searchPages(query: String) async -> [KnowledgePage] { [] }
+    func renameTag(_ oldTag: String, to newTag: String) async {}
+    func deleteTag(_ tag: String) async {}
+    func seedDefaultContent(logger: @escaping @Sendable (LogAction, String, String) -> Void) async {}
+    func addLog(action: LogAction, target: String, details: String, duration: TimeInterval?, startTime: Date?, endTime: Date?, module: String?) {}
+    func getStorageStats() async -> StorageStats { StorageStats(databaseSize: 0, logsSize: 0, exportsSize: 0) }
 }

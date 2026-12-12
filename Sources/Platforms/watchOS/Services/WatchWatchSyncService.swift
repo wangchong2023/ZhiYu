@@ -17,9 +17,22 @@ import Dependencies
 
 /// watchOS 端同步实现
 final class WatchWatchSyncService: NSObject, WatchSyncProtocol, WCSessionDelegate {
+    private enum SyncStorageKeys {
+        static let appGroupSuite = "group.top.izhiyu.app"
+        static let pendingTextQueue = "watch_pending_text_queue"
+        static let todayCaptureCount = "watch_today_capture_count"
+        static let recentInsights = "watch_recent_insights"
+        static let lastCapturePreview = "watch_last_capture_preview"
+    }
+
     @Published var lastReceivedText: String = ""
     @Published var latestBriefing: String?
     @Published var isBriefingLoading: Bool = false
+    @Published var recentInsights: [String] = []
+    @Published var todayCaptureCount: Int = 0
+    @Published private(set) var pendingTextQueue: [String] = []
+
+    var pendingSyncCount: Int { pendingTextQueue.count }
     
     /// 激活状态提供者闭包，支持构造注入解耦测试
     private let activationStateProvider: () -> WCSessionActivationState
@@ -35,19 +48,46 @@ final class WatchWatchSyncService: NSObject, WatchSyncProtocol, WCSessionDelegat
     init(activationStateProvider: @escaping () -> WCSessionActivationState = { WCSession.default.activationState }) {
         self.activationStateProvider = activationStateProvider
         super.init()
+        loadPersistedSnapshot()
         if WCSession.isSupported() {
             WCSession.default.delegate = self
             WCSession.default.activate()
             triggerPendingTransfers()
         }
     }
-    
-    /// 将文字笔记数据发送给配对的 iPhone 宿主
+
+    private func loadPersistedSnapshot() {
+        let defaults = UserDefaults(suiteName: SyncStorageKeys.appGroupSuite)
+        pendingTextQueue = defaults?.stringArray(forKey: SyncStorageKeys.pendingTextQueue) ?? []
+        recentInsights = defaults?.stringArray(forKey: SyncStorageKeys.recentInsights) ?? []
+        todayCaptureCount = defaults?.integer(forKey: SyncStorageKeys.todayCaptureCount) ?? 0
+        lastReceivedText = defaults?.string(forKey: SyncStorageKeys.lastCapturePreview) ?? ""
+    }
+
+    private func persistSnapshot() {
+        let defaults = UserDefaults(suiteName: SyncStorageKeys.appGroupSuite)
+        defaults?.set(pendingTextQueue, forKey: SyncStorageKeys.pendingTextQueue)
+        defaults?.set(recentInsights, forKey: SyncStorageKeys.recentInsights)
+        defaults?.set(todayCaptureCount, forKey: SyncStorageKeys.todayCaptureCount)
+        defaults?.set(lastReceivedText, forKey: SyncStorageKeys.lastCapturePreview)
+    }
+
+    /// 将文字笔记数据发送给配对的 iPhone 宿主；断连时先入本地离线队列，恢复后自动补传
     /// - Parameter text: 待同步的文本内容
     func sendContent(_ text: String) {
-        guard currentActivationState == .activated else { return }
-        let userInfo = ["type": "new_page", "content": text, "date": Date()] as [String: Any]
-        WCSession.default.transferUserInfo(userInfo)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        todayCaptureCount += 1
+        lastReceivedText = trimmed
+
+        if currentActivationState == .activated {
+            let userInfo = ["type": "new_page", "content": trimmed, "date": Date()] as [String: Any]
+            WCSession.default.transferUserInfo(userInfo)
+        } else {
+            pendingTextQueue.append(trimmed)
+        }
+        persistSnapshot()
     }
     
     /// 分片传输大音频数据，支持断点续传自愈 (TC-WAT-03)
@@ -126,6 +166,16 @@ final class WatchWatchSyncService: NSObject, WatchSyncProtocol, WCSessionDelegat
         if hasUpdates {
             keyStore?.set(pendingTransfers, forKey: AppConstants.Keys.Storage.watchPendingAudioTransfers)
         }
+
+        if !pendingTextQueue.isEmpty {
+            let queued = pendingTextQueue
+            pendingTextQueue.removeAll()
+            for item in queued {
+                let userInfo = ["type": "new_page", "content": item, "date": Date()] as [String: Any]
+                session.transferUserInfo(userInfo)
+            }
+            persistSnapshot()
+        }
     }
     
     /// 向 iOS 端请求生成语音简报
@@ -163,6 +213,20 @@ final class WatchWatchSyncService: NSObject, WatchSyncProtocol, WCSessionDelegat
         }
     }
     
+    nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        let insights = applicationContext["recent_insights"] as? [String]
+        let captureCount = applicationContext["today_capture_count"] as? Int
+        Task { @MainActor in
+            if let insights {
+                self.recentInsights = insights
+            }
+            if let captureCount {
+                self.todayCaptureCount = captureCount
+            }
+            self.persistSnapshot()
+        }
+    }
+
     /// session回调
     /// - Parameter session: session
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {

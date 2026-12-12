@@ -35,7 +35,7 @@ struct SourceView: View {
                 }
             }
         }
-        .background(PageBackgroundView(accentColor: .appAccent))
+        .background(PageBackgroundView(accentColor: .appAccent).ignoresSafeArea())
     }
     
     private var header: some View {
