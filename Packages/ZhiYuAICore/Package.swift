@@ -68,7 +68,6 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../UFPCore"),
-        .package(path: "../UFPStorage"),
         .package(path: "../ZhiYuDomain"),
         .package(path: "\(opensrcRoot)/SwiftJSONSanitizer"),
         .package(path: "\(opensrcRoot)/PartialJSON"),
@@ -79,7 +78,6 @@ let package = Package(
             name: "ZhiYuAICore",
             dependencies: [
                 .product(name: "UFPCore", package: "UFPCore"),
-                .product(name: "UFPStorage", package: "UFPStorage"),
                 .product(name: "ZhiYuDomain", package: "ZhiYuDomain"),
                 .product(name: "SwiftJSONSanitizer", package: "SwiftJSONSanitizer"),
                 .product(name: "PartialJSON", package: "PartialJSON"),
