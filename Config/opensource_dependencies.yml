@@ -27,14 +27,14 @@ dependencies:
     purpose: "SQLite + FTS5 数据库引擎"
 
   - name: SwiftJSONSanitizer
-    upstream: "https://github.com/antigravity/SwiftJSONSanitizer.git"
+    upstream: "https://github.com/BeehiveInnovations/SwiftJSONSanitizer.git"
     version: "main"
     integration: project_yml_path
     license: MIT
     purpose: "JSON 安全解析与清洗"
 
   - name: PartialJSON
-    upstream: "https://github.com/antigravity/PartialJSON.git"
+    upstream: "https://github.com/itruf/PartialJSON.git"
     version: "main"
     integration: project_yml_path
     license: MIT

@@ -535,6 +535,7 @@ EXEMPT_STRINGS = {
     "Session invalidated.",
     # RemoteConfigService NetworkError.serverError 调试描述（A-19 决策：保持英文调试描述）
     "Fetch remote skills list failed.",
+    "Fetch compliance patch failed.",
     # 安全审计日志详情常量（CoreConstants.SecurityLogDetails/LogDetails，审计日志记录，保持英文以便跨语言一致性审计）
     "Critical: Failed",
     "Failed to",

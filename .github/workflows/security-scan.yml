@@ -34,26 +34,32 @@ jobs:
 
       - name: Install Build Toolchain
         run: |
-          brew install xcodegen
+          brew install xcodegen gettext
+
+      - name: Prepare Open-Source Dependencies
+        # 审计 P0-3：project.yml 开源库依赖 ${OPENSRC_ROOT} 本地路径，
+        # 干净 Runner 上必须先按注册表恢复依赖，xcodegen 生成物才有效
+        run: |
+          bash Tools/CI/prepare-opensource-deps.sh
 
       - name: Generate Xcode Project
         run: |
-          xcodegen generate
+          OPENSRC_ROOT="${OPENSRC_ROOT:-$HOME/opensrc}" bash Tools/scripts/run-quality-bootstrap.sh
 
       - name: Scan for Hardcoded Secrets
         run: |
           echo "🔍 扫描硬编码密钥/Token/IP..."
-          python3 Tools/Gatekeeper/Release/check_hardcoded_secrets.py
+          python3 Tools/ios/assert-release-hardcoded-secrets.py
 
       - name: Check Localization Compliance
         run: |
           echo "🔍 扫描硬编码中文和违规 tr() 调用..."
-          python3 Tools/Gatekeeper/Compliance/check_localization.py
+          python3 Tools/ios/check-code-localization.py
 
       - name: Audit SPM Dependencies
         run: |
           echo "🔍 审计 SPM 依赖安全版本..."
-          python3 Tools/CI/Analyze/audit_spm_dependencies.py
+          python3 Tools/CI/audit-arch-spm-deps.py
 
       - name: Verify iOS Build
         run: |
@@ -105,7 +111,7 @@ jobs:
       - name: Verify Reproducible Build
         run: |
           echo "🔨 验证确定性构建 (Reproducible Build)..."
-          bash Tools/CI/Analyze/verify_reproducible_build.sh
+          bash Tools/CI/check-pipeline-reproducible.sh
 
       - name: Security Audit Complete
         run: |

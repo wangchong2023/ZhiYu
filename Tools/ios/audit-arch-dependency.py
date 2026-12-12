@@ -204,13 +204,92 @@ def _audit_layer_directory(dir_path, forbidden_set, layer_name):
                 if file in EXCLUDE_FILES:
                     continue
                 file_path = os.path.join(root, file)
-                
+
                 # 检查是否有越级依赖违规
                 file_errors = check_file_dependencies(file_path, forbidden_set, layer_name)
                 for err in file_errors:
                     # 格式化输出为符合 Xcode 报错标准诊断行
                     print(f"{file_path}:{err['line']}: error: [Arch Dependency Violation] {err['message']}", file=sys.stderr)
                     violations += 1
+    return violations
+
+
+# ==============================================================================
+# MARK: - Domain 层 import 纯净性审计（审计 P1-10 门禁增强）
+# ==============================================================================
+
+# Domain (L1.5) 层禁止 import 的模块：
+#   - UI 框架（红线 1：领域层平台无关，禁止 UIKit/AppKit/SwiftUI/ActivityKit）
+#   - 存储引擎与开源库（依赖矩阵 L1.5→L1 禁用：GRDB/UFPStorage/ZIPFoundation 等，
+#     领域协议签名严禁暴露物理存储类型，如 GRDB Database）
+DOMAIN_FORBIDDEN_IMPORTS = {
+    "UIKit", "AppKit", "SwiftUI", "ActivityKit", "WatchKit",
+    "GRDB", "UFPStorage", "ZIPFoundation", "Lottie", "MarkdownUI",
+    "SwiftJSONSanitizer", "PartialJSON",
+}
+
+# 豁免文件：StoreCapabilities 的 GRDB Database 签名暴露属已知架构偏差（审计 P1-10），
+# 待 performBatchWrite 类型擦除重构完成后移除本豁免并收紧规则。
+DOMAIN_IMPORT_EXEMPT_FILES = {
+    "StoreCapabilities.swift",
+}
+
+# 预编译的禁用 import 匹配正则（从 _audit_domain_imports 拆出以满足圈复杂度门禁）
+_DOMAIN_FORBIDDEN_IMPORT_PATTERN = re.compile(
+    r'^\s*(?:@preconcurrency\s+)?import\s+(' +
+    '|'.join(map(re.escape, DOMAIN_FORBIDDEN_IMPORTS)) + r')\b'
+)
+
+
+def _collect_domain_violation(file_path, index, line):
+    """检测单行是否违规 import 被禁模块；违规则打印诊断并返回模块名，否则返回 None。"""
+    if '// arch_exempt' in line:
+        return None
+    match = _DOMAIN_FORBIDDEN_IMPORT_PATTERN.search(line)
+    if not match:
+        return None
+    module = match.group(1)
+    print(
+        f"{file_path}:{index}: error: [Domain Import Violation] "
+        f"领域层 (L1.5) 禁止 import '{module}'。"
+        f"领域层必须平台无关且不得依赖具体物理存储实现（依赖矩阵 L1.5→L1 禁用）。"
+        f"请通过定义在领域层的协议契约进行依赖倒置。",
+        file=sys.stderr,
+    )
+    return module
+
+
+def _audit_single_domain_file(file_path):
+    """审计单个 Domain 层文件的 import 纯净性，返回该文件违规数。"""
+    try:
+        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+            lines = f.readlines()
+    except Exception:
+        return 0
+    violations = 0
+    for index, line in enumerate(lines, 1):
+        if _collect_domain_violation(file_path, index, line):
+            violations += 1
+    return violations
+
+
+def _audit_domain_imports(dir_path):
+    """
+    审计 Domain (L1.5) 层文件的 import 纯净性，返回违规总数。
+
+    检测两类违规：
+      1. import 被禁 UI 框架 / 存储引擎 / 开源库（DOMAIN_FORBIDDEN_IMPORTS）
+      2. 文件在豁免清单内但违规 import 仍存在变化时不阻断（迁移期容忍）
+    """
+    violations = 0
+    for root, dirs, files in os.walk(dir_path):
+        dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS]
+        for file in files:
+            if not file.endswith(".swift") or file in EXCLUDE_FILES:
+                continue
+            if file in DOMAIN_IMPORT_EXEMPT_FILES:
+                continue
+            violations += _audit_single_domain_file(os.path.join(root, file))
     return violations
 
 
@@ -279,9 +358,15 @@ def run_architecture_audit():
         dir_path = LAYER_PATHS[layer_name]
         if not os.path.exists(dir_path):
             continue
-            
+
         print(f"🔍 [Arch Dependency] 正在审计 [{layer_name}] 层...")
         total_violations += _audit_layer_directory(dir_path, forbidden_set, layer_name)
+
+    # 4. Domain 层 import 纯净性审计（审计 P1-10 门禁增强：捕获 UI 框架与存储引擎越权 import）
+    domain_path = LAYER_PATHS["Domain"]
+    if os.path.exists(domain_path):
+        print("🔍 [Arch Dependency] 正在审计 [Domain] 层 import 纯净性...")
+        total_violations += _audit_domain_imports(domain_path)
 
     return total_violations
 

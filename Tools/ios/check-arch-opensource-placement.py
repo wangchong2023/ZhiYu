@@ -76,12 +76,12 @@ PHYSICAL_PLACEMENT_RULES = [
         "severity": "ERROR",
     },
     {
-        "adapter_file": "iOSFileArchiver.swift",
+        "adapter_file": "ZIPFoundationArchiver.swift",
         "expected_package": None,  # 平台适配器允许在 App Target 的 Platforms/ 目录
         "expected_subpath": None,
         "forbidden_paths": ["Features/", "Domain/", "Core/Base/"],
         "package_must_declare": [],
-        "description": "ZIP 文件压缩平台适配器 → 允许在 Platforms/iOS/Services/（平台层例外）",
+        "description": "ZIP 文件压缩平台适配器 → 允许在 Platforms/Apple/Services/（平台层例外，iOS/macOS 共享）",
         "severity": "WARNING",
     },
 ]

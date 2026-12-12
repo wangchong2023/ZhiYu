@@ -49,6 +49,8 @@ GATEKEEPER_AUDIT_STEPS = [
     ("三平台隔离与桌面弹窗规范审计", ["python3", "Tools/ios/audit-cross-platform-isolation.py"]),
     ("Swift 6 并发逃生舱水位线审计", ["python3", "Tools/ios/audit-concurrency-escapes.py"]),
     ("跨包同名类型冲突与白名单健康审计", ["python3", "Tools/ios/audit-cross-package-symbol-collisions.py"]),
+    # 审计 P1-12 修复：测试反模式门禁接线（--report-only：存量违规曝光不阻断，清零后改 --strict 熔断）
+    ("单元测试反模式审计 (报告模式)", ["python3", "Tools/CI/audit-test-anti-patterns.py", "--report-only"]),
 ]
 
 
