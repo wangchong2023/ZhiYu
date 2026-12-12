@@ -19,15 +19,18 @@ enum AppConfig {
     private struct ConfigData: Sendable {
         let network: [String: String]
         let security: [String: Bool]
+        /// security 段中的字符串值通道（如合规 Patch RSA 公钥 PEM，审计 P2-3）
+        let securityStrings: [String: String]
         let llmProviders: [String: String]
         let cdn: [String: String]
         let performanceNumbers: [String: Double]
         let performanceStrings: [String: String]
         let storage: [String: String]
-        
+
         static let empty = ConfigData(
             network: [:],
             security: [:],
+            securityStrings: [:],
             llmProviders: [:],
             cdn: [:],
             performanceNumbers: [:],
@@ -47,20 +50,24 @@ enum AppConfig {
         let network = json["network"] as? [String: String] ?? [:]
         
         var securityMap: [String: Bool] = [:]
+        var securityStringMap: [String: String] = [:]
         if let secDict = json["security"] as? [String: Any] {
             for (k, v) in secDict {
                 if let b = v as? Bool {
                     securityMap[k] = b
                 } else if let s = v as? String {
+                    // 字符串值保留原文（供合规公钥 PEM 等长文本使用），
+                    // 仅 "true"/"false" 语义值归一化为 Bool
+                    securityStringMap[k] = s
                     securityMap[k] = (s == SystemConstants.BooleanString.trueValue)
                 }
             }
         }
-        
+
         let llmProviders = json["llm_providers"] as? [String: String] ?? [:]
         let cdn = json["cdn"] as? [String: String] ?? [:]
         let storage = json["storage"] as? [String: String] ?? [:]
-        
+
         var perfNumbers: [String: Double] = [:]
         var perfStrings: [String: String] = [:]
         if let perfDict = json["performance"] as? [String: Any] {
@@ -72,10 +79,11 @@ enum AppConfig {
                 }
             }
         }
-        
+
         return ConfigData(
             network: network,
             security: securityMap,
+            securityStrings: securityStringMap,
             llmProviders: llmProviders,
             cdn: cdn,
             performanceNumbers: perfNumbers,
@@ -98,6 +106,8 @@ enum AppConfig {
         enum Security: String {
             /// 是否信任自签名证书（仅本地开发/联调开启，生产必须关闭）
             case allowSelfSignedCert = "allow_self_signed_cert"
+            /// 云端合规策略 Patch RSA 验签公钥（PEM，审计 P2-3：缺失时验签链路 fail-closed）
+            case compliancePublicKeyPEM = "compliance_public_key_pem"
         }
         
         enum Performance: String {
@@ -211,6 +221,11 @@ enum AppConfig {
 #else
         return false
 #endif
+    }
+
+    /// 云端合规策略 Patch RSA 验签公钥（PEM 文本；空串表示未配置，验签链路 fail-closed）
+    static var compliancePublicKeyPEM: String {
+        config.securityStrings[ConfigKey.Security.compliancePublicKeyPEM.rawValue] ?? ""
     }
 
     /// 生产后端地址校验：必须为 HTTPS 且主机非私网/环回/本地域名

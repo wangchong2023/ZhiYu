@@ -115,7 +115,12 @@ final class DatabaseManager: TestStateResettable {
 
         engine.vaultMigrator = migrator
         engine.globalMigrator = globalMigrator
+        configureEngineCallbacks()
+    }
 
+    /// 装配引擎回调闭包（完整性校验/签名/排空/状态/切换与降级广播）。
+    /// 从 `configureEngineIfNeeded` 拆出以满足函数体长度门禁，逻辑保持不变。
+    private func configureEngineCallbacks() {
         engine.integrityVerifier = { [weak self] url in
             guard let self else { return false }
             return try await self.verifyTargetIntegrity(at: url)
@@ -163,6 +168,22 @@ final class DatabaseManager: TestStateResettable {
                     name: .databaseDidSwitch,
                     object: nil,
                     userInfo: [StorageConstants.JSONKey.vaultID: vaultID]
+                )
+            }
+        }
+
+        // 审计 P1-4 修复：热切换失败降级到内存库时广播降级事件。
+        // 引擎降级后 state 复位为 .ready 且 .databaseDidSwitch 不触发，
+        // 若无本通知，SQLiteStore 等消费者的内存缓存将永久滞留旧 Vault 数据。
+        engine.onDatabaseSwitchDegraded = { vaultID, url in
+            Task { @MainActor in
+                NotificationCenter.default.post(
+                    name: .databaseSwitchDegraded,
+                    object: nil,
+                    userInfo: [
+                        StorageConstants.JSONKey.vaultID: vaultID,
+                        StorageConstants.JSONKey.url: url
+                    ]
                 )
             }
         }
@@ -227,27 +248,58 @@ final class DatabaseManager: TestStateResettable {
         }
     }
 
-    /// 校验热切换目标数据库完整性：HMAC 通过直接放行；若因强杀 WAL checkpoint 或盐值迁移导致签名过期，
-    /// 但只读 SQLite quick_check 确认物理文件完好，则发出安全通知并重签自愈；若文件物理损坏则阻断。
+    /// 校验热切换目标数据库完整性。
+    ///
+    /// 审计 P1-8 修复：原逻辑在「HMAC 不符但 quick_check 健康」时自动用当前内容重签放行，
+    /// 使防篡改校验退化为"文件能否打开"——攻击者篡改数据库后仍可被重新背书。
+    /// 现改为 fail-closed：签名不符即阻断切换，仅发出疑似篡改安全告警，
+    /// 重签必须由显式运维动作（`resignDatabaseSignature`）触发。
+    /// 合法的签名漂移（盐值迁移/强杀导致 WAL 未 checkpoint）由调用方在确认文件健康后显式重签。
     private func verifyTargetIntegrity(at url: URL) async throws -> Bool {
         if await SecurityManager.shared.verifyIntegrity(for: url) {
             return true
         }
         if isSQLiteFileHealthy(at: url) {
-            Logger.shared.warning("[DatabaseManager] Signature drifted for healthy SQLite file \(url.lastPathComponent); re-signing.")
+            // 文件物理完好但签名不符：可能是篡改，也可能是盐值迁移/WAL 未 checkpoint 的合法漂移。
+            // 不再自动重签放行，升级为疑似篡改告警并阻断，等待显式重签决策。
+            Logger.shared.error("[DatabaseManager] Signature mismatch on healthy SQLite file \(url.lastPathComponent); suspected tampering or signature drift — switch blocked, explicit re-sign required.")
             NotificationCenter.default.post(
                 name: .databaseIntegrityCheckFailed,
                 object: nil,
-                userInfo: [StorageConstants.JSONKey.url: url]
+                userInfo: [
+                    StorageConstants.JSONKey.url: url,
+                    "suspectedTampering": true
+                ]
             )
-            await SecurityManager.shared.updateSignature(for: url)
-            return true
+            throw NSError(
+                domain: StorageConstants.ErrorDomain.databaseManager,
+                code: SystemConstants.HTTPStatusCode.forbidden,
+                userInfo: [NSLocalizedDescriptionKey: L10n.Security.integrityTamperSuspected]
+            )
         }
         throw NSError(
             domain: StorageConstants.ErrorDomain.databaseManager,
             code: SystemConstants.HTTPStatusCode.forbidden,
             userInfo: [NSLocalizedDescriptionKey: L10n.Security.targetIntegrityVerificationFailed]
         )
+    }
+
+    /// 审计 P1-8：显式重签目标数据库签名（仅应在确认文件健康、排除篡改后由运维/维护入口调用）。
+    /// 幂等：若当前签名已通过校验则直接返回（不重复计算/落盘），
+    /// 测试侧可安全用于为引擎外预建的库文件补齐初始签名。
+    /// - Parameter url: 目标数据库文件 URL
+    func resignDatabaseSignature(at url: URL) async {
+        guard await SecurityManager.shared.verifyIntegrity(for: url) else {
+            // 签名缺失或不匹配：仅在文件物理健康时执行重签
+            guard isSQLiteFileHealthy(at: url) else {
+                Logger.shared.warning("[DatabaseManager] Refusing to re-sign unhealthy file \(url.lastPathComponent).")
+                return
+            }
+            Logger.shared.info("[DatabaseManager] Explicitly re-signing database \(url.lastPathComponent): \(L10n.Security.integrityResignRequired)")
+            await SecurityManager.shared.updateSignature(for: url)
+            return
+        }
+        // 签名已有效：无需重签
     }
 
     /// 校验物理文件具备合法 SQLite3 文件头（>=100 字节且魔数匹配），防止 0 字节截断文件在 quick_check 中误判为健康。
@@ -321,6 +373,9 @@ extension Notification.Name {
     static let databaseDidSwitch = Notification.Name("databaseDidSwitch")
     /// 数据库物理文件 HMAC 完整性校验失败时的全局广播通知。
     static let databaseIntegrityCheckFailed = Notification.Name("databaseIntegrityCheckFailed")
+    /// 审计 P1-4：多库热切换失败并降级到内存库时的全局广播通知。
+    /// userInfo 携带 `vaultID` 与目标 `url`；消费者必须驱逐过期内存缓存。
+    static let databaseSwitchDegraded = Notification.Name("databaseSwitchDegraded")
 }
 
 // MARK: - 物理隔离层强类型异常（已下沉至 UFPStorage）

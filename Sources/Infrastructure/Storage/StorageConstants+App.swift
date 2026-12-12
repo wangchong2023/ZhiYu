@@ -79,6 +79,8 @@ extension UFPStorage.StorageConstants {
         static let appBackupSuccess1 = "AppBackup_Success1"
         static let appBackupSuccess2 = "AppBackup_Success2"
         static let vaultFailed1 = "Vault_Failed1"
+        /// 审计 P1-4：预播种后恢复用户原笔记本失败（引擎已降级内存模式）
+        static let vaultRestoreFailed = "Vault_RestoreFailed"
     }
 
     // MARK: - 错误域 (Error Domain)

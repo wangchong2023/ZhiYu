@@ -23,6 +23,11 @@ public protocol RemoteConfigCapabilities: Sendable {
     /// - Returns: Agent 技能实体列表
     /// - Throws: 网络请求或 JSON 解码异常
     func fetchAgentSkills() async throws -> [AgentSkill]
+
+    /// 异步拉取云端合规策略 Patch 包并验签合并（审计 P2-3 接线：云端策略热更新入口）。
+    /// 实现必须完成 RSA 数字签名校验后才应用 Patch；签名非法或被篡改时静默失败不抛错。
+    /// - Throws: 网络请求或解码异常（不含验签失败——验签失败返回 false 不抛错）
+    func fetchAndApplyCompliancePatch() async throws -> Bool
 }
 
 // MARK: - NoOp 实现
@@ -32,6 +37,7 @@ public final class NoOpRemoteConfig: RemoteConfigCapabilities, Sendable {
     public init() {}
     public func fetchLLMManifests() async throws -> [LLMManifest] { [] }
     public func fetchAgentSkills() async throws -> [AgentSkill] { [] }
+    public func fetchAndApplyCompliancePatch() async throws -> Bool { false }
 }
 
 // MARK: - DependencyKey 注册

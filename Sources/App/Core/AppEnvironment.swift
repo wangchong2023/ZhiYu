@@ -128,6 +128,20 @@ final class AppEnvironment {
 
         // 5. 审查修复 MED-6: 启动安全检查 — 越狱检测
         performSecurityCheck()
+
+        // 6. 审计 P2-3 接线：云端合规策略 Patch 热更新（异步、fail-closed、失败不阻断启动）
+        fetchCompliancePatchIfNeeded()
+    }
+
+    /// 拉取云端合规策略 Patch 并验签合并（审计 P2-3）。
+    /// 未配置验签公钥或远端不可达时静默降级本地规则，不阻断启动。
+    private func fetchCompliancePatchIfNeeded() {
+        guard !AppConfig.compliancePublicKeyPEM.isEmpty else { return }
+        Task { @MainActor in
+            // inject_exempt: DI 就绪性检查——启动早期 RemoteConfig 可能尚未注册，resolveOptional 避免 fatalError
+            let remoteConfig = ServiceContainer.shared.resolveOptional((any RemoteConfigCapabilities).self)
+            _ = try? await remoteConfig?.fetchAndApplyCompliancePatch()
+        }
     }
 
     /// 启动安全检查：越狱检测（审查修复 MED-6）
@@ -149,29 +163,70 @@ final class AppEnvironment {
         #endif
     }
     
-    private enum DatabaseCompanionSuffix {
+    /// 数据库伴随文件后缀常量（internal 供回归测试复用，避免测试侧重复硬编码字面量）。
+    /// 语义：suffix 直接拼接到主库文件完整路径（source.path + suffix），
+    /// 主库路径为 App.sqlite / global.sqlite3 → App.sqlite-wal / global.sqlite3-shm 等。
+    enum DatabaseCompanionSuffix {
         static let primary = ""
         static let wal = "-wal"
         static let shm = "-shm"
         static let journal = "-journal"
     }
 
-    /// 主库与 WAL/SHM/journal 必须整体搬迁，避免遗漏已提交但未 checkpoint 的事务
-    private func migrateDatabaseFiles(from source: URL, to destination: URL, fileManager: FileManager) throws {
+    /// 主库与 WAL/SHM/journal 必须整体搬迁，避免遗漏已提交但未 checkpoint 的事务。
+    /// 审计 P1-2：组级回滚 — 任一分组（主库组或 global 库组）中途失败时，
+    /// 将该分组内已搬走的文件全部移回原位，避免半迁移状态被下次启动误判为完整库。
+    /// internal 可见性供回归测试直接调用（去魔鬼化常量 DatabaseCompanionSuffix 同源复用）。
+    /// nonisolated static：纯文件系统操作，不触碰 AppEnvironment 实例状态；
+    /// 回归测试可静态调用而无需实例化环境（避免触发 AppEnvironment.shared
+    /// 生产初始化链，锁定共享 DI 容器破坏测试隔离）
+    @discardableResult
+    nonisolated static func migrateDatabaseFiles(from source: URL, to destination: URL, fileManager: FileManager) throws -> [(from: URL, to: URL)] {
         let suffixes = [
             DatabaseCompanionSuffix.primary,
             DatabaseCompanionSuffix.wal,
             DatabaseCompanionSuffix.shm,
             DatabaseCompanionSuffix.journal
         ]
-        for suffix in suffixes {
-            let sourceFile = URL(fileURLWithPath: source.path + suffix)
-            let destinationFile = URL(fileURLWithPath: destination.path + suffix)
-            guard fileManager.fileExists(atPath: sourceFile.path),
-                  !fileManager.fileExists(atPath: destinationFile.path) else {
-                continue
+        // 记录本分组已成功搬迁的文件，用于失败时整体回滚
+        var migratedFiles: [(from: URL, to: URL)] = []
+        do {
+            for suffix in suffixes {
+                let sourceFile = URL(fileURLWithPath: source.path + suffix)
+                let destinationFile = URL(fileURLWithPath: destination.path + suffix)
+                guard fileManager.fileExists(atPath: sourceFile.path),
+                      !fileManager.fileExists(atPath: destinationFile.path) else {
+                    continue
+                }
+                try fileManager.moveItem(at: sourceFile, to: destinationFile)
+                migratedFiles.append((from: sourceFile, to: destinationFile))
             }
-            try fileManager.moveItem(at: sourceFile, to: destinationFile)
+            return migratedFiles
+        } catch {
+            Self.rollbackMigratedFiles(migratedFiles, fileManager: fileManager)
+            throw error
+        }
+    }
+
+    /// 审计 P1-2：将已搬迁文件逐个移回原位；回滚自身失败仅记日志（尽力而为，不再上抛）。
+    /// nonisolated static：与 migrateDatabaseFiles 同理由，供回归测试与组间回滚静态调用
+    nonisolated static func rollbackMigratedFiles(
+        _ migratedFiles: [(from: URL, to: URL)],
+        fileManager: FileManager
+    ) {
+        for item in migratedFiles {
+            do {
+                // 回滚前清理目标占位（极端情况下目标位置可能被其他进程重建）
+                if fileManager.fileExists(atPath: item.to.path) {
+                    try fileManager.removeItem(at: item.to)
+                }
+                try fileManager.moveItem(at: item.to, to: item.from)
+            } catch {
+                // 日志使用标识符式消息（L10n 门禁禁止 Logger 内自然语言句子）
+                Logger.shared.error(
+                    "DatabaseMigration_RollbackFailed: \(item.to.lastPathComponent), error: \(error)"
+                )
+            }
         }
     }
 
@@ -206,16 +261,28 @@ final class AppEnvironment {
             // 数据无缝热迁移（如果旧库存在且新库不存在）
             if fileManager.fileExists(atPath: oldDbURL.path) && !fileManager.fileExists(atPath: dbURL.path) {
                 Logger.shared.info("[AppEnvironment] Performing database App Group hot migration...")
-                try migrateDatabaseFiles(from: oldDbURL, to: dbURL, fileManager: fileManager)
+                // 审计 P1-2：组级回滚 — global 库组迁移失败时，主库组已搬文件整体移回，
+                // 避免"主库已在新位置、global 库仍在旧位置"的半迁移状态被下次启动误判
+                var primaryMigratedFiles: [(from: URL, to: URL)] = []
+                do {
+                    primaryMigratedFiles = try Self.migrateDatabaseFiles(
+                        from: oldDbURL,
+                        to: dbURL,
+                        fileManager: fileManager
+                    )
 
-                // 迁移关联文件 (如 global.sqlite3)
-                let oldGlobal = appSupport.appendingPathComponent(AppConstants.Storage.globalDatabaseName)
-                let newGlobal = baseGlobalURL.appendingPathComponent(AppConstants.Storage.globalDatabaseName)
-                if fileManager.fileExists(atPath: oldGlobal.path) && !fileManager.fileExists(atPath: newGlobal.path) {
-                    try migrateDatabaseFiles(from: oldGlobal, to: newGlobal, fileManager: fileManager)
+                    // 迁移关联文件 (如 global.sqlite3)
+                    let oldGlobal = appSupport.appendingPathComponent(AppConstants.Storage.globalDatabaseName)
+                    let newGlobal = baseGlobalURL.appendingPathComponent(AppConstants.Storage.globalDatabaseName)
+                    if fileManager.fileExists(atPath: oldGlobal.path) && !fileManager.fileExists(atPath: newGlobal.path) {
+                        try Self.migrateDatabaseFiles(from: oldGlobal, to: newGlobal, fileManager: fileManager)
+                    }
+                } catch {
+                    Self.rollbackMigratedFiles(primaryMigratedFiles, fileManager: fileManager)
+                    throw error
                 }
             }
-            
+
             try PersistentDatabaseBootstrapStrategy().setup(at: dbURL)
             Logger.shared.info("[AppEnvironment] Core database ready: \(dbURL.lastPathComponent)")
         } catch {

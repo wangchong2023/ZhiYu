@@ -57,11 +57,45 @@ public actor SQLiteStore: AnyPageStoreCapabilities {
         self.vectorRepository = vectorRepo
         self.governanceRepository = governanceRepo
         self.embeddingProvider = EmbeddingManager(repository: vectorRepo)
-        
+
         // 初始同步
         Task {
             await reloadFromDisk()
         }
+
+        // 审计 P1-4/P1-5 修复：订阅数据库切换/降级广播。
+        // 1. `.databaseDidSwitch`：热切换成功后重载 `_pages` 内存镜像前必须先清空，
+        //    否则 reloadFromDisk 的 `try?` 吞错语义会在读取失败时保留旧 Vault 页面
+        //    （宁可短暂为空，不可跨 Vault 残留）；
+        // 2. `.databaseSwitchDegraded`：切换失败降级到内存库时清空镜像，
+        //    避免 UI 继续展示旧 Vault 数据而底层已是空内存库。
+        startDatabaseSwitchObservers()
+    }
+
+    /// 订阅数据库热切换与降级广播（审计 P1-4/P1-5）。
+    /// 使用 `notifications(named:)` AsyncSequence，与 EmbeddingManager 的
+    /// Vault 隔离观察者模式保持一致；actor 生命周期内持续监听。
+    private nonisolated func startDatabaseSwitchObservers() {
+        Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: .databaseDidSwitch) {
+                guard let self else { break }
+                // 先清空再重载：消除读取失败时旧 Vault 页面残留的竞态窗口
+                await self.clearPagesCache()
+                await self.reloadFromDisk()
+            }
+        }
+        Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: .databaseSwitchDegraded) {
+                guard let self else { break }
+                // 降级后底层为全新空内存库：清空镜像，防止旧 Vault 页面残留被检索/展示
+                await self.clearPagesCache()
+            }
+        }
+    }
+
+    /// 清空页面内存镜像（降级场景专用；不触发磁盘重读，因底层已是空内存库）。
+    private func clearPagesCache() {
+        _pages = []
     }
 
     // MARK: - 基础访问 (AnyPageStoreCapabilities)
@@ -89,7 +123,13 @@ public actor SQLiteStore: AnyPageStoreCapabilities {
     // MARK: - 页面操作
 
     /// 创建Page
+    ///
+    /// 审计 P0-1/P1-1 修复：
+    /// 1. 支持调用方显式传入 `pageID`（RAG 摄入管道预生成的分块索引键必须贯穿到持久层）；
+    /// 2. 返回 Upsert 后的真实页面对象——同名标题覆盖时仓储会复用既有行 id，
+    ///    本地构造对象的 id 可能是未持久化的过期值。
     public func createPage(
+        pageID: UUID? = nil,
         title: String,
         pageType: PageType,
         customIcon: String? = nil,
@@ -101,12 +141,20 @@ public actor SQLiteStore: AnyPageStoreCapabilities {
         sourceType: String? = nil
     ) async throws -> KnowledgePage {
         let page = KnowledgePage(input: CreatePageInput(
+            pageID: pageID,
             title: title, pageType: pageType, customIcon: customIcon, content: content,
             tags: tags, sourceURL: sourceURL, rawSnippet: rawSnippet,
             fileSize: fileSize, sourceType: sourceType))
-        try await knowledgeRepository.save(page)
+        let savedID = try await knowledgeRepository.save(page)
+        // 同名标题 Upsert 时仓储复用既有行 id：以真实 id 修正返回对象，
+        // 避免调用方持有未持久化的过期 id 做后续 fetch/update/delete
+        let persistedPage = savedID == page.id ? page : {
+            var corrected = page
+            corrected.id = savedID
+            return corrected
+        }()
         await reloadFromDisk()
-        return page
+        return persistedPage
     }
     
     /// 更新Page
@@ -136,10 +184,17 @@ public actor SQLiteStore: AnyPageStoreCapabilities {
         // 核心步骤：直接使用绑定的局部 dbWriter 进行数据清空，不再强耦合 MainActor 全局单例
         try await writer.erase()
         _pages = []
-        
+
         // 🚨 极其重要：因为 erase() 会把全部表及 grdb_migrations 抹除，
-        // 必须立刻重新运行数据库迁移器来建立空表、触发器与 FTS 索引，从而保全数据库重置后的后续读写可用性
-        try await DatabaseManager.shared.migrate(writer)
+        // 必须立刻重新运行数据库迁移器来建立空表、触发器与 FTS 索引，从而保全数据库重置后的后续读写可用性。
+        // 失败时数据库已处于「空壳」状态（无表、无迁移记录），后续任何读写都会崩溃，
+        // 因此迁移失败必须向上抛出且绝不吞错——调用方（AppStore.resetDatabase）会将错误传递至
+        // 系统重置入口，由用户重试；同时不刷新签名，保持 file_signatures 与残留文件状态一致。
+        do {
+            try await DatabaseManager.shared.migrate(writer)
+        } catch {
+            throw DatabaseError.resetMigrationFailed(underlying: String(describing: error))
+        }
 
         await refreshDatabaseSignature()
     }
@@ -316,6 +371,7 @@ extension SQLiteStore {
 
     /// any创建Page
     public func anyCreatePage(
+        pageID: UUID?,
         title: String,
         pageType: PageType,
         customIcon: String?,
@@ -330,6 +386,7 @@ extension SQLiteStore {
         // Bug #136 修复：失败时返回 nil 而非空 KnowledgePage，让调用方感知失败
         do {
             return try await createPage(
+                pageID: pageID,
                 title: title,
                 pageType: pageType,
                 customIcon: customIcon,

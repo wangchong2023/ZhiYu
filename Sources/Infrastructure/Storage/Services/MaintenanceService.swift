@@ -71,7 +71,24 @@ public final class MaintenanceService {
            let previousSelectedVaultID,
            let previousDBURL,
            vaultService.selectedVaultID == previousSelectedVaultID {
-            try? await DatabaseManager.shared.switchDatabase(to: previousSelectedVaultID, at: previousDBURL)
+            do {
+                try await DatabaseManager.shared.switchDatabase(to: previousSelectedVaultID, at: previousDBURL)
+            } catch {
+                // 审计 P1-4 配套：恢复用户原笔记本失败时必须显式告警。
+                // 引擎此时已降级到内存库并广播 .databaseSwitchDegraded（SQLiteStore 等
+                // 消费者会清空缓存），但若无本日志，排障者无法区分「主动降级」与「恢复失败」。
+                Logger.shared.error(
+                    "[MaintenanceService] 预播种后恢复用户原笔记本失败，引擎已降级内存模式: \(error.localizedDescription)",
+                    error: error
+                )
+                // 同步写入结构化日志流，便于 Insight 排障面板检索
+                activeLogger.addLog(
+                    action: .error,
+                    target: vaultService.selectedVaultID?.uuidString ?? "unknown",
+                    details: StorageConstants.LogDetails.vaultRestoreFailed,
+                    module: StorageConstants.LogModule.maintenance
+                )
+            }
         }
         await vaultService.refreshAllPageCounts()
     }
@@ -216,10 +233,24 @@ public final class MaintenanceService {
     // MARK: - 系统重置
 
     /// 清除所有开发者数据 (重置系统)
-    public func clearAllDeveloperData() async {
+    /// - Returns: 是否重置成功。迁移失败时数据库处于空壳状态（审计 P2-13），
+    ///   此方法记录错误日志并返回 false，绝不发布 `.pagesCleared` 事件误导 UI。
+    @discardableResult
+    public func clearAllDeveloperData() async -> Bool {
         undoService?.clear()
-        try? await pageStore.resetDatabase()
+        do {
+            try await pageStore.resetDatabase()
+        } catch {
+            activeLogger.addLog(
+                action: .error,
+                target: StorageConstants.LogModule.maintenance,
+                details: "resetDatabase 失败，数据库可能处于空壳 schema 状态：\(error)",
+                module: StorageConstants.LogModule.maintenance
+            )
+            return false
+        }
         AppEventBus.shared.publish(.pagesCleared)
+        return true
     }
 
     // MARK: - 磁盘与日志

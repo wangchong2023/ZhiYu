@@ -77,11 +77,18 @@ class KeychainService: @unchecked Sendable {
         if status == errSecDuplicateItem {
             status = SecItemUpdate(baseQuery as CFDictionary, extra as CFDictionary)
         }
-        // 无签名本地调试/测试宿主缺失 keychain-access-groups entitlement 时，
-        // 避免回退到传统登录钥匙串触发反复弹窗，改用本地隔离回退存储。
+        // SR-08：缺失 keychain entitlement 的降级路径仅允许 DEBUG 构建（模拟器无签名调试）。
+        // Release/Ad-Hoc/TestFlight 构建必须强行抛出阻断，绝对禁止降级明文存储敏感数据。
         if status == errSecMissingEntitlement {
+            #if DEBUG // debug_exempt: SR-08 要求降级写仅限 DEBUG 构建，Release 必须抛错阻断
+            // 无签名本地调试/测试宿主缺失 keychain-access-groups entitlement 时，
+            // 避免回退到传统登录钥匙串触发反复弹窗，改用本地隔离回退存储。
             fallbackDefaults.set(value, forKey: fallbackKey(for: safeKey))
             return
+            #else
+            Logger.shared.error(" [KeychainService] missing_entitlement_blocked (\(safeKey)): \(status)")
+            throw KeychainError.storeFailed(status)
+            #endif
         }
         guard status == errSecSuccess else {
             Logger.shared.error(" [KeychainService]  (\(safeKey)): \(status)")
@@ -105,8 +112,14 @@ class KeychainService: @unchecked Sendable {
 
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
+        // SR-08：降级读取路径同样仅 DEBUG 可用；Release 构建抛错阻断，禁止明文回退读取
         if status == errSecMissingEntitlement {
+            #if DEBUG // debug_exempt: SR-08 要求降级读仅限 DEBUG 构建，Release 必须抛错阻断
             return fallbackDefaults.string(forKey: fallbackKey(for: safeKey))
+            #else
+            Logger.shared.error(" [KeychainService] missing_entitlement_blocked (\(safeKey)): \(status)")
+            throw KeychainError.retrieveFailed(status)
+            #endif
         }
 
         switch status {
@@ -130,9 +143,15 @@ class KeychainService: @unchecked Sendable {
         }
         let query = KeychainQueryHelper.baseQuery(serviceName: serviceName, key: safeKey)
         let status = SecItemDelete(query as CFDictionary)
+        // SR-08：降级删除路径同样仅 DEBUG 可用；Release 构建抛错阻断
         if status == errSecMissingEntitlement {
+            #if DEBUG // debug_exempt: SR-08 要求降级删仅限 DEBUG 构建，Release 必须抛错阻断
             fallbackDefaults.removeObject(forKey: fallbackKey(for: safeKey))
             return
+            #else
+            Logger.shared.error(" [KeychainService] missing_entitlement_blocked (\(safeKey)): \(status)")
+            throw KeychainError.deleteFailed(status)
+            #endif
         }
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw KeychainError.deleteFailed(status)

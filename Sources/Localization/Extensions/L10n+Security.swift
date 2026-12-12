@@ -46,12 +46,29 @@ extension L10n {
         public static var targetIntegrityVerificationFailed: String {
             Security.tr("targetHashMismatchDesc")
         }
+
+        /// 审计 P1-8：完整性签名不匹配且文件健康时，不再自动重签放行，
+        /// 升级为疑似篡改告警（需用户/运维确认后手动重签）
+        public static var integrityTamperSuspected: String {
+            tr("security.integrity.tamperSuspected")
+        }
+
+        /// 审计 P1-8：连接关闭后签名漂移需重新签名恢复完整性追踪的提示
+        public static var integrityResignRequired: String {
+            tr("security.integrity.resignRequired")
+        }
         
         /// 数据库连接安全验证失败，自动降级为只读瞬态内存模式提示
         public static var databaseCorrupted: String {
             tr("security.database.corrupted")
         }
-        
+
+        /// 审计 P1-4：笔记本切换失败降级为内存模式时的用户提示
+        /// （底层物理库已丢失，当前会话数据仅存于内存，重启后丢失）
+        public static var vaultSwitchDegraded: String {
+            tr("security.database.switchDegraded")
+        }
+
         /// 重试重新验证按钮文本
         public static var retryConnection: String {
             tr("security.database.retry")
