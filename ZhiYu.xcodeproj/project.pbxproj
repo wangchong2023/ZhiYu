@@ -8272,7 +8272,6 @@
 				6EFC8FE7E6C0116BB0046C48 /* Events */,
 				E371EACCB961DE6A8CD1D0A6 /* Haptic */,
 				68E8EC131787295DDE5F52DB /* Logger */,
-				47B7F50223785D112CE5A55D /* Notifications */,
 				777A8A15DE790BFCA1DD1A47 /* Onboarding */,
 				2345EDB3F474E6328D579ECE /* Performance */,
 				304E732FE8D967EAE1AF0BF7 /* Routing */,
@@ -8469,7 +8468,6 @@
 				320A0205FAF79FB4F94E5DDB /* AppModel.swift */,
 				71393680256E1D4C234A75FB /* ZhiYu-Bridging-Header.h */,
 				C4EC68E042EAA6E7B7935E44 /* Core */,
-				2115F83065C0AEC56C9DE707 /* Environment */,
 				C8E74FCDDCE8039B5F6EE38A /* Navigation */,
 				C479B2608261EDCEE8E31DA1 /* Overlays */,
 				5EED54F989290DF7B1EB559D /* Resources */,
@@ -8752,13 +8750,6 @@
 			path = Performance;
 			sourceTree = "<group>";
 		};
-		1E0F58796628768D83034575 /* Inputs */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Inputs;
-			sourceTree = "<group>";
-		};
 		1E25ACAA027E2E1B1135BBE6 /* Coordinator */ = {
 			isa = PBXGroup;
 			children = (
@@ -8878,13 +8869,6 @@
 				1FC1132E7698363C176F2CD3 /* TaskCenter+RunningStage.swift */,
 			);
 			path = Service;
-			sourceTree = "<group>";
-		};
-		2115F83065C0AEC56C9DE707 /* Environment */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Environment;
 			sourceTree = "<group>";
 		};
 		2345EDB3F474E6328D579ECE /* Performance */ = {
@@ -9031,13 +9015,6 @@
 				F883848C2B4B8495A951CC56 /* VaultStorageService.swift */,
 			);
 			path = Services;
-			sourceTree = "<group>";
-		};
-		284780AC4F5470A4168E9EF1 /* Decorators */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Decorators;
 			sourceTree = "<group>";
 		};
 		289FCDCFD18BB5589F294607 /* ChatComponentsSnapshots */ = {
@@ -9422,13 +9399,6 @@
 			path = Scenes;
 			sourceTree = "<group>";
 		};
-		3CF2C115B3C1A4A575921622 /* Common */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Common;
-			sourceTree = "<group>";
-		};
 		3E2231585BBBC0F6DC2F46EF /* Service */ = {
 			isa = PBXGroup;
 			children = (
@@ -9508,13 +9478,6 @@
 				8F725B13874E680780DF3596 /* WidgetAndWatchViews.swift */,
 			);
 			path = Shared;
-			sourceTree = "<group>";
-		};
-		47B7F50223785D112CE5A55D /* Notifications */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Notifications;
 			sourceTree = "<group>";
 		};
 		481C403F3D4133C6BA592B4A /* Sources */ = {
@@ -9774,13 +9737,6 @@
 				A8B495B9EA3267B7871A41C0 /* PDFKitRepresentedView.swift */,
 			);
 			path = Views;
-			sourceTree = "<group>";
-		};
-		5940B965DE05C006E9BDE987 /* Chips */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Chips;
 			sourceTree = "<group>";
 		};
 		5A352374ADA0B23B1E9550D2 /* Collaboration */ = {
@@ -10151,13 +10107,9 @@
 				600606E7B3411E32DC5BCE60 /* Banners */,
 				CCF361125EDFE998B887A7FC /* Buttons */,
 				93D0343E6546C68E32F975CA /* Cards */,
-				5940B965DE05C006E9BDE987 /* Chips */,
-				3CF2C115B3C1A4A575921622 /* Common */,
-				284780AC4F5470A4168E9EF1 /* Decorators */,
 				FBC531B36849C074BD93871D /* Editors */,
 				90B550F51B5C22D6B0678905 /* Feedback */,
 				12E39D1C54ECB62F42DDFA27 /* Image */,
-				1E0F58796628768D83034575 /* Inputs */,
 				AD2B420F8AB6DE2AAC3E031E /* Layout */,
 				B01215CE8924A892E3D2B13F /* Layouts */,
 				E8A682383F92DD4F8F855B27 /* Lists */,
@@ -10252,7 +10204,6 @@
 			children = (
 				61CA51538ABB56A6A349F579 /* .swiftlint.yml */,
 				F8D3055B548CC8670988415F /* Activity */,
-				C27176869E3F71C91C993CE4 /* Collaboration */,
 				7ECB9AD9684A1B103CF6C5E2 /* Extensions */,
 				16134ABBB7C448220ACCE030 /* Registrar */,
 				3A41C71991902958FC2F11A3 /* Scenes */,
@@ -11497,13 +11448,6 @@
 				5DB2ADE9C1BFD77056F62D1B /* Subscription */,
 			);
 			path = Domain;
-			sourceTree = "<group>";
-		};
-		C27176869E3F71C91C993CE4 /* Collaboration */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Collaboration;
 			sourceTree = "<group>";
 		};
 		C373247B4E04E52B2E2DC6A3 /* View */ = {
