@@ -249,6 +249,7 @@ private final class CountingPageStore: AnyPageStore, @unchecked Sendable {
     func resetDatabase() async throws {}
     func performBatchWrite(_ block: @escaping @Sendable (Database) throws -> Void) async throws {}
     func createPage(
+        pageID: UUID?,
         title: String,
         pageType: PageType,
         customIcon: String?,
@@ -263,9 +264,10 @@ private final class CountingPageStore: AnyPageStore, @unchecked Sendable {
             _createCount += 1
             _createdTitles.append(title)
         }
-        return KnowledgePage(title: title, pageType: pageType, customIcon: customIcon, content: content, tags: tags, sourceURL: sourceURL, rawTextSnippet: rawSnippet, fileSize: fileSize, sourceType: sourceType)
+        return KnowledgePage(id: pageID ?? UUID(), title: title, pageType: pageType, customIcon: customIcon, content: content, tags: tags, sourceURL: sourceURL, rawTextSnippet: rawSnippet, fileSize: fileSize, sourceType: sourceType)
     }
     func anyCreatePage(
+        pageID: UUID?,
         title: String,
         pageType: PageType,
         customIcon: String?,
@@ -281,7 +283,7 @@ private final class CountingPageStore: AnyPageStore, @unchecked Sendable {
             _createCount += 1
             _createdTitles.append(title)
         }
-        return KnowledgePage(title: title, pageType: pageType, customIcon: customIcon, content: content, tags: tags, sourceURL: sourceURL, rawTextSnippet: rawSnippet, fileSize: fileSize, sourceType: sourceType)
+        return KnowledgePage(id: pageID ?? UUID(), title: title, pageType: pageType, customIcon: customIcon, content: content, tags: tags, sourceURL: sourceURL, rawTextSnippet: rawSnippet, fileSize: fileSize, sourceType: sourceType)
     }
     func updatePage(_ page: KnowledgePage) async throws {}
     func anyUpdatePage(_ page: KnowledgePage, forceDeepScan: Bool) async {}

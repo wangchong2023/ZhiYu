@@ -46,10 +46,28 @@ final class VaultDataIsolationTests: XCTestCase {
         // 核心步骤 2.5：将 UserDefaults 播种标记预设为 true，严防 KnowledgeStore 后台异步 Task 自动播种冷启动引导数据干扰隔离测试
         UserDefaults.standard.set(true, forKey: "seeded_vault_\(vaultAID.uuidString)")
         UserDefaults.standard.set(true, forKey: "seeded_vault_\(vaultBID.uuidString)")
-        
+
         // 核心步骤 3：重置并搭建纯净的全 Mock 运行环境以防止 DI 服务泄漏与死锁
         ServiceContainer.shared.reset()
         setupFullMockEnvironment()
+
+        // 核心步骤 3.5：预建两个 vault 物理库并补齐完整性签名。
+        // 审计 P1-8 fail-closed：switchDatabase 对已存在的目标文件做 HMAC 校验，
+        // 引擎外预建的文件无签名会被 403 阻断；显式重签后切换校验方可通过。
+        // 必须置于 setupFullMockEnvironment() 之后：签名仓储（FileSignatureRepository）
+        // 由其注册，提前调用会因仓储未注册导致签名落盘失败。
+        let migrator = DatabaseManager.shared.migrator
+        let poolA = try DatabasePool(path: dbAURL.path)
+        try migrator.migrate(poolA)
+        let poolB = try DatabasePool(path: dbBURL.path)
+        try migrator.migrate(poolB)
+        // 签名前必须关闭连接池：close() 强刷 WAL checkpoint，主库文件字节就此稳定。
+        // 若池仍打开，迁移数据滞留 WAL、自动 checkpoint 会在签名后改写主库文件，
+        // 导致后续 HMAC 校验 mismatch（与引擎 releaseDatabaseConnection 先关后签同序）。
+        try poolA.close()
+        try poolB.close()
+        await DatabaseManager.shared.resignDatabaseSignature(at: dbAURL)
+        await DatabaseManager.shared.resignDatabaseSignature(at: dbBURL)
     }
     
     /// 单元测试的后置收尾清理工作
@@ -92,6 +110,7 @@ final class VaultDataIsolationTests: XCTestCase {
         let pageATitle = "专属于笔记本A的绝密构想"
         let pageAContent = "这是笔记本 A 中的专有内容，包含其独特的设计模式与架构规约。"
         _ = await storeA.anyCreatePage(
+            pageID: nil,
             title: pageATitle,
             pageType: .concept,
             customIcon: "doc.text.fill",
@@ -133,6 +152,7 @@ final class VaultDataIsolationTests: XCTestCase {
         let pageBTitle = "专属于笔记本B的独立规划"
         let pageBContent = "这是笔记本 B 中的专有内容，主要包括其独立的产品演进大纲与里程碑节点。"
         _ = await storeB.anyCreatePage(
+            pageID: nil,
             title: pageBTitle,
             pageType: .concept,
             customIcon: "chart.bar.fill",
@@ -158,7 +178,12 @@ final class VaultDataIsolationTests: XCTestCase {
         
         // 🔍 [调试] 在切回 A 之前，直接读取 A
         print("🔍 [Debug] Phase 3 切换回 A 前: A文件大小 = \(getFileSize(dbAURL)), 物理直接读取 A 的 pages = \(getPageCountDirectly(from: dbAURL))")
-        
+
+        // 阶段二期间本测试的只读调试辅助（getPageCountDirectly）会打开 A 库连接，
+        // 触发 WAL recovery/checkpoint 改写主库文件字节（合法签名漂移）。
+        // 切回前显式重签，使 P1-8 fail-closed 的 verifyTargetIntegrity 校验通过。
+        await DatabaseManager.shared.resignDatabaseSignature(at: dbAURL)
+
         try await DatabaseManager.shared.switchDatabase(to: vaultAID, at: dbAURL)
         
         // 🔍 [调试] 在切回 A 之后，但在 register 之前，直接读取 A
@@ -227,6 +252,7 @@ final class VaultDataIsolationTests: XCTestCase {
         // 1. 使用已有安全机制（anyCreatePage）写入旧页面，严禁编写硬编码的 SQL 语句
         let oldPageTitle = "即将被覆盖的过时构想"
         _ = await store.anyCreatePage(
+            pageID: nil,
             title: oldPageTitle,
             pageType: .concept,
             customIcon: "doc.text",
@@ -341,6 +367,7 @@ final class VaultDataIsolationTests: XCTestCase {
         
         // 1. 使用已有机制（anyCreatePage）写入测试数据，严禁硬编码 SQL
         _ = await store.anyCreatePage(
+            pageID: nil,
             title: "待清除的页面",
             pageType: .entity,
             customIcon: "doc",

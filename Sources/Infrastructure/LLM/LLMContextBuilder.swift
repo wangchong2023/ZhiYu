@@ -232,12 +232,19 @@ struct LLMContextBuilder: Sendable {
 
     // MARK: - Ingest Prompt Builder
     /// 构建导入摄取Prompt
+    ///
+    /// 审计 P1-6 修复：rawContent 来自不可信外部文档（间接 prompt 注入载体）且可能含 PII，
+    /// 外发前必须经 PromptSecurityGuard 全量防护（零宽剥离 → PIIMasker 脱敏 →
+    /// OWASP 注入拦截 → 定界符中和），并用 XML 沙箱包裹划清指令/数据边界。
     /// - Parameter title: title
     /// - Parameter rawContent: rawContent
     /// - Parameter pages: pages
     /// - Returns: 字符串
     func buildIngestPrompt(title: String, rawContent: String, pages: [any KnowledgePageRepresentable]) -> String {
         let existingTitles = pages.map(\.title).joined(separator: ", ")
+        // 标题同样属外部可控输入，一并消毒
+        let safeTitle = PromptSecurityGuard.shared.sanitize(title)
+        let safeContent = PromptSecurityGuard.shared.wrapInSandbox(rawContent)
 
         return """
         \(L10n.AI.LLM.Ingest.compileInstruction)
@@ -252,19 +259,19 @@ struct LLMContextBuilder: Sendable {
 
         \(L10n.AI.LLM.Ingest.existingPages)\(existingTitles)
 
-        \(L10n.AI.LLM.Ingest.rawTitle)\(title)
+        \(L10n.AI.LLM.Ingest.rawTitle)\(safeTitle)
 
         \(L10n.AI.LLM.Ingest.rawContent)
-        \(rawContent)
+        \(safeContent)
 
         ---
         ##  (Schema Rules)
-        
 
-        1. ** (entity)**: 
-        2. ** (concept)**: 
 
-         JSON 
+        1. ** (entity)**:
+        2. ** (concept)**:
+
+         JSON
         {
           "compiledContent": "\(L10n.AI.LLM.Ingest.jsonCompiledContent)",
           "suggestedTags": ["\(L10n.AI.LLM.Ingest.jsonSuggestedTags)1", "\(L10n.AI.LLM.Ingest.jsonSuggestedTags)2"],
@@ -277,17 +284,21 @@ struct LLMContextBuilder: Sendable {
 
     // MARK: - Query Rewrite Builder
     /// 构建RewritePrompt
+    ///
+    /// 审计 P1-6 修复：query 属用户/外部可控输入，外发前经 PromptSecurityGuard
+    /// 全量防护（PII 脱敏 + 注入拦截 + 定界符中和）。
     /// - Parameter query: query
     /// - Returns: 字符串
     func buildRewritePrompt(query: String) -> String {
-        """
+        let safeQuery = PromptSecurityGuard.shared.sanitize(query)
+        return """
         \(L10n.AI.Prompt.QueryRewrite.instruction)
         \(L10n.AI.Prompt.QueryRewrite.rules)
         1. \(L10n.AI.Prompt.QueryRewrite.rule1)
         2. \(L10n.AI.Prompt.QueryRewrite.rule2)
         3. \(L10n.AI.Prompt.QueryRewrite.rule3)
         4. \(L10n.AI.Prompt.QueryRewrite.rule4)
-        \(L10n.AI.Prompt.QueryRewrite.userQuery): \(query)
+        \(L10n.AI.Prompt.QueryRewrite.userQuery): \(safeQuery)
         \(L10n.AI.Prompt.QueryRewrite.footer)
 
         """

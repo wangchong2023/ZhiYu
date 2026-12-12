@@ -377,7 +377,7 @@ final class NoOpRepositoryAndServiceSupplementTests: XCTestCase {
     /// NoOpPageStoreCapabilities createPage 应返回传入参数构造的页面
     func testNoOpPageStoreCapabilitiesCreatePageKeepsParameters() async throws {
         let store = NoOpPageStoreCapabilities()
-        let page = try await store.createPage(title: "test", pageType: .concept, customIcon: nil, content: "content", tags: ["tag"], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
+        let page = try await store.createPage(pageID: nil, title: "test", pageType: .concept, customIcon: nil, content: "content", tags: ["tag"], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil)
         XCTAssertEqual(page.title, "test")
         XCTAssertEqual(page.content, "content")
     }
@@ -394,7 +394,7 @@ final class NoOpRepositoryAndServiceSupplementTests: XCTestCase {
     /// NoOpPageStoreCapabilities anyCreatePage 应不崩溃
     func testNoOpPageStoreCapabilitiesAnyCreatePageNoCrash() async {
         let store = NoOpPageStoreCapabilities()
-        _ = await store.anyCreatePage(title: "test", pageType: .concept, customIcon: nil, content: "content", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil, forceDeepScan: false)
+        _ = await store.anyCreatePage(pageID: nil, title: "test", pageType: .concept, customIcon: nil, content: "content", tags: [], sourceURL: nil, rawSnippet: nil, fileSize: nil, sourceType: nil, forceDeepScan: false)
     }
 
     /// NoOpPageStoreCapabilities anyUpdatePage/anyDeletePage 应不崩溃

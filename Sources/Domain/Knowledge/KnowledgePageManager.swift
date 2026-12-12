@@ -114,9 +114,13 @@ public final class KnowledgePageManager {
     }
 
     /// 执行创建页面的原子操作，将变更应用到持久层并更新快照。
+    ///
+    /// 审计 P0-1 修复：支持调用方显式传入 `pageID`，保证 RAG 分块索引键
+    /// 与持久化页面 id 全程一致；为 nil 时由存储层生成新 UUID。
     @discardableResult
     /// 创建知识页面
     public func createPage(
+        pageID: UUID? = nil,
         title: String,
         pageType: PageType,
         customIcon: String? = nil,
@@ -132,12 +136,14 @@ public final class KnowledgePageManager {
 
         // 构造初始页面并执行处理器
         let initialPage = KnowledgePage(input: CreatePageInput(
+            pageID: pageID,
             title: title, pageType: pageType, customIcon: customIcon, content: content,
             tags: tags, sourceURL: sourceURL, rawSnippet: rawSnippet,
             fileSize: fileSize, sourceType: sourceType))
         let processedPage = await applyProcessors(to: initialPage)
 
         let page = try await pageStore.createPage(
+            pageID: processedPage.id,
             title: processedPage.title,
             pageType: processedPage.pageType,
             customIcon: processedPage.customIcon,
@@ -208,6 +214,9 @@ public final class KnowledgePageManager {
         activeRAGSyncTasks.removeValue(forKey: page.id)?.cancel()
         undoService?.pushSnapshot(currentPages)
         try await pageStore.deletePage(page)
+        // 审计 P1-3 修复：同步清理向量缓存与磁盘分块，
+        // 否则已删除页面的向量继续参与 RAG 召回（单 Vault 内永不自愈）
+        await embeddingProvider.removeEmbeddings(for: page.id)
         // 缺陷 #84 修复：删除也是数据变更，与 create/update/rename 一致标记备份脏位，
         // 否则备份/崩溃恢复系统不感知删除这一变更
         backupService.markDirty()

@@ -67,6 +67,8 @@ public protocol AnyPageStore: MonitorableStore, Sendable {
     /// 创建一个新知识页面并持久化。
     ///
     /// - Parameters:
+    ///   - pageID: 显式指定的页面 ID（审计 P0-1 修复）。RAG 摄入等调用方预生成 pageID
+    ///     时必须传入，保证分块索引键与持久化页面 id 一致；nil 时由存储层生成新 UUID。
     ///   - title: 页面标题，需全局唯一。
     ///   - pageType: 知识页面的类型 (如概念、实体、源码等)。
     ///   - customIcon: 可选的自定义图标符号。
@@ -76,9 +78,10 @@ public protocol AnyPageStore: MonitorableStore, Sendable {
     ///   - rawSnippet: 从源文件中提取出的原始文本片段预览。
     ///   - fileSize: 数据源文件的物理大小。
     ///   - sourceType: 源类型（如 PDF、DOCX 等）。
-    /// - Returns: 返回成功持久化后的知识页面模型。
+    /// - Returns: 返回成功持久化后的知识页面模型（id 为 Upsert 后的真实 ID）。
     /// - Throws: 异常于标题重复或数据库存储写入出错。
     func createPage(
+        pageID: UUID?,
         title: String,
         pageType: PageType,
         customIcon: String?,
@@ -93,6 +96,7 @@ public protocol AnyPageStore: MonitorableStore, Sendable {
     /// 创建一个新知识页面 (类型抹除封装版，忽略内部抛出的异常并提供默认填充)。
     ///
     /// - Parameters:
+    ///   - pageID: 显式指定的页面 ID（审计 P0-1 修复），语义同 `createPage`。
     ///   - title: 页面标题。
     ///   - pageType: 知识页面类型。
     ///   - customIcon: 自定义图标。
@@ -108,6 +112,7 @@ public protocol AnyPageStore: MonitorableStore, Sendable {
 
     /// any创建Page
     func anyCreatePage(
+        pageID: UUID?,
         title: String,
         pageType: PageType,
         customIcon: String?,
@@ -250,19 +255,21 @@ public final class NoOpPageStoreCapabilities: AnyPageStoreCapabilities, Sendable
     public func resetDatabase() async throws {}
     public func performBatchWrite(_ block: @escaping @Sendable (Database) throws -> Void) async throws {}
     public func createPage(
+        pageID: UUID?,
         title: String, pageType: PageType, customIcon: String?, content: String,
         tags: [String], sourceURL: String?, rawSnippet: String?, fileSize: Int64?, sourceType: String?
     ) async throws -> KnowledgePage {
-        makePageFromInput(title: title, pageType: pageType, customIcon: customIcon, content: content,
+        makePageFromInput(pageID: pageID, title: title, pageType: pageType, customIcon: customIcon, content: content,
                           tags: tags, sourceURL: sourceURL, rawSnippet: rawSnippet,
                           fileSize: fileSize, sourceType: sourceType)
     }
     public func anyCreatePage(
+        pageID: UUID?,
         title: String, pageType: PageType, customIcon: String?, content: String,
         tags: [String], sourceURL: String?, rawSnippet: String?, fileSize: Int64?, sourceType: String?,
         forceDeepScan: Bool
     ) async -> KnowledgePage? {
-        makePageFromInput(title: title, pageType: pageType, customIcon: customIcon, content: content,
+        makePageFromInput(pageID: pageID, title: title, pageType: pageType, customIcon: customIcon, content: content,
                           tags: tags, sourceURL: sourceURL, rawSnippet: rawSnippet,
                           fileSize: fileSize, sourceType: sourceType)
     }
@@ -270,10 +277,12 @@ public final class NoOpPageStoreCapabilities: AnyPageStoreCapabilities, Sendable
     /// 统一构造 KnowledgePage，消除 createPage 与 anyCreatePage 间重复的
     /// `KnowledgePage(input: CreatePageInput(...))` 构造模式。
     private func makePageFromInput(
+        pageID: UUID?,
         title: String, pageType: PageType, customIcon: String?, content: String,
         tags: [String], sourceURL: String?, rawSnippet: String?, fileSize: Int64?, sourceType: String?
     ) -> KnowledgePage {
         KnowledgePage(input: CreatePageInput(
+            pageID: pageID,
             title: title, pageType: pageType, customIcon: customIcon, content: content,
             tags: tags, sourceURL: sourceURL, rawSnippet: rawSnippet,
             fileSize: fileSize, sourceType: sourceType))

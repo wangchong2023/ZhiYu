@@ -231,6 +231,7 @@ final class AppStoreExtensionsTests: XCTestCase {
     func testAnyCreatePage_CreatesPage() async {
         let initialCount = store.totalPages
         _ = await store.anyCreatePage(
+            pageID: nil,
             title: "AnyCreate",
             pageType: .concept,
             customIcon: nil,

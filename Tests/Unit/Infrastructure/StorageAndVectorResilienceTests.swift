@@ -252,9 +252,12 @@ private final class MockEmbeddingProvider: EmbeddingProvider, @unchecked Sendabl
     func getAllEmbeddings() async -> [UUID: [Float]] { await inner.getAllEmbeddings() }
     func syncEmbeddings(pages: [KnowledgePage]) async { await inner.syncEmbeddings(pages: pages) }
     func updateEmbedding(for page: KnowledgePage) async { await inner.updateEmbedding(for: page) }
-    func indexChunks(pageID: UUID, chunks: [PageChunk]) async {
+    func indexChunks(pageID: UUID, chunks: [PageChunk]) async -> Bool {
         didCallIndexChunks = true
+        return true
     }
+
+    func removeEmbeddings(for pageID: UUID) async { await inner.removeEmbeddings(for: pageID) }
     func vectorizeChunks(chunks: [String]) async -> [[Float]] { await inner.vectorizeChunks(chunks: chunks) }
     func search(query: String, topK: Int) async -> [(id: UUID, score: Float)] { await inner.search(query: query, topK: topK) }
     func multiQuerySearch(query: String, topK: Int) async -> [(chunk: PageChunk, score: Float)] { await inner.multiQuerySearch(query: query, topK: topK) }

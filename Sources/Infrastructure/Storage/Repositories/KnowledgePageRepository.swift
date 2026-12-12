@@ -22,10 +22,14 @@ final class KnowledgePageRepository: KnowledgeRepository, DatabaseWriterProvider
 
     // MARK: - 页面操作 (CRUD)
 
-    /// 保存单个页面
-    func save(_ page: KnowledgePage) async throws {
+    /// 保存单个页面，返回实际持久化使用的 ID。
+    ///
+    /// 审计 P1-1 修复：同名标题 Upsert 时仓储复用既有行 id，
+    /// 调用方必须拿到真实 id 而非入参对象的过期 id。
+    @discardableResult
+    func save(_ page: KnowledgePage) async throws -> UUID {
         let writer = try await dbWriter
-        _ = try await writer.write { db in
+        return try await writer.write { db in
             try self.save(page, in: db)
         }
     }

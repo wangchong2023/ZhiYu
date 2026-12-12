@@ -188,6 +188,7 @@ final class ConfigurablePageStoreCapabilities: AnyPageStoreCapabilities, @unchec
     func resetDatabase() async throws {}
     func performBatchWrite(_ block: @escaping @Sendable (Database) throws -> Void) async throws {}
     func createPage(
+        pageID: UUID?,
         title: String,
         pageType: PageType,
         customIcon: String?,
@@ -198,10 +199,11 @@ final class ConfigurablePageStoreCapabilities: AnyPageStoreCapabilities, @unchec
         fileSize: Int64?,
         sourceType: String?
     ) async throws -> KnowledgePage {
-        KnowledgePage(title: title, pageType: pageType, customIcon: customIcon, content: content, tags: tags, sourceURL: sourceURL, rawTextSnippet: rawSnippet, fileSize: fileSize, sourceType: sourceType)
+        KnowledgePage(id: pageID ?? UUID(), title: title, pageType: pageType, customIcon: customIcon, content: content, tags: tags, sourceURL: sourceURL, rawTextSnippet: rawSnippet, fileSize: fileSize, sourceType: sourceType)
     }
     @discardableResult
     func anyCreatePage(
+        pageID: UUID?,
         title: String,
         pageType: PageType,
         customIcon: String?,
@@ -213,7 +215,7 @@ final class ConfigurablePageStoreCapabilities: AnyPageStoreCapabilities, @unchec
         sourceType: String?,
         forceDeepScan: Bool
     ) async -> KnowledgePage? {
-        KnowledgePage(title: title, pageType: pageType, customIcon: customIcon, content: content, tags: tags, sourceURL: sourceURL, rawTextSnippet: rawSnippet, fileSize: fileSize, sourceType: sourceType)
+        KnowledgePage(id: pageID ?? UUID(), title: title, pageType: pageType, customIcon: customIcon, content: content, tags: tags, sourceURL: sourceURL, rawTextSnippet: rawSnippet, fileSize: fileSize, sourceType: sourceType)
     }
     func updatePage(_ page: KnowledgePage) async throws {}
     func anyUpdatePage(_ page: KnowledgePage, forceDeepScan: Bool) async {}
@@ -257,7 +259,8 @@ final class ConfigurableKnowledgeRepository: KnowledgeRepository, @unchecked Sen
         return stubAllPages
     }
     func fetch(id: UUID) async throws -> KnowledgePage? { nil }
-    func save(_ page: KnowledgePage) async throws {}
+    @discardableResult
+    func save(_ page: KnowledgePage) async throws -> UUID { page.id }
     func delete(id: UUID) async throws {}
     func search(query: String) async throws -> [KnowledgePage] { [] }
     func fetchBacklinks(for id: UUID) async throws -> [UUID] { [] }

@@ -210,6 +210,8 @@ final class DatabaseManagerLifecycleTests: XCTestCase {
         XCTAssertEqual(Notification.Name.databaseDidSwitch.rawValue, "databaseDidSwitch")
         XCTAssertEqual(Notification.Name.databaseIntegrityCheckFailed.rawValue, "databaseIntegrityCheckFailed")
         XCTAssertEqual(Notification.Name.databaseStateDidChange.rawValue, "databaseStateDidChange")
+        // 审计 P1-4：热切换失败降级广播通知名
+        XCTAssertEqual(Notification.Name.databaseSwitchDegraded.rawValue, "databaseSwitchDegraded")
     }
 
     // MARK: - DatabaseError 新增 case

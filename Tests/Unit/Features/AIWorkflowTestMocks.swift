@@ -126,7 +126,8 @@ final class AIWorkflowMockKnowledgeRepository: KnowledgeRepository, @unchecked S
     }
 
     func fetch(id: UUID) async throws -> KnowledgePage? { stubPages.first { $0.id == id } }
-    func save(_ page: KnowledgePage) async throws {}
+    @discardableResult
+    func save(_ page: KnowledgePage) async throws -> UUID { page.id }
     func delete(id: UUID) async throws {}
     func search(query: String) async throws -> [KnowledgePage] { [] }
     func fetchBacklinks(for id: UUID) async throws -> [UUID] { [] }
@@ -153,7 +154,8 @@ final class AIWorkflowMockEmbeddingProvider: EmbeddingProvider, @unchecked Senda
     func getAllEmbeddings() async -> [UUID: [Float]] { [:] }
     func syncEmbeddings(pages: [KnowledgePage]) async {}
     func updateEmbedding(for page: KnowledgePage) async {}
-    func indexChunks(pageID: UUID, chunks: [PageChunk]) async {}
+    func indexChunks(pageID: UUID, chunks: [PageChunk]) async -> Bool { true }
+    func removeEmbeddings(for pageID: UUID) async {}
     func vectorizeChunks(chunks: [String]) async -> [[Float]] { [] }
     func search(query: String, topK: Int) async -> [(id: UUID, score: Float)] {
         Array(stubSearchResults.prefix(topK))

@@ -202,7 +202,10 @@ public final class KnowledgeStore {
     @discardableResult
 
     /// 创建Page
+    ///
+    /// 审计 P0-1 修复：支持显式传入 `pageID` 贯穿到持久层（RAG 分块索引键一致性）。
     public func createPage(
+        pageID: UUID? = nil,
         title: String,
         pageType: PageType,
         customIcon: String? = nil,
@@ -214,6 +217,7 @@ public final class KnowledgeStore {
         sourceType: String? = nil
     ) async -> KnowledgePage {
         let page = (try? await pageManager.createPage(
+            pageID: pageID,
             title: title,
             pageType: pageType,
             customIcon: customIcon,

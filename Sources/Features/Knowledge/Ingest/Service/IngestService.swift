@@ -61,25 +61,22 @@ actor IngestService: IngestServiceProtocol {
         do {
             let pageID = UUID()
 
-            // 1. 内容脱敏及 RAG 摄入预处理
-            let processedContent = await prepareContent(
-                content,
-                pageID: pageID,
-                forceDeepScan: forceDeepScan,
-                llmService: llmService,
-                pageStore: pageStore
-            )
+            // 1. 内容脱敏（深度扫描的 RAG 分块/向量索引在页面落库后执行，见步骤 3）
+            let sanitized = PromptSanitizer.shared.sanitize(content)
 
             // 2. 创建包含归档信息的原始页面
             // Bug #136 修复：anyCreatePage 失败时返回 nil，由统一 catch 释放事务许可，避免双重 decrement
+            // 审计 P0-1 修复：pageID 必须贯穿到存储层——否则分块以孤儿 id 落库
+            // （外键约束失败或永久孤儿），LLMContextBuilder 按 chunk.pageID 检索必然 miss
             guard let rawPage = await pageStore.anyCreatePage(
+                pageID: pageID,
                 title: title,
                 pageType: type,
                 customIcon: nil,
-                content: processedContent,
+                content: sanitized,
                 tags: ["ingested"],
                 sourceURL: sourceURL,
-                rawSnippet: rawSnippet ?? String(processedContent.prefix(FeatureConstants.IngestLimit.rawSnippetLength)),
+                rawSnippet: rawSnippet ?? String(sanitized.prefix(FeatureConstants.IngestLimit.rawSnippetLength)),
                 fileSize: fileSize,
                 sourceType: sourceType,
                 forceDeepScan: forceDeepScan
@@ -87,7 +84,20 @@ actor IngestService: IngestServiceProtocol {
                 throw AppError.ingest(L10n.Ingest.error)
             }
 
-            // 3. 自动识别并关联双链概念
+            // 3. 审计 P0-1 关键时序修复：RAG 分块/向量索引必须在页面行落库之后执行——
+            // page_chunks.page_id 外键约束 knowledge_pages.id（PRAGMA foreign_keys=ON 恒启用），
+            // 页面行不存在时插入分块必然失败（SQLite error 19），导致分块静默丢失、
+            // 分块 pageID 与真实页面 id 契约断裂。分块以 rawPage.id（Upsert 后真实持久化 id）索引。
+            let processedContent = await performRAGIngestion(
+                rawPage: rawPage,
+                sanitized: sanitized,
+                pageID: rawPage.id,
+                forceDeepScan: forceDeepScan,
+                llmService: llmService,
+                pageStore: pageStore
+            )
+
+            // 4. 自动识别并关联双链概念
             let page = await applyConceptLinks(
                 rawPage: rawPage,
                 processedContent: processedContent,
@@ -114,42 +124,45 @@ actor IngestService: IngestServiceProtocol {
         }
     }
 
-    /// 预处理内容：安全脱敏及 RAG 摄入管道集成
+    /// 执行 RAG 摄入管道：语义增强 → 父子分块 → 向量索引（必须在页面行落库后调用）。
     /// - Parameters:
-    ///   - content: 原始内容
-    ///   - pageID: 页面 ID
-    ///   - forceDeepScan: 是否深度扫描
+    ///   - rawPage: 已持久化页面（content 为落库后状态，Upsert 复用 id）
+    ///   - sanitized: 已脱敏的原始内容
+    ///   - pageID: 已持久化页面的真实 id（Upsert 后），分块外键约束该 id
+    ///   - forceDeepScan: 是否强制深度扫描
     ///   - llmService: AI 接口模型
     ///   - pageStore: 数据存储
-    /// - Returns: 处理完成后的文本内容
-    private func prepareContent(
-        _ content: String,
+    /// - Returns: 管道增强后的正文（未启用管道或失败时返回原始内容）
+    private func performRAGIngestion(
+        rawPage: KnowledgePage,
+        sanitized: String,
         pageID: UUID,
         forceDeepScan: Bool,
         llmService: (any LLMServiceProtocol)?,
         pageStore: any AnyPageStore
     ) async -> String {
-        // 安全脱敏：拦截恶意指令注入 (@P0: Security)
-        let sanitized = PromptSanitizer.shared.sanitize(content)
-        guard forceDeepScan || llmService != nil else {
+        guard forceDeepScan || llmService != nil else { return sanitized }
+        guard let vectorStore = pageStore as? any VectorIndexableStore else { return sanitized }
+
+        let provider = await MainActor.run { vectorStore.embeddingProvider }
+        do {
+            let enriched = try await KnowledgeIngestPipeline.shared.process(
+                content: sanitized,
+                pageID: pageID,
+                llm: llmService,
+                embeddingProvider: provider
+            )
+            // 深度扫描可能改变正文（语义增强/链接注入），若与已落库内容不一致则同步更新页面
+            if enriched != rawPage.content {
+                var updated = rawPage
+                updated.content = enriched
+                await pageStore.anyUpdatePage(updated, forceDeepScan: forceDeepScan)
+            }
+            return enriched
+        } catch {
+            Logger.shared.debug(" [IngestService] RAG pipeline aborted or cancelled: \(error)")
             return sanitized
         }
-        
-        if let vectorStore = pageStore as? any VectorIndexableStore {
-            let provider = await MainActor.run { vectorStore.embeddingProvider }
-            do {
-                return try await KnowledgeIngestPipeline.shared.process(
-                    content: sanitized,
-                    pageID: pageID,
-                    llm: llmService,
-                    embeddingProvider: provider
-                )
-            } catch {
-                Logger.shared.debug(" [IngestService] RAG pipeline aborted or cancelled: \(error)")
-                return sanitized
-            }
-        }
-        return sanitized
     }
 
     /// 从页面内容中智能提取概念并自动应用双链关联

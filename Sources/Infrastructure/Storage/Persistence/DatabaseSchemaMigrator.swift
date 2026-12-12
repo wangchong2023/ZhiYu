@@ -326,6 +326,15 @@ extension DatabaseManager {
             )
         }
 
+        // V12: RAG 评估新增用户满意度评分（幂等）
+        migrator.registerMigration("v12_rag_user_rating") { db in
+            try self.addColumnIfNotExists(
+                db: db, tableName: RAGEvaluation.databaseTableName,
+                columnName: RAGEvaluation.Columns.userRating.name,
+                columnType: .integer
+            )
+        }
+
         // V13: 反馈条目新增处理状态列
         migrator.registerMigration("v13_feedback_status") { db in
             try self.addColumnIfNotExists(
@@ -333,15 +342,6 @@ extension DatabaseManager {
                 columnName: FeedbackEntry.CodingKeys.status.name,
                 columnType: .text, isNotNull: true,
                 defaultValue: FeedbackStatus.pending.rawValue.databaseValue
-            )
-        }
-
-        // V12: RAG 评估新增用户满意度评分（幂等）
-        migrator.registerMigration("v12_rag_user_rating") { db in
-            try self.addColumnIfNotExists(
-                db: db, tableName: RAGEvaluation.databaseTableName,
-                columnName: RAGEvaluation.Columns.userRating.name,
-                columnType: .integer
             )
         }
 

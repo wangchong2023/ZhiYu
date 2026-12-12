@@ -19,6 +19,7 @@ final class PageStoreCapabilitiesTests: XCTestCase {
 
         let mock = NoOpPageStoreCapabilities()
         let result = await mock.anyCreatePage(
+            pageID: nil,
             title: "CapabilitiesTest",
             pageType: .concept,
             customIcon: nil,

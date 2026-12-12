@@ -38,6 +38,7 @@ final class PerformanceBenchmarker {
             }
 
             _ = try? await store.createPage(
+                pageID: nil,
                 title: "\(CoreConstants.Benchmark.stressTestPagePrefix)\(i)",
                 pageType: .raw,
                 customIcon: nil,
