@@ -217,6 +217,7 @@ extension FeatureConstants {
     enum GraphAccessibilityID {
         // 3D 图谱控件
         static let graph3dFullscreen = "graph3d-fullscreen"
+        static let graph3dToggleToolbar = "graph3d-toggle-toolbar"
         static let graph3dHideControls = "graph3d-hide-controls"
         static let graph3dAutoRotate = "graph3d-auto-rotate"
         static let graph3dParticles = "graph3d-particles"

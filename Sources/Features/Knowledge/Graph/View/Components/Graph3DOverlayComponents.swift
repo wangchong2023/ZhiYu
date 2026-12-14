@@ -50,6 +50,7 @@ struct Graph3DControlsOverlay: View {
     var onLabelsToggle: (() -> Void)?
 
     @State private var showFilterPopup = false
+    @State private var isToolbarCollapsed = false
 
     var body: some View {
         let iconColor: Color = .white
@@ -69,55 +70,95 @@ struct Graph3DControlsOverlay: View {
                 }
             }
 
-            // 隐藏控件 - 仅在全屏模式下提供
-            if isFullScreen {
-                controlButton(
-                    icon: DesignTokens.Icons.eyeSlashOutline,
-                    iconColor: iconColor,
-                    accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dHideControls
-                ) {
-                    withAnimation(.spring()) {
-                        hideControls = true
+            // 收起 / 展开工具栏按钮组
+            controlButton(
+                icon: isToolbarCollapsed ? DesignTokens.Icons.chevronDown : DesignTokens.Icons.chevronUp,
+                iconColor: iconColor,
+                accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dToggleToolbar,
+                helpText: isToolbarCollapsed ? L10n.Graph.ThreeD.showControls : nil
+            ) {
+                withAnimation(.spring(response: Graph3DSceneConfig.filterSpringResponse)) {
+                    isToolbarCollapsed.toggle()
+                    if isToolbarCollapsed {
+                        showFilterPopup = false
                     }
                 }
             }
 
-            // 自动旋转
-            controlButton(
-                icon: autoRotate ? DesignTokens.Icons.refreshCircleFill : DesignTokens.Icons.refreshCircle,
-                iconColor: autoRotate ? Color.appAccent : iconColor,
-                accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dAutoRotate
-            ) {
-                onAutoRotateToggle()
+            if !isToolbarCollapsed {
+                expandedControls(iconColor: iconColor)
+                    .transition(.opacity.combined(with: .scale(scale: Graph3DUIConstants.filterPopupScale, anchor: .top)))
             }
+        }
+        .onChange(of: isFullScreen) { _, newValue in
+            showFilterPopup = false
+            if !newValue { hideControls = false }
+        }
+    }
 
-            // 定向流动粒子开关
+    @ViewBuilder
+    private func expandedControls(iconColor: Color) -> some View {
+        VStack(spacing: DesignTokens.Spacing.small) {
+            renderAndEffectControls(iconColor: iconColor)
+            cameraControls(iconColor: iconColor)
+        }
+    }
+
+    @ViewBuilder
+    private func renderAndEffectControls(iconColor: Color) -> some View {
+        // 隐藏控件 - 仅在全屏模式下提供
+        if isFullScreen {
             controlButton(
-                icon: DesignTokens.Icons.sparkles,
-                iconColor: showParticles.wrappedValue ? Color.appAccent : iconColor,
-                accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dParticles,
-                helpText: L10n.Graph.ThreeD.toggleParticles
+                icon: DesignTokens.Icons.eyeSlashOutline,
+                iconColor: iconColor,
+                accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dHideControls
             ) {
-                if let onParticlesToggle {
-                    onParticlesToggle()
-                } else {
-                    showParticles.wrappedValue.toggle()
+                withAnimation(.spring()) {
+                    hideControls = true
                 }
             }
+        }
 
-            // 2D 悬浮标签开关
-            controlButton(
-                icon: showLabels.wrappedValue ? DesignTokens.Icons.tagFill : DesignTokens.Icons.tag,
-                iconColor: showLabels.wrappedValue ? Color.appAccent : iconColor,
-                accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dLabels,
-                helpText: L10n.Graph.ThreeD.toggleLabels
-            ) {
-                if let onLabelsToggle {
-                    onLabelsToggle()
-                } else {
-                    showLabels.wrappedValue.toggle()
-                }
+        // 自动旋转
+        controlButton(
+            icon: autoRotate ? DesignTokens.Icons.refreshCircleFill : DesignTokens.Icons.refreshCircle,
+            iconColor: autoRotate ? Color.appAccent : iconColor,
+            accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dAutoRotate
+        ) {
+            onAutoRotateToggle()
+        }
+
+        // 定向流动粒子开关
+        controlButton(
+            icon: DesignTokens.Icons.sparkles,
+            iconColor: showParticles.wrappedValue ? Color.appAccent : iconColor,
+            accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dParticles,
+            helpText: L10n.Graph.ThreeD.toggleParticles
+        ) {
+            if let onParticlesToggle {
+                onParticlesToggle()
+            } else {
+                showParticles.wrappedValue.toggle()
             }
+        }
+
+        // 2D 悬浮标签开关
+        controlButton(
+            icon: showLabels.wrappedValue ? DesignTokens.Icons.tagFill : DesignTokens.Icons.tag,
+            iconColor: showLabels.wrappedValue ? Color.appAccent : iconColor,
+            accessibilityID: FeatureConstants.GraphAccessibilityID.graph3dLabels,
+            helpText: L10n.Graph.ThreeD.toggleLabels
+        ) {
+            if let onLabelsToggle {
+                onLabelsToggle()
+            } else {
+                showLabels.wrappedValue.toggle()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func cameraControls(iconColor: Color) -> some View {
 
             // 重置视角
             controlButton(
@@ -149,37 +190,37 @@ struct Graph3DControlsOverlay: View {
                 onZoomOut()
             }
 
-            // 语义过滤弹出菜单 - 非全屏下额外保留快捷筛选入口
-            if !isFullScreen {
-                Button {
-                    withAnimation(.spring(response: Graph3DSceneConfig.filterSpringResponse)) {
-                        showFilterPopup.toggle()
-                    }
-                } label: {
-                    Image(systemName: DesignTokens.Icons.filterCircle)
-                        .font(.title3)
-                        .foregroundStyle(filterType == nil ? iconColor : Color.appAccent)
-                        .padding(Graph3DUIConstants.controlPadding)
-                        .background(.ultraThinMaterial)
-                        .clipShape(Circle())
-                        .shadow(
-                            color: .black.opacity(filterType == nil ? 0 : DesignTokens.Colors.Opacity.dimmedOpacity),
-                            radius: DesignTokens.Spacing.tiny
-                        )
-                }
-                .buttonStyle(.plain)
-                .overlay(alignment: .bottomTrailing) {
-                    if showFilterPopup {
-                        filterPopupPanel
-                    }
-                }
-                .accessibilityIdentifier(FeatureConstants.GraphAccessibilityID.graph3dFilter)
+        // 语义过滤弹出菜单 - 非全屏下额外保留快捷筛选入口
+        if !isFullScreen {
+            filterMenuButton(iconColor: iconColor)
+        }
+    }
+
+    @ViewBuilder
+    private func filterMenuButton(iconColor: Color) -> some View {
+        Button {
+            withAnimation(.spring(response: Graph3DSceneConfig.filterSpringResponse)) {
+                showFilterPopup.toggle()
+            }
+        } label: {
+            Image(systemName: DesignTokens.Icons.filterCircle)
+                .font(.title3)
+                .foregroundStyle(filterType == nil ? iconColor : Color.appAccent)
+                .padding(Graph3DUIConstants.controlPadding)
+                .background(.ultraThinMaterial)
+                .clipShape(Circle())
+                .shadow(
+                    color: .black.opacity(filterType == nil ? 0 : DesignTokens.Colors.Opacity.dimmedOpacity),
+                    radius: DesignTokens.Spacing.tiny
+                )
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottomTrailing) {
+            if showFilterPopup {
+                filterPopupPanel
             }
         }
-        .onChange(of: isFullScreen) { _, newValue in
-            showFilterPopup = false
-            if !newValue { hideControls = false }
-        }
+        .accessibilityIdentifier(FeatureConstants.GraphAccessibilityID.graph3dFilter)
     }
 
     private var filterPopupPanel: some View {

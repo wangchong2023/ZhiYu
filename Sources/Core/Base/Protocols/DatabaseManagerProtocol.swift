@@ -38,6 +38,34 @@ public protocol VaultDatabaseSwitcher: Sendable {
     /// 读取指定 URL 处数据库文件的页面数量。
     /// - Parameter url: 数据库文件路径
     func countPages(at url: URL) async throws -> Int
+
+    /// 校验目标 SQLite 文件物理健康状态，若完好则在显式切换前补齐/更新完整性签名。
+    /// - Parameter url: 目标数据库文件路径
+    /// - Returns: 文件物理健康并完成重签返回 `true`，文件损坏或不可读返回 `false`
+    func resignDatabaseIfHealthy(at url: URL) async -> Bool
+}
+
+public extension VaultDatabaseSwitcher {
+    func resignDatabaseIfHealthy(at url: URL) async -> Bool { false }
+
+    /// 安全切换至目标 Vault 数据库：当健康的历史库或旧容器/WAL 漂移库触发 403 签名校验阻断时，
+    /// 先校验 SQLite 文件物理完好并自动补签，再重试一次切库；真正损坏的文件仍严格向上抛错。
+    func switchDatabaseRecoveringLegacySignature(
+        to vaultID: UUID,
+        at url: URL,
+        shouldRetryAfterResign: @MainActor () -> Bool = { true }
+    ) async throws {
+        do {
+            try await switchDatabase(to: vaultID, at: url)
+        } catch let error as NSError where error.code == SystemConstants.HTTPStatusCode.forbidden {
+            guard shouldRetryAfterResign(),
+                  await resignDatabaseIfHealthy(at: url),
+                  shouldRetryAfterResign() else {
+                throw error
+            }
+            try await switchDatabase(to: vaultID, at: url)
+        }
+    }
 }
 
 // MARK: - NoOp 实现
@@ -50,6 +78,7 @@ public final class NoOpVaultDatabaseSwitcher: VaultDatabaseSwitcher {
     public func releaseDatabaseConnection() {}
     public func countPagesInCurrentVault() async throws -> Int { 0 }
     public func countPages(at url: URL) async throws -> Int { 0 }
+    public func resignDatabaseIfHealthy(at url: URL) async -> Bool { false }
 }
 
 // MARK: - DependencyKey 注册

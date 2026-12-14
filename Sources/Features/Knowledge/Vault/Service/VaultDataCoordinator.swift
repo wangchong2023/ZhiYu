@@ -132,7 +132,7 @@ extension VaultService {
                 }
                 do {
                     let dbURL = getVaultDatabaseURL(for: id)
-                    try await databaseSwitcher.switchDatabase(to: id, at: dbURL)
+                    try await databaseSwitcher.switchDatabaseRecoveringLegacySignature(to: id, at: dbURL)
                 } catch {
                     Logger.shared.error(" [VaultService] Failed to auto-connect to the recently used physical database: \(error)", error: error)
                 }
@@ -163,7 +163,7 @@ extension VaultService {
         Task { [weak self] in
             guard let self, let databaseSwitcher = self.databaseSwitcher else { return }
             let dbURL = self.getVaultDatabaseURL(for: firstVault.id)
-            try? await databaseSwitcher.switchDatabase(to: firstVault.id, at: dbURL)
+            try? await databaseSwitcher.switchDatabaseRecoveringLegacySignature(to: firstVault.id, at: dbURL)
         }
     }
 }

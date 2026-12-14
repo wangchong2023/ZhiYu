@@ -364,6 +364,12 @@ extension DatabaseManager: VaultDatabaseSwitcher {
             try KnowledgePage.fetchCount(db)
         }
     }
+
+    public func resignDatabaseIfHealthy(at url: URL) async -> Bool {
+        guard isSQLiteFileHealthy(at: url) else { return false }
+        await resignDatabaseSignature(at: url)
+        return await SecurityManager.shared.verifyIntegrity(for: url)
+    }
 }
 
 // MARK: - 核心通知扩展

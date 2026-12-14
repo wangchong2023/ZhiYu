@@ -112,9 +112,19 @@ final class VaultLifecycleAndCoordinatorDeepTests: XCTestCase {
     private final class RecordingVaultDatabaseSwitcher: VaultDatabaseSwitcher {
         var switchedVaultIDs: [UUID] = []
         var releaseCount: Int = 0
+        var failFirstSwitchWithForbidden = false
+        var shouldSucceedResign = true
+        var resignCallCount = 0
 
         func switchDatabase(to vaultID: UUID, at _: URL) async throws {
             switchedVaultIDs.append(vaultID)
+            if failFirstSwitchWithForbidden {
+                failFirstSwitchWithForbidden = false
+                throw NSError(
+                    domain: "DatabaseManager",
+                    code: SystemConstants.HTTPStatusCode.forbidden
+                )
+            }
         }
 
         func releaseDatabaseConnection() {
@@ -124,6 +134,11 @@ final class VaultLifecycleAndCoordinatorDeepTests: XCTestCase {
         func countPagesInCurrentVault() async throws -> Int { 0 }
 
         func countPages(at _: URL) async throws -> Int { 0 }
+
+        func resignDatabaseIfHealthy(at _: URL) async -> Bool {
+            resignCallCount += 1
+            return shouldSucceedResign
+        }
     }
 
     func testSelectVault_rapidSwitchAndImmediateExitCancelsStaleSwitch() async {
@@ -152,5 +167,73 @@ final class VaultLifecycleAndCoordinatorDeepTests: XCTestCase {
         XCTAssertNil(service.selectedVaultID)
         XCTAssertTrue(switcher.switchedVaultIDs.isEmpty, "exitVault 之后不得触发已取消的切库回调")
         XCTAssertGreaterThanOrEqual(switcher.releaseCount, 1)
+    }
+
+    // MARK: - 6. 回归测试：历史健康库签名缺失/漂移触发 403 时自动补签并重试
+
+    func testSelectVault_forbiddenLegacyHealthyDBResignsAndRetries() async throws {
+        // 等待 setupFullMockEnvironment() 内触发的异步 loadVaults 任务收敛，避免竞态覆写 selectedVaultID
+        try? await Task.sleep(for: .milliseconds(100))
+        let service = VaultService.shared
+        await service.activeSwitchTask?.value
+
+        let switcher = RecordingVaultDatabaseSwitcher()
+        switcher.failFirstSwitchWithForbidden = true
+        switcher.shouldSucceedResign = true
+        ServiceContainer.shared.register(switcher, for: (any VaultDatabaseSwitcher).self)
+
+        let vault = Vault(id: UUID(), name: "知识图谱", createdAt: Date(), updatedAt: Date(), pageCount: 18, themePayload: nil)
+        service.vaults = [vault]
+
+        try await service.selectVaultAndWait(vault)
+
+        XCTAssertEqual(switcher.resignCallCount, 1, "首次切库遇到 403 签名校验失败时应校验健康度并自动补签")
+        XCTAssertEqual(switcher.switchedVaultIDs, [vault.id, vault.id], "补签成功后应立即重试切库一次")
+
+        // 损坏文件（resign 返回 false）不得重试且必须向上抛错
+        switcher.switchedVaultIDs.removeAll()
+        switcher.resignCallCount = 0
+        switcher.failFirstSwitchWithForbidden = true
+        switcher.shouldSucceedResign = false
+
+        do {
+            try await service.selectVaultAndWait(vault)
+            XCTFail("损坏数据库在补签失败后不应切库成功")
+        } catch let error as NSError {
+            XCTAssertEqual(error.code, SystemConstants.HTTPStatusCode.forbidden)
+            XCTAssertEqual(switcher.resignCallCount, 1)
+            XCTAssertEqual(switcher.switchedVaultIDs.count, 1)
+        }
+    }
+
+    // MARK: - 7. 回归测试：App Group 目录只读探测与整套库文件兜底复制
+
+    func testAppEnvironment_readOnlyDirectoryDetectionAndCompanionCopy() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("ZhiYuEnvProbe_\(UUID().uuidString)")
+        let readOnlyDir = root.appendingPathComponent("ReadOnlySource")
+        let destDir = root.appendingPathComponent("WritableDest")
+        try fm.createDirectory(at: readOnlyDir, withIntermediateDirectories: true)
+        defer {
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: readOnlyDir.path)
+            try? fm.removeItem(at: root)
+        }
+
+        let sourceDB = readOnlyDir.appendingPathComponent("global.sqlite3")
+        let sourceWAL = URL(fileURLWithPath: sourceDB.path + "-wal")
+        try Data("primary".utf8).write(to: sourceDB)
+        try Data("wal-data".utf8).write(to: sourceWAL)
+
+        XCTAssertTrue(AppEnvironment.isDirectoryWritable(readOnlyDir, fileManager: fm))
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: readOnlyDir.path)
+        XCTAssertFalse(AppEnvironment.isDirectoryWritable(readOnlyDir, fileManager: fm), "只读目录必须被识别为不可写以触发回退")
+
+        let destDB = destDir.appendingPathComponent("global.sqlite3")
+        let destWAL = URL(fileURLWithPath: destDB.path + "-wal")
+        AppEnvironment.copyDatabaseFilesIfNeeded(from: sourceDB, to: destDB, fileManager: fm)
+
+        XCTAssertTrue(fm.fileExists(atPath: destDB.path))
+        XCTAssertTrue(fm.fileExists(atPath: destWAL.path))
+        XCTAssertEqual(try Data(contentsOf: destWAL), Data("wal-data".utf8))
     }
 }

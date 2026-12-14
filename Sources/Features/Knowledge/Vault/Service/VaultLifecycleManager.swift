@@ -8,6 +8,7 @@
 //  核心职责：Vault 生命周期管理 — 创建/删除/重命名/选择/退出笔记本，含物理数据库级联切换与沙盒销毁。
 //
 import Foundation
+import UFPCore
 
 // MARK: - Vault 生命周期管理
 
@@ -101,7 +102,9 @@ extension VaultService {
         guard isActiveSwitch(vaultID: vaultID, generation: generation),
               let databaseSwitcher = databaseSwitcher else { return }
         let dbURL = getVaultDatabaseURL(for: vaultID)
-        try await databaseSwitcher.switchDatabase(to: vaultID, at: dbURL)
+        try await databaseSwitcher.switchDatabaseRecoveringLegacySignature(to: vaultID, at: dbURL) {
+            isActiveSwitch(vaultID: vaultID, generation: generation)
+        }
         guard isActiveSwitch(vaultID: vaultID, generation: generation) else { return }
         try? await vaultRepository?.updateLastAccessed(id: vaultID)
         guard isActiveSwitch(vaultID: vaultID, generation: generation) else { return }

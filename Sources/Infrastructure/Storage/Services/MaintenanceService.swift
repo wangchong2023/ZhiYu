@@ -72,7 +72,7 @@ public final class MaintenanceService {
            let previousDBURL,
            vaultService.selectedVaultID == previousSelectedVaultID {
             do {
-                try await DatabaseManager.shared.switchDatabase(to: previousSelectedVaultID, at: previousDBURL)
+                try await DatabaseManager.shared.switchDatabaseRecoveringLegacySignature(to: previousSelectedVaultID, at: previousDBURL)
             } catch {
                 // 审计 P1-4 配套：恢复用户原笔记本失败时必须显式告警。
                 // 引擎此时已降级到内存库并广播 .databaseSwitchDegraded（SQLiteStore 等
@@ -111,7 +111,7 @@ public final class MaintenanceService {
 
         do {
             keyStore?.set(true, forKey: seedKey)
-            try await DatabaseManager.shared.switchDatabase(to: vault.id, at: dbURL)
+            try await DatabaseManager.shared.switchDatabaseRecoveringLegacySignature(to: vault.id, at: dbURL)
             guard !Task.isCancelled else { return true }
             _ = try await generateDemoPages(for: vault)
             return true

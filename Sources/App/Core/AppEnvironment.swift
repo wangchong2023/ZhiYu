@@ -171,6 +171,39 @@ final class AppEnvironment {
         static let wal = "-wal"
         static let shm = "-shm"
         static let journal = "-journal"
+        static let all = [primary, wal, shm, journal]
+        static let writeProbePrefix = ".zhiyu_write_probe_"
+    }
+
+    /// 探测目录是否真实可写（macOS 无 App Group 权限的 Debug 构建下，containerURL 可能返回只读受保护路径）
+    nonisolated static func isDirectoryWritable(_ directoryURL: URL, fileManager: FileManager) -> Bool {
+        let probeURL = directoryURL.appendingPathComponent(DatabaseCompanionSuffix.writeProbePrefix + UUID().uuidString)
+        let created = fileManager.createFile(atPath: probeURL.path, contents: Data())
+        if created {
+            try? fileManager.removeItem(at: probeURL)
+        }
+        return created
+    }
+
+    /// 当目标路径尚未存在数据库时，从可读的历史/只读源目录复制整套库文件（含 WAL/SHM/journal）
+    nonisolated static func copyDatabaseFilesIfNeeded(from source: URL, to destination: URL, fileManager: FileManager) {
+        let destPrimary = URL(fileURLWithPath: destination.path + DatabaseCompanionSuffix.primary)
+        guard !fileManager.fileExists(atPath: destPrimary.path) else { return }
+
+        let parent = destination.deletingLastPathComponent()
+        if !fileManager.fileExists(atPath: parent.path) {
+            try? fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
+        }
+
+        for suffix in DatabaseCompanionSuffix.all {
+            let sourceFile = URL(fileURLWithPath: source.path + suffix)
+            let destinationFile = URL(fileURLWithPath: destination.path + suffix)
+            guard fileManager.fileExists(atPath: sourceFile.path),
+                  !fileManager.fileExists(atPath: destinationFile.path) else {
+                continue
+            }
+            try? fileManager.copyItem(at: sourceFile, to: destinationFile)
+        }
     }
 
     /// 主库与 WAL/SHM/journal 必须整体搬迁，避免遗漏已提交但未 checkpoint 的事务。
@@ -182,12 +215,7 @@ final class AppEnvironment {
     /// 生产初始化链，锁定共享 DI 容器破坏测试隔离）
     @discardableResult
     nonisolated static func migrateDatabaseFiles(from source: URL, to destination: URL, fileManager: FileManager) throws -> [(from: URL, to: URL)] {
-        let suffixes = [
-            DatabaseCompanionSuffix.primary,
-            DatabaseCompanionSuffix.wal,
-            DatabaseCompanionSuffix.shm,
-            DatabaseCompanionSuffix.journal
-        ]
+        let suffixes = DatabaseCompanionSuffix.all
         // 记录本分组已成功搬迁的文件，用于失败时整体回滚
         var migratedFiles: [(from: URL, to: URL)] = []
         do {
@@ -245,15 +273,25 @@ final class AppEnvironment {
             let oldDbURL = try DatabaseManager.shared.defaultSandboxDatabaseURL()
             let appSupport = oldDbURL.deletingLastPathComponent()
 
-            // 新的 App Group 共享路径（若不可用，回退到沙盒路径）
+            // 新的 App Group 共享路径（若不可用或无写入权限，回退到沙盒/应用支持目录）
             let dbURL: URL
             let baseGlobalURL: URL
 
-            if let groupURL = fileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) {
+            if let groupURL = fileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier),
+               Self.isDirectoryWritable(groupURL, fileManager: fileManager) {
                 dbURL = groupURL.appendingPathComponent(AppConstants.Storage.databaseName)
                 baseGlobalURL = groupURL
             } else {
-                Logger.shared.warning("[AppEnvironment] App Group unavailable, falling back to sandbox path")
+                if let groupURL = fileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) {
+                    Logger.shared.warning("[AppEnvironment] App Group container is read-only/unwritable, falling back to app support path")
+                    let groupGlobal = groupURL.appendingPathComponent(AppConstants.Storage.globalDatabaseName)
+                    let fallbackGlobal = appSupport.appendingPathComponent(AppConstants.Storage.globalDatabaseName)
+                    Self.copyDatabaseFilesIfNeeded(from: groupGlobal, to: fallbackGlobal, fileManager: fileManager)
+                    let groupPrimary = groupURL.appendingPathComponent(AppConstants.Storage.databaseName)
+                    Self.copyDatabaseFilesIfNeeded(from: groupPrimary, to: oldDbURL, fileManager: fileManager)
+                } else {
+                    Logger.shared.warning("[AppEnvironment] App Group unavailable, falling back to sandbox path")
+                }
                 dbURL = oldDbURL
                 baseGlobalURL = appSupport
             }

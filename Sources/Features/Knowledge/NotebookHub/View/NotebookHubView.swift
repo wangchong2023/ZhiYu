@@ -82,8 +82,7 @@ public struct NotebookHubView: View {
         .navigationTitle(L10n.Vault.homeTitle)
         .appNavigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
-        .appToolbarBackgroundVisible()
-        .appToolbarBackgroundMaterial(.ultraThinMaterial)
+        .appToolbarBackgroundHidden()
         .toolbar {
             // iOS / iPhone Duo 顶栏仅保留单个 UserProfileMenu，避免多按钮在折叠屏右上角状态栏旁拆成多处；
             // macOS 桌面端继续保留完整工具栏入口。

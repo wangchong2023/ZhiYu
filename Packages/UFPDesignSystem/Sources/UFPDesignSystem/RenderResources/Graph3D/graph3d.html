@@ -213,7 +213,10 @@
   const NODE_RESOLUTION_REFINED = 32;
   const NODE_RESOLUTION_REFINED_LARGE = 20;
   const NODE_RESOLUTION_DETAILED_LIMIT = 200;
-  const WARMUP_TICKS = 15;
+  const WARMUP_TICKS = 50;
+  const INITIAL_FIT_RATIO = 0.075;
+  const INITIAL_FIT_MIN_PADDING = 36;
+  const INITIAL_FIT_MAX_PADDING = 84;
   const DECORATION_PASSES_ON_DATA = 3;
   const DECORATION_PASSES_ON_SELECTION = 1;
   const PARTICLE_ENABLE_DELAY_MS = 600;
@@ -236,6 +239,7 @@
   };
 
   let labelPool = new Map();
+  let pendingInitialFit = false;
   let frameCounter = 0;
   let lastFPSTimestamp = performance.now();
   let rafId = null;
@@ -379,6 +383,17 @@
   if (linkForce && typeof linkForce.distance === "function") {
     linkForce.distance(62);
   }
+  // 温和原点向心力：防止孤立节点受斥力飞离主星团，拉大包围盒导致整体取景缩得过小
+  Graph.d3Force("originGravity", (alpha) => {
+    for (const node of state.nodes) {
+      const degree = (state.neighborMap.get(node.id) && state.neighborMap.get(node.id).size) || 0;
+      const strength = degree === 0 ? 0.14 : (degree === 1 ? 0.055 : 0.025);
+      const k = strength * alpha;
+      node.vx -= (node.x || 0) * k;
+      node.vy -= (node.y || 0) * k;
+      node.vz -= (node.z || 0) * k;
+    }
+  });
 
   // 请求若干次全量材质刷新，用于节点对象创建后补齐自发光与选中态表现
   function requestNodeDecoration(passes) {
@@ -502,6 +517,7 @@
   }
 
   function applySelection(nodeId, shouldFocusCamera) {
+    if (nodeId) pendingInitialFit = false;
     state.selectedNodeId = nodeId && state.nodeMap.has(nodeId) ? nodeId : null;
     refreshGraphAppearance();
     if (shouldFocusCamera && state.selectedNodeId) {
@@ -726,11 +742,39 @@
     rafId = requestAnimationFrame(updateOverlayAndTelemetry);
   }
 
+  function fitGraphToViewport(durationMs) {
+    if (state.nodes.length === 0) return;
+    const h = container.clientHeight || window.innerHeight;
+    // 3d-force-graph 的 zoomToFit 以视口高度为基准换算 padding 视角，按高度 7.5% 并钳位在 [36, 84]px
+    const pad = Math.max(
+      INITIAL_FIT_MIN_PADDING,
+      Math.min(INITIAL_FIT_MAX_PADDING, Math.round(h * INITIAL_FIT_RATIO))
+    );
+    Graph.zoomToFit(durationMs, pad);
+  }
+
+  container.addEventListener("pointerdown", () => {
+    pendingInitialFit = false;
+  }, { passive: true });
+  container.addEventListener("wheel", () => {
+    pendingInitialFit = false;
+  }, { passive: true });
+
+  Graph.onEngineStop(() => {
+    if (pendingInitialFit && !state.selectedNodeId) {
+      pendingInitialFit = false;
+      fitGraphToViewport(500);
+    }
+  });
+
   function resizeCanvas() {
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
     if (w > 0 && h > 0) {
       Graph.width(w).height(h);
+      if (pendingInitialFit && !state.selectedNodeId) {
+        fitGraphToViewport(0);
+      }
     }
   }
 
@@ -793,10 +837,15 @@
         scheduleParticlesAfterFirstFrame();
       }
       scheduleRenderedNotification();
+      if (prevCoords.size === 0 && state.nodes.length > 0 && !state.selectedNodeId) {
+        pendingInitialFit = true;
+        // 同步首帧即对齐视口，避免前 60ms 使用默认近景相机导致“先放大再缩小”的跳变
+        fitGraphToViewport(0);
+      }
       setTimeout(() => {
         requestNodeDecoration(DECORATION_PASSES_ON_DATA);
-        if (state.nodes.length > 0 && !state.selectedNodeId && prevCoords.size === 0) {
-          Graph.zoomToFit(550, 56);
+        if (pendingInitialFit && !state.selectedNodeId) {
+          fitGraphToViewport(280);
         }
       }, 60);
     },
@@ -832,8 +881,9 @@
     },
 
     cameraControl(command) {
+      pendingInitialFit = false;
       if (command === "reset") {
-        Graph.zoomToFit(600, 56);
+        fitGraphToViewport(600);
         return;
       }
       const camPos = Graph.cameraPosition();
